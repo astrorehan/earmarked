@@ -1,20 +1,30 @@
 import {
+  Alert02Icon,
   ArrowRight01Icon,
   ArrowUpRight01Icon,
   BankIcon,
   Cancel01Icon,
+  CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   ChevronDownIcon,
+  Clock01Icon,
+  CodeIcon,
+  Coins01Icon,
   Copy01Icon,
+  FileValidationIcon,
+  FlashIcon,
   InformationCircleIcon,
   Layers01Icon,
+  LockKeyIcon,
   Moon02Icon,
   PlusSignIcon,
   ReceiptDollarIcon,
   RefreshIcon,
   Settings01Icon,
   Shield01Icon,
+  ShieldKeyIcon,
   Sun01Icon,
+  Tick02Icon,
   UserMultiple02Icon,
   Wallet01Icon,
 } from '@hugeicons/core-free-icons'
@@ -23,42 +33,54 @@ import Image from 'next/image'
 import { POLICIES, type Lane } from '@/lib/budget'
 
 const icons = {
+  alert: Alert02Icon,
   arrow: ArrowRight01Icon,
-  external: ArrowUpRight01Icon,
-  close: Cancel01Icon,
+  badgeCheck: CheckmarkBadge01Icon,
+  bank: BankIcon,
   check: CheckmarkCircle02Icon,
   chevron: ChevronDownIcon,
+  clock: Clock01Icon,
+  close: Cancel01Icon,
+  code: CodeIcon,
+  coins: Coins01Icon,
   copy: Copy01Icon,
+  external: ArrowUpRight01Icon,
+  fileCheck: FileValidationIcon,
+  flash: FlashIcon,
   info: InformationCircleIcon,
   layers: Layers01Icon,
+  lock: LockKeyIcon,
   moon: Moon02Icon,
   plus: PlusSignIcon,
   receipt: ReceiptDollarIcon,
   refresh: RefreshIcon,
   settings: Settings01Icon,
   shield: Shield01Icon,
+  shieldKey: ShieldKeyIcon,
   sun: Sun01Icon,
+  tick: Tick02Icon,
   users: UserMultiple02Icon,
   wallet: Wallet01Icon,
-  bank: BankIcon,
 }
 
-type IconName = keyof typeof icons
+export type IconName = keyof typeof icons
 
 export function Icon({
   name,
   size = 18,
+  strokeWidth = 1.65,
   className,
 }: {
   name: IconName
   size?: number
+  strokeWidth?: number
   className?: string
 }) {
   return (
     <HugeiconsIcon
       icon={icons[name]}
       size={size}
-      strokeWidth={1.65}
+      strokeWidth={strokeWidth}
       className={className}
       aria-hidden
     />

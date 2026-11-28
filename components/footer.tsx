@@ -14,13 +14,14 @@ export function Footer() {
       </div>
       <div className="footer-links">
         <div>
-          <p className="label-mono">Product</p>
+          <p className="label-mono">/ Product</p>
           <Link href="/treasury">Treasury</Link>
           <Link href="/#how">How it works</Link>
+          <Link href="/#guarantees">Guarantees</Link>
           <Link href="/#faq">FAQ</Link>
         </div>
         <div>
-          <p className="label-mono">Onyx testnet</p>
+          <p className="label-mono">/ Onyx testnet</p>
           <a href={explorerPath(realms(CURRENT_RELEASE).treasury)}>
             Treasury realm <Icon name="external" size={13} />
           </a>
@@ -32,7 +33,7 @@ export function Footer() {
           </a>
         </div>
         <div>
-          <p className="label-mono">Built on</p>
+          <p className="label-mono">/ Built on</p>
           <a href="https://gno.land/">
             Gno.land <Icon name="external" size={13} />
           </a>

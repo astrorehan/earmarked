@@ -67,7 +67,10 @@ export function Header({
               How it works
             </a>
             <a className="nav-link nav-optional" href="#live">
-              On-chain demo
+              Live
+            </a>
+            <a className="nav-link nav-optional nav-wide-only" href="#guarantees">
+              Guarantees
             </a>
             <a className="nav-link nav-optional" href="#faq">
               FAQ
