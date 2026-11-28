@@ -1,0 +1,91 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import {
+  needsConfirmation,
+  reconcileReceipt,
+  restoreReceipts,
+  type TransactionLookup,
+} from '@/lib/receipts'
+import type { Receipt } from '@/lib/wallet'
+import { readTreasury } from './read'
+
+const storageKey = 'shared-budget-receipts'
+
+export function useReceipts(onSettled: () => void) {
+  const [receipts, setReceipts] = useState<Receipt[]>([])
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    try {
+      setReceipts(restoreReceipts(localStorage.getItem(storageKey)))
+    } catch {
+      /* Receipts can still be tracked in this tab. */
+    }
+    setLoaded(true)
+  }, [])
+
+  useEffect(() => {
+    if (!loaded) return
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(receipts.filter((receipt) => receipt.hash)))
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [loaded, receipts])
+
+  useEffect(() => {
+    const pending = receipts.filter(needsConfirmation)
+    if (pending.length === 0) return
+    const controller = new AbortController()
+    let timer: number
+    let attempts = 0
+
+    async function check() {
+      const updated = await Promise.all(
+        pending.map(async (receipt) => {
+          try {
+            const result = await readTreasury<TransactionLookup>(
+              `view=transaction&hash=${receipt.hash}`,
+              controller.signal,
+            )
+            return reconcileReceipt(receipt, result)
+          } catch {
+            return receipt
+          }
+        }),
+      )
+      if (controller.signal.aborted) return
+      const changes = updated.filter((receipt, index) => receipt !== pending[index])
+      if (changes.length) {
+        const byHash = new Map(changes.map((receipt) => [receipt.hash, receipt]))
+        setReceipts((current) => current.map((receipt) => byHash.get(receipt.hash) ?? receipt))
+        onSettled()
+      } else {
+        attempts++
+        timer = window.setTimeout(
+          check,
+          document.hidden || attempts > 8 ? 15_000 : attempts > 3 ? 7_500 : 3_500,
+        )
+      }
+    }
+
+    timer = window.setTimeout(check, 1_100)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [onSettled, receipts])
+
+  function track(receipt: Receipt) {
+    setReceipts((current) =>
+      [receipt, ...current.filter((item) => !receipt.hash || receipt.hash !== item.hash)].slice(
+        0,
+        12,
+      ),
+    )
+    if (receipt.status !== 'submitted') onSettled()
+  }
+
+  return { receipts, track }
+}

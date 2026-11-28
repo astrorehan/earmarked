@@ -1,0 +1,39 @@
+import type { Metadata, Viewport } from 'next'
+import type { ReactNode } from 'react'
+import '@fontsource-variable/figtree/wght.css'
+import '@fontsource-variable/geist-mono/wght.css'
+import './globals.css'
+
+export const metadata: Metadata = {
+  title: {
+    default: 'Shared Budget · One treasury, two ways to spend',
+    template: '%s · Shared Budget',
+  },
+  description: 'Fund open-source maintenance and reimbursements from one treasury on Gno.land.',
+  icons: { icon: '/brand/shared-budget.svg', apple: '/brand/shared-budget.png' },
+}
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fbfaf4' },
+    { media: '(prefers-color-scheme: dark)', color: '#1f1e1d' },
+  ],
+}
+
+const themeInit = `try { const theme = localStorage.getItem('shared-budget-theme'); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {}`
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+      </head>
+      <body>
+        <a className="skip-link" href="#main">
+          Skip to content
+        </a>
+        {children}
+      </body>
+    </html>
+  )
+}

@@ -1,0 +1,109 @@
+'use client'
+
+import Link from 'next/link'
+import { useSyncExternalStore } from 'react'
+import { shortenAddress } from '@/lib/budget'
+import { BrandImage, Icon, Status } from './ui'
+
+const themeEvent = 'shared-budget-theme-changed'
+const darkQuery = '(prefers-color-scheme: dark)'
+
+function subscribeTheme(callback: () => void) {
+  const media = window.matchMedia(darkQuery)
+  media.addEventListener('change', callback)
+  window.addEventListener(themeEvent, callback)
+  return () => {
+    media.removeEventListener('change', callback)
+    window.removeEventListener(themeEvent, callback)
+  }
+}
+
+function isDark() {
+  const theme = document.documentElement.dataset.theme
+  return theme ? theme === 'dark' : window.matchMedia(darkQuery).matches
+}
+
+function toggleTheme() {
+  const theme = isDark() ? 'light' : 'dark'
+  document.documentElement.dataset.theme = theme
+  try {
+    localStorage.setItem('shared-budget-theme', theme)
+  } catch {
+    /* The page can still change theme. */
+  }
+  window.dispatchEvent(new Event(themeEvent))
+}
+
+export function Header({
+  product = false,
+  address,
+  onWallet,
+}: {
+  product?: boolean
+  address?: string
+  onWallet?: () => void
+}) {
+  const dark = useSyncExternalStore(subscribeTheme, isDark, () => false)
+
+  return (
+    <header className={product ? 'workspace-header' : 'site-header'}>
+      <nav className={product ? 'workspace-nav wrap' : 'nav-pill'} aria-label="Main navigation">
+        <Link className="brand" href="/" aria-label="Shared Budget home">
+          <BrandImage brand="shared-budget" size={29} />
+          <span>Shared Budget</span>
+        </Link>
+        {product ? (
+          <div className="workspace-navigation">
+            <a className="nav-link" href="#main" aria-current="page">
+              Overview
+            </a>
+            <a className="nav-link" href="#activity">
+              Activity
+            </a>
+          </div>
+        ) : (
+          <>
+            <a className="nav-link nav-optional" href="#how">
+              How it works
+            </a>
+            <a className="nav-link nav-optional" href="#live">
+              On-chain demo
+            </a>
+            <a className="nav-link nav-optional" href="#faq">
+              FAQ
+            </a>
+          </>
+        )}
+        <div className="nav-tools">
+          {product && (
+            <span className="workspace-network">
+              <Status tone="green">Onyx testnet</Status>
+            </span>
+          )}
+          <span className="nav-divider" aria-hidden />
+          <button
+            className="theme-toggle"
+            onClick={toggleTheme}
+            type="button"
+            aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            <Icon name="sun" className="theme-sun" size={17} />
+            <Icon name="moon" className="theme-moon" size={17} />
+          </button>
+          {product ? (
+            <button className="nav-wallet" onClick={onWallet} type="button" aria-haspopup="dialog">
+              <Icon name="wallet" size={16} />
+              <span className={address ? 'mono' : undefined}>
+                {address ? shortenAddress(address) : 'Connect'}
+              </span>
+            </button>
+          ) : (
+            <Link className="button button-small button-pill" href="/treasury">
+              Open app
+            </Link>
+          )}
+        </div>
+      </nav>
+    </header>
+  )
+}
