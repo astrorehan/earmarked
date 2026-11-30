@@ -2,7 +2,9 @@
 
 Shared Budget gives open-source maintainers one funded treasury for maintenance milestones and expense reimbursements. Each policy has its own approvers and limits. The treasury reserves funds before approval so two committees can see what is still available to commit.
 
-[Open Shared Budget on Onyx](https://shared-budget-onyx.vercel.app) · [Inspect the settled v2 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2)
+[Check a 200,000 ugnot expense](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Inspect the settled v2 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2)
+
+Try the one-minute spending check without a wallet. At block 1,468,630 the expense policy had 200,000 ugnot left for the period, but both teams shared just 100,000 in available funds. Compare the recorded 200,000 Onyx simulation with the 100,000 what-if, then open the contributor’s 600,000 ugnot payout. **Copy this check** shares the chosen amount and historical block.
 
 [Contract architecture](docs/architecture.md) · [Onyx deployments and transaction evidence](docs/ONYX.md)
 
