@@ -49,7 +49,7 @@ The follow-up from the evaluation was to show the scenario in English to two ope
 
 ## Post-event retention
 
-Monthly use depends on managers running new periods and paying expenses. Look for one external project that uses the Treasury or imports Budget for its own workflow. Track completed transactions, repeat users in the next period, and external imports in use. The reported targets of **50/100 unique addresses**, **500/1,500 transactions**, **20/50 monthly active users**, and a community of **200/500** are demanding for small teams. The original evaluation based the entry decision on the initial award and treated retention as a separate goal if real demand emerged. [Event research](event-research.md#tracks-and-prizes) · [RealmCheck retention notes][form]
+Monthly use depends on managers running new periods and paying expenses. Look for one external project that uses the Treasury or imports Budget for its own workflow. Track completed transactions, repeat users in the next period, and external imports in use. The targets of **50/100 unique addresses**, **500/1,500 transactions**, and **20/50 monthly active addresses** are demanding for small teams. The original evaluation based the entry decision on the initial award and treated retention as a separate goal if real demand emerged. [Event research](event-research.md#tracks-and-prizes)
 
 [rubric]: https://github.com/alphonshhhomenicmtu/hearthbounty/blob/378f1212fc36eafedbd9d0c22f8e4eabc9cbdc78/SPEC.md#2-judging-rubric
 [hearth]: https://github.com/alphonshhhomenicmtu/hearthbounty/blob/378f1212fc36eafedbd9d0c22f8e4eabc9cbdc78/SPEC.md

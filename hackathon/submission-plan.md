@@ -9,7 +9,7 @@ The public source, deployed realms and payout receipts are available today. The 
 | Rank | Deliverable | Done when |
 | --- | --- | --- |
 | **1** | **Ship the wallet-free spending check by 4 Dec.** Use the existing landing demo. Give the visitor a 200,000 ugnot reimbursement to evaluate and a 100,000 alternative. This makes the independent policies and their shared balance visible in one decision. | From the public site, a judge can open the check, see which monetary limit binds at block 1,468,630, and open the real 600,000 payout. A copied link restores the amount and block. The recorded refusal is labeled as a simulation. [Demo specification](#one-minute-without-a-wallet) |
-| **2** | **Test demand with a treasurer.** Start on 29–30 Nov. Ask about the last time a maintenance commitment and a reimbursement overlapped, then invite an independent team to try its own example by 9 Dec. | Record the actual decision, who needed the answer, what they used before, and whether they would send the check to an approver. Use the first missing piece of information to revise the product. Record a decline as a decline. |
+| **2** | **Test demand with a treasurer.** One treasurer described how they track commitments and reuse allocations when purchases are canceled. An independent team trying the spending check with its own example is the next step. [Interview note](#treasurer-interview) | Record the decision the team tried to make, who needed the answer, and whether they would send the check to an approver. |
 | **3** | **Prove the release a judge will use.** Technical quality is 40%. Run the documented Gno tests and signed fixture from a clean public checkout. Deploy the chosen web commit and compare the public screen with that commit. | An independent reader can reproduce the shared-balance rejection with the ledger intact, see that one Maintenance vote leaves funds reserved, and trace the second vote through withdrawal. Record the tested commit, results and Onyx links. [Verification matrix](../docs/architecture.md#verification-matrix) |
 | **4** | **Make the README and video pass a two-minute cold test by 14 Dec.** Lead both with the spending decision. Show the votes and a bank transfer after the visitor understands the stakes. | Two fresh testers starting from the draft BUIDL links, including one on mobile, can explain the refusal and open a payout unaided. Fix the first point of confusion and recheck. The captioned video plays signed out. |
 | **5** | **Submit on 16 Dec and confirm the event entry.** Attach the public repository, exact Onyx realm path and URL, public demo and video. | Save the BUIDL URL, event submission ID, timestamp and dashboard status. Follow any pending organizer review. [Filing instructions](event-research.md#registration-and-submission) |
@@ -70,9 +70,19 @@ Use precise verbs in the hero, walkthrough and narration. Expiry releases a hold
 
 ## Validation and delivery
 
+### Treasurer interview
+
+On 29 November, one treasurer described using spreadsheets and Google Drive. They prepare low-, normal- and high-income versions of their budget plan (RAB). The normal version is their starting point. They adjust allocations as actual income becomes clear. In the RAB file they mark whether a purchase has been approved, bought or canceled. When a purchase is canceled, they can move its allocation to another need. The treasurer added that, ideally, the team sets aside an emergency fund (“dana darurat”) in advance as a last resort.
+
+When an extra request comes in after the RAB is set, the treasurer can add it to the sheet and flag it for later. The purchase can go ahead once the team considers the funds sufficient. The sheet also has a priority column. The conversation covered their existing workflow. Product testing and willingness to adopt Shared Budget remain open.
+
+For the demo, ask “When this reservation ends, how much becomes available again?” In v2 Program 1, an observer expired the second milestone after its deadline, releasing 100,000 ugnot. The sponsor later withdrew that amount as a refund. Show those as two separate actions so a viewer can distinguish freeing money from paying it out. [Expiry and refund receipts][run-a]
+
+### Schedule
+
 | Target, WIB | Work and decision |
 | --- | --- |
-| **29–30 Nov** | Public repository access verified on 29 Nov. Ask two potential users, ideally a Gno grant treasurer and someone who approves expenses, to walk through their most recent maintenance invoice and reimbursement. Record how each learned what money was still free, where they looked, and whether the timing ever changed a decision. |
+| **29–30 Nov** | Verified public repository access and recorded one treasurer’s workflow on 29 Nov. Use the approval, purchase and cancellation example when preparing the demo. |
 | **1–4 Dec** | Put the historical check and receipt on the existing landing demo. Run a first cold test with a person unfamiliar with the app. Log elapsed time, amount they believed was free, first point of confusion and receipt opened. Fix the first consequential mistake. |
 | **5–9 Dec** | Invite one independent team to bring an example and test with synthetic evidence on Onyx. Ask for a specific next use or a reason to decline. If they care more about reporting at grant close, test sharing the settled program and refund receipt with their sponsor. Choose the use case they actually repeat. |
 | **10–14 Dec** | Freeze the candidate. Recheck source, ledger, raw receipts and tests. Run the two-minute test with two fresh people, including one on mobile. Aim for both to pass. Retest a failed step with another person. Record and host the video, match all links to the release, and verify playback signed out. |
@@ -94,8 +104,10 @@ The upfront awards are **one $2,000 first place, one $1,000 second place, and fo
 | Deployment and development | Working mainnet realm and at least one release or mainnet deployment each month | Working mainnet realm and the same monthly cadence |
 | Eligible usage | 50 unique addresses to date, 500 transactions calling the project’s realms to date, 20 monthly active addresses | 100 unique addresses to date, 1,500 transactions to date, 50 monthly active addresses |
 | External adoption | At least one other project imports or uses Shared Budget. Save its public integration commit or deployed use. | Verify continued or additional external use. |
-| Community | 200 followers or members across X, Telegram or Discord, and at least two public project updates per month | 500 followers or members and at least two updates per month |
+| Community | At least two public project updates per month | At least two public project updates per month |
 | Checkpoint submission | File the month 3 form with deployment link, demo and usage figures. | File the month 6 form with updated evidence. |
+
+Confirm any follower or member thresholds with the organizer. [Retention criteria](event-research.md#tracks-and-prizes)
 
 Start with one independently operated program whose contributors already use Gno and whose grant pays recurring expenses. Ask its sponsor to share a closeout receipt and one other project to use `GetProgram` on its own grants page. Publish two updates each month, such as a release and a consenting pilot’s walkthrough. Follow the pilot’s next spending cycle through to settlement to measure repeat use.
 
