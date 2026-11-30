@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, PolicyTile, type IconName } from '@/components/ui'
+import { DEMO, explorerPath, realms } from '@/lib/budget'
 
 const ADVANCE_MS = 6200
 
@@ -42,10 +43,10 @@ const POINTS: GuaranteePoint[] = [
             <Icon name="alert" size={17} />
           </span>
           <span className="trust-approval-copy">
-            <strong>Expense #2 · 200,000 ugnot</strong>
+            <strong>Proposed expense · 200,000 ugnot</strong>
             <small className="mono">shared balance exceeded</small>
           </span>
-          <span className="trust-blocked-tag mono">Blocked</span>
+          <span className="trust-blocked-tag mono">Onyx simulation</span>
         </div>
       </div>
     ),
@@ -54,7 +55,7 @@ const POINTS: GuaranteePoint[] = [
     id: 'expiry',
     icon: 'refresh',
     title: 'Expiry and refunds built in',
-    body: 'Unresolved reservations expire at their deadline block and return to the shared balance. Once issuance closes and holds settle, unused funds refund to the sponsor.',
+    body: 'From the deadline block, anyone can call Expire to release a pending hold. After issuance closes and all holds resolve, finalization creates a refund claim that the sponsor can withdraw.',
     visual: (
       <div className="trust-card-surface">
         <ol className="mini-timeline">
@@ -74,8 +75,8 @@ const POINTS: GuaranteePoint[] = [
               <Icon name="clock" size={14} strokeWidth={2.1} />
             </span>
             <span className="mini-step-body">
-              <strong>Deadline reached without quorum</strong>
-              <small className="mono">Block 1,468,693 · Expired on-chain</small>
+              <strong>Observer releases the overdue hold</strong>
+              <small className="mono">Block 1,468,693 · Expire</small>
             </span>
           </li>
           <li className="mini-step">
@@ -83,7 +84,7 @@ const POINTS: GuaranteePoint[] = [
               <Icon name="tick" size={14} strokeWidth={2.4} />
             </span>
             <span className="mini-step-body">
-              <strong>Refunded to sponsor</strong>
+              <strong>Sponsor withdraws the refund</strong>
               <small className="mono">100,000 ugnot · Block 1,468,695</small>
             </span>
           </li>
@@ -94,21 +95,18 @@ const POINTS: GuaranteePoint[] = [
   {
     id: 'evidence',
     icon: 'fileCheck',
-    title: 'Proof verified before voting',
-    body: 'Receipt files and random nonces stay local in the browser. Every on-chain Vote and Decide call must pass the exact SHA-256 commitment for that item.',
+    title: 'Votes reference the submitted evidence',
+    body: 'Reviewers can check the file and nonce privately. Each Vote or Decide call must supply the commitment recorded for that item.',
     visual: (
       <div className="trust-card-surface trust-evidence-card">
         <p className="label-mono">Commitment · shared-budget/v1</p>
         <div className="trust-hash-box mono">
           <span>program=1 · lane=maintenance · item=1</span>
-          <code>sha256(nonce ‖ proof) → 8d6605…97bc32</code>
+          <code>b260d4489a2c90e3b0dab275bbe18d268ec24ceb5b9e7a314d3a7f720e6a29bd</code>
         </div>
-        <div className="trust-match-banner">
-          <span className="candy-tile candy-green trust-mini-tile">
-            <Icon name="tick" size={13} strokeWidth={2.5} />
-          </span>
-          <span>Matches the Onyx commitment</span>
-        </div>
+        <a className="trust-match-banner" href={explorerPath(realms(DEMO.release).maintenance, `${DEMO.program}/1`)}>
+          View the recorded commitment on Onyx <Icon name="external" size={14} />
+        </a>
       </div>
     ),
   },

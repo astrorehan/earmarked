@@ -12,7 +12,7 @@ import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { DEMO, formatAmount, transactionLink } from '@/lib/budget'
+import { DEMO, formatAmount, spendingCheckURL, transactionLink } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -49,18 +49,17 @@ function Hero() {
 
       <div className="hero-bottom wrap">
         <p className="hero-description">
-          Fund open-source maintenance and reimburse expenses from one shared budget. Every
-          reservation is cap-checked on-chain, every approval binds to evidence, and unused funds
-          return automatically.
+          Can your team cover a new expense while a contributor is waiting for approval?
+          See what’s still available after both teams reserve from the same fund.
         </p>
 
         <div className="hero-actions">
-          <Link href="/treasury" className="button button-large button-pill hero-cta-primary">
-            Open the app <Icon name="arrow" />
+          <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
+            Check a 200,000 ugnot expense <Icon name="arrow" />
           </Link>
-          <a href="#how" className="button button-large button-outline button-pill">
-            How it works
-          </a>
+          <Link href="/treasury" className="button button-large button-outline button-pill">
+            Open the treasury
+          </Link>
         </div>
 
         <a href={transactionLink(DEMO.reserveTx)} className="hero-proof mono">
@@ -149,7 +148,7 @@ const questions = [
   {
     question: 'What happens to unused funds?',
     answer:
-      'Rejected or expired requests release their reservations back to the shared pool. After issuance closes and pending requests resolve, the sponsor can withdraw the remainder while recipients keep their approved claims.',
+      'Rejection releases a reservation. From its deadline block, anyone can call Expire to release a pending hold. Once issuance closes and all holds resolve, anyone can finalize the program. The sponsor then withdraws the remainder.',
   },
   {
     question: 'Which network is this on?',
@@ -158,14 +157,20 @@ const questions = [
   },
 ]
 
-export default function LandingPage() {
+export default async function LandingPage({ searchParams }: PageProps<'/'>) {
+  const query = await searchParams
+  const amount = query.amount ?? '200000'
+  const recordedBlock = (['program', 'release', 'block'] as const).every(
+    (key) => query[key] === undefined || query[key] === DEMO[key],
+  )
+  const expense = recordedBlock && (amount === '100000' || amount === '200000') ? amount : null
   return (
     <>
       <Header />
       <main id="main">
         <Hero />
         <SharedBalance />
-        <OnChainDemo />
+        <OnChainDemo expense={expense} />
         <HowItWorks />
         <GuaranteesSection />
         <EcosystemFan />

@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Amount } from '@/components/budget-card'
 import { BrandImage, Icon, type IconName } from '@/components/ui'
-import { DEMO, formatAmount, programURL, transactionLink } from '@/lib/budget'
+import { SpendingCheck } from './spending-check'
+import { DEMO, formatAmount, programURL, transactionLink, type DemoExpense } from '@/lib/budget'
 
 type StageKey = 'snapshot' | 'settled'
 
@@ -33,7 +34,7 @@ const STAGES: Record<
     tabLabel: `Block ${formatAmount(DEMO.block)} · Active holds`,
     block: DEMO.block,
     summary:
-      'Two reservations committed 900,000 of Program 1’s 1,000,000 ugnot across both spending lanes. A third 200,000 ugnot request failed the shared-balance check.',
+      'Two reservations committed 900,000 of Program 1’s 1,000,000 ugnot across both spending lanes.',
     tx: DEMO.reserveTx,
     txLabel: 'View reservation transaction',
     cards: [
@@ -79,8 +80,8 @@ const STAGES: Record<
     tabLabel: 'Block 1,468,696 · Final settlement',
     block: '1468696',
     summary:
-      'Both approved recipients withdrew their claims directly from Treasury, the second milestone expired, and the remaining 100,000 ugnot refunded to the sponsor.',
-    tx: '86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f',
+      'Both recipients withdrew their approved claims. An observer expired the second milestone, and the sponsor withdrew the remaining 100,000 ugnot after finalization.',
+    tx: DEMO.payoutTx,
     txLabel: 'View final payout transaction',
     cards: [
       {
@@ -125,16 +126,16 @@ const STAGES: Record<
 
 const demoURL = programURL(DEMO.release, DEMO.program)
 
-export function OnChainDemo() {
+export function OnChainDemo({ expense }: { expense: DemoExpense | null }) {
   const [stage, setStage] = useState<StageKey>('snapshot')
   const current = STAGES[stage]
 
   return (
-    <section id="live" className="wrap landing-section">
+    <section id="live" className="wrap landing-section" aria-labelledby="spending-check-title">
       <div className="live-header">
         <div className="section-heading">
-          <p className="label-mono">/ On-chain demo</p>
-          <h2 className="text-title">Real balance. Real blocks. Verified on Onyx.</h2>
+          <p className="label-mono">Spending check · No wallet needed</p>
+          <h2 id="spending-check-title" className="text-title">Can the fund cover this expense?</h2>
         </div>
 
         <div className="live-pills">
@@ -142,19 +143,16 @@ export function OnChainDemo() {
             <span className="pill-brand">
               <BrandImage brand="gno-land" size={14} />
             </span>
-            Onyx testnet live
+            Onyx testnet snapshot
           </span>
           <span className="status-pill candy-violet">
             <Icon name="layers" size={14} />
             Program #{DEMO.program} · v{DEMO.release}
           </span>
-          <span className="status-pill candy-ink">
-            <Icon name="shield" size={14} />
-            1,000,000 ugnot conserved
-          </span>
         </div>
       </div>
 
+      <SpendingCheck amount={expense} />
       <div className="live-toolbar">
         <div className="stage-toggle" role="tablist" aria-label="Choose Program 1 block snapshot">
           {(['snapshot', 'settled'] as StageKey[]).map((key) => (

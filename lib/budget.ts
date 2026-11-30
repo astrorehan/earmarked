@@ -163,8 +163,20 @@ export const DEMO = {
   },
   maintenance: '600000',
   reimbursements: '300000',
+  reimbursementItemCap: '300000',
+  reimbursementPeriodCap: '500000',
+  fundingTx: 'c8820dd5b37a303036d3bfdbb5de58695059d8f991c51177f95200ad39381c39',
+  maintenanceHoldTx: '7d0105a0ee7ae30fd00bd0f81b2626a0c2c0e337c617ef0c5f6f1653ba26e829',
   reserveTx: '4334e8a7ede6d75dc4bebe05075755fa27a171d95375aac83cd17b35347d6626',
+  payoutTx: '86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f',
 } as const
+
+export type DemoExpense = '200000' | '100000'
+
+export function spendingCheckURL(amount: DemoExpense) {
+  const { program, release, block } = DEMO
+  return `/?${new URLSearchParams({ program, release, block, amount })}#live`
+}
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
