@@ -98,7 +98,12 @@ function number(value: Value, type = '1024'): string {
 }
 
 function boolean(value: Value) {
-  return number(value, '4') === '1'
+  if (value?.T?.value !== '4') throw new OnyxError('Onyx returned an unexpected boolean.')
+  if (!value.N) return false
+  // GnoVM stores booleans in byte 0 of its 8-byte numeric slot; upper bytes can retain prior stack data.
+  const bytes = Buffer.from(value.N, 'base64')
+  if (bytes.length !== 8) throw new OnyxError('Onyx returned an unexpected boolean.')
+  return bytes[0] !== 0
 }
 
 function string(value: Value): string {

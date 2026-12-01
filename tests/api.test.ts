@@ -459,7 +459,9 @@ test('v3 spending check validates its request and decodes both allowed and reser
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const { data } = rpcInput(input)
     if (data === `${v3.treasury}.CheckSpend(9, "emergency", ${amount})`) {
-      return qeval(record(gnoBoolean(true), gnoNumber(amount), gnoNumber(amount + 1n), gnoNumber(0),
+      // Real GnoVM booleans only set byte 0 of the 8-byte numeric slot; upper bytes can retain prior stack data.
+      const dirtyTrue = { T: { '@type': '/gno.PrimitiveType', value: '4' }, N: 'AUkCAAAAAAA=' }
+      return qeval(record(dirtyTrue, gnoNumber(amount), gnoNumber(amount + 1n), gnoNumber(0),
         gnoString(''), gnoNumber(amount + 1n), gnoNumber(amount + 2n), gnoNumber(amount + 3n)))
     }
     assert.equal(data, `${v3.treasury}.CheckSpend(9, "micro-grants", 91)`)
@@ -583,12 +585,12 @@ test('v3 allows a live third-party policy and reads its reservation directly fro
   assert.equal(data.reservation.memo, 'Pump repair')
 })
 
-test('v3 history queries every pinned realm from deployment block zero and retains dynamic lane events', async (t) => {
+test('v3 history queries every pinned realm from deployment block and retains dynamic lane events', async (t) => {
   const hash = 'a5'.repeat(32)
   t.mock.method(globalThis, 'fetch', async (input: URL | string, init?: RequestInit) => {
     if (new URL(input).pathname === '/abci_query') return qeval(v3ProgramRecord())
     const { variables } = JSON.parse(String(init?.body))
-    assert.deepEqual(variables.where.block_height, { gt: 0 })
+    assert.deepEqual(variables.where.block_height, { gt: 1552677 })
     assert.deepEqual(variables.where._or.map((filter: any) => filter.response.events.GnoEvent.pkg_path.eq), [v3.treasury, ...lanes.map(({ path }) => path)])
     const event = (type: string, pkg_path: string, attrs: Record<string, string>) => ({
       type, pkg_path, attrs: Object.entries({ program: '9', ...attrs }).map(([key, value]) => ({ key, value })),

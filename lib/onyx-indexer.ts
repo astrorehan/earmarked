@@ -17,7 +17,7 @@ import { OnyxError } from './onyx'
 
 const INDEXER = 'https://indexer.onyx.testnets.gno.land/graphql/query'
 const TRANSACTIONS_PER_PAGE = 15
-const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 0 }
+const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 1552677 }
 
 type ChainEvent = {
   type?: string

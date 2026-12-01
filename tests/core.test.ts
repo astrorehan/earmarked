@@ -146,7 +146,7 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 test('v3 is selectable with explicit dynamic lane links and the showcase uses v2', () => {
   assert.deepEqual(RELEASES, ['1', '2', '3'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, configured === '1' || configured === '3' ? configured : '2')
+  assert.equal(CURRENT_RELEASE, configured === '1' || configured === '2' ? configured : '3')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
   assert.equal(programURL('1', '1'), '/treasury?program=1')

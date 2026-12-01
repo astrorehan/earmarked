@@ -124,5 +124,5 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
 
   await page.getByRole('button', { name: 'Program #9 · v3' }).click()
   const versions = page.getByLabel('Treasury version').locator('option')
-  await expect(versions).toHaveText(['v1 · Archive', 'v2 · Current', 'v3 · Next / Custom'])
+  await expect(versions).toHaveText(['v1 · Archive', 'v2 · Archive', 'v3 · Current'])
 })

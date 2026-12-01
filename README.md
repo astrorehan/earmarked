@@ -2,15 +2,15 @@
 
 **A composable multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once and plug in up to 8 independent approval realms—each with its own governance rules, spending caps, and protected emergency reserve floor—competing atomically over the same `ugnot` pool.
 
-[Try the 1-minute spending check (no wallet)](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Launch interactive v3 sandbox (no wallet)](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) · [Inspect live Onyx v2 ledger](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2) · [Onyx gnoweb realm](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v2:1)
+[Try the 1-minute spending check (no wallet)](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Inspect live active v3 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Launch interactive v3 sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) · [Onyx gnoweb (`treasury/v3`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
 
 ---
 
 ## 1-minute judge path (no wallet required)
 
-1. **Test the shared spending limit.** Open the [spending check](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live). At Onyx block `1,468,630`, the expense lane still had `200,000 ugnot` of period room, yet both committees shared only `100,000 ugnot` left in the pool. Adjust the amount slider (`100,000` → `200,000` → `350,000`) or toggle the **protected reserve floor** to see which guardrail binds first, then click **Verify the 600,000 payout** to inspect the live decoded Onyx receipt (with a direct link to the raw Onyx RPC JSON).
-2. **Try all three v3 governance rules in 30 seconds.** Open the [interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) (local simulation mirroring `treasury/v3` rules, zero wallet needed). Click through the one-click scenarios: **200k overspend check**, **protected reserve floor ("Dana Darurat") vs Emergency override**, **1–1 reviewer deadlock auto-release**, **Optimistic Guardian veto vs permissionless settlement**, and **client-side SHA-256 receipt match/tamper check**.
-3. **Inspect live Onyx state & role permissions.** Open [v2 Program #1](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2) and use the **Preview as Role** switcher (`Sponsor`, `Coordinator`, `Reviewer 1–3`, `Clerk`, `Finance Officer`, `Recipient`) and the **Transactions** audit trail (with role badges, CSV export, and live decoded receipts).
+1. **Inspect the live active `v3` program on Onyx (web + `gnoweb`).** Open [v3 Program #1 (`Gno Core Q4 Shared Grant`)](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) or directly on [Onyx `gnoweb`](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1) with inline SVG allocation & cap bars. Try the live on-chain `CheckSpend` routes right in `gnoweb`: [150,000 ugnot on Reimbursements (FAIL · Reserve floor)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1/check/reimbursements/150000) vs [150,000 ugnot on Emergency (PASS · Priority lane)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1/check/emergency/150000).
+2. **Test the interactive spending check & decoded payout proof.** Open the [landing spending check](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live), adjust the amount slider (`100,000` → `200,000` → `350,000`), toggle the **protected reserve floor**, and click **Verify the 600,000 payout** to inspect the live decoded Onyx receipt (with a direct link to raw Onyx RPC JSON).
+3. **Try all three `v3` governance rules in 30 seconds.** Open the [interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) (local simulation mirroring `treasury/v3` rules, zero wallet needed) or inspect [v3 Program #2 (`Release 2026-Q4 Settled Audit`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:2) to verify real Onyx transactions for 2-of-3 quorum, early 1–1 deadlock auto-release, Guardian veto, emergency reserve breach, permissionless settlement, frozen `ClosedPeriod = 0`, and `PruneClosed` (`-23,216 bytes` / `2.32 GNOT` storage-deposit refund).
 
 ---
 
@@ -25,7 +25,7 @@ Most grant/bounty contracts either lock funds inside one isolated escrow per tas
 | Protected emergency reserve floor ("Dana Darurat") | No | Spreadsheet | No | **Enforced on-chain; only priority lanes may breach** |
 | On-chain preflight spending check (`CheckSpend`) | No | No | No | **On-chain `CheckSpend` + live `gnoweb` `:id/check/<lane>/<amt>`** |
 | Early deadlock release & role rotation | Manual cancel | Manual | Timeout only | **Auto-releases 1–1 deadlocks; sponsor key rotation** |
-| Storage-deposit reclamation on Onyx (`100 ugnot/byte`) | No | N/A | No | **`PruneClosed` reclaims storage (37,238 B / 3.72 GNOT in fixture)** |
+| Storage-deposit reclamation on Onyx (`100 ugnot/byte`) | No | N/A | No | **`PruneClosed` reclaims storage (`-23,216 B` / `2.32 GNOT` live on Onyx)** |
 | Native `gnoweb` visual UI | Plain text | N/A | Varies | **Inline SVG allocation & cap meters (`p/nt/svg/v0`) + `txlink`** |
 
 ---
@@ -55,7 +55,7 @@ flowchart LR
 | [`contracts/optimistic`](contracts/optimistic/optimistic.gno) (`optimistic/v3`) | Policy realm | **Optimistic Challenge-Veto & Emergency Reserve**: proposer opens a hold with a challenge window; either Guardian can instantly `Veto` before `challengeEnd`; anyone can permissionlessly `Settle` after `challengeEnd` before deadline. Can be registered with `canBreachFloor = true` to draw from the protected emergency reserve. |
 | [`examples/custom_policy`](examples/custom_policy/custom_policy.gno) | Example realm | **51-line third-party integration example** showing how any external Gno.land team plugs a 4th custom policy (micro-grants) into `treasury/v3` and imports `budget/v2`. |
 
-> **Deployment status:** `budget/v1` and `treasury`/`maintenance`/`reimbursements` `v1` & `v2` are live and verified on Onyx `onyx-1` (see [docs/ONYX.md](docs/ONYX.md)). The upgraded `budget/v2` + `v3` contract suite (including `optimistic/v3`, `CheckSpend`, `ReserveFloor`, `PruneClosed`, and SVG/`txlink` `gnoweb` renders) is complete, locally verified with 16 pure Gno tests + the full in-memory chain integration fixture, and wired into the web app ready for Onyx `v3` activation (see [docs/ONYX_V3_DEPLOY.md](docs/ONYX_V3_DEPLOY.md)).
+> **Live on Onyx (`onyx-1`):** All five `v3` packages (`budget/v2`, `treasury/v3`, `maintenance/v3`, `reimbursements/v3`, `optimistic/v3`) are deployed, GPAS-activated (`live`), and seeded with **Program #1** (live active 30+ day showcase) and **Program #2** (completed audit trail + `PruneClosed` storage refund). Full deployment blocks, transaction hashes, and LF SHA-256 source digests are recorded in [docs/ONYX.md](docs/ONYX.md).
 
 ---
 
@@ -131,10 +131,11 @@ Release deployer namespace: `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` · Chain 
 ```sh
 RPC=https://rpc.onyx.testnets.gno.land:443
 BASE=gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget
-TREASURY="$BASE/treasury/v2"
+TREASURY="$BASE/treasury/v3"
 
-# Read live settled v2 Program 1 on Onyx (no key required)
+# Read live active v3 Program 1, on-chain CheckSpend, and TVL on Onyx (no key required)
 gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender
+gnokey query -remote "$RPC" -data "$TREASURY:1/check/reimbursements/150000" vm/qrender
 gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
 ```
 

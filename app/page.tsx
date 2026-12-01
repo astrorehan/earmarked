@@ -12,7 +12,7 @@ import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { DEMO, formatAmount, isLane, isPositiveInt64, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
+import { CURRENT_RELEASE, DEMO, formatAmount, isLane, isPositiveInt64, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -36,7 +36,7 @@ function Hero() {
             <span className="live-ping-core" />
           </span>
           <span>Deployed on Onyx testnet</span>
-          <span className="chip-extra"> · Treasury v{DEMO.release} · Gno.land</span>
+          <span className="chip-extra"> · Treasury v{CURRENT_RELEASE} · Gno.land</span>
         </span>
 
         <BlurInWords

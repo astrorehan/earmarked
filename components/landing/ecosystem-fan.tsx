@@ -11,7 +11,7 @@ type StackCard = {
 }
 
 const currentRealms = realms(CURRENT_RELEASE)
-const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v1`
+const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/${CURRENT_RELEASE === '3' ? 'v2' : 'v1'}`
 
 const CARDS: StackCard[] = [
   {
@@ -36,15 +36,15 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: 'Treasury v2',
-    role: 'Holds GNOT, enforces shared caps, and settles direct claims.',
+    name: `Treasury v${CURRENT_RELEASE}`,
+    role: 'Holds GNOT, enforces shared caps & reserve floor, and settles claims.',
     href: explorerPath(currentRealms.treasury),
     tone: 'stack-emerald',
     logo: <BrandImage brand="shared-budget" size={44} />,
   },
   {
     name: 'Policy Realms',
-    role: 'Pinned Maintenance and Reimbursements contracts calling cross(cur).',
+    role: 'Pinned Maintenance, Reimbursements & Optimistic realms calling cross(cur).',
     href: explorerPath(currentRealms.maintenance),
     tone: 'stack-violet',
     logo: (
@@ -54,8 +54,8 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: 'Budget Core',
-    role: 'Pure checked arithmetic, block periods, and SHA-256 commitments.',
+    name: `Budget ${CURRENT_RELEASE === '3' ? 'v2' : 'Core'}`,
+    role: 'Generic pure SDK: conserved ledger, EvaluateSpend, and gnoweb SVG bars.',
     href: budgetPackageURL,
     tone: 'stack-amber',
     logo: (

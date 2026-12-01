@@ -202,7 +202,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
     sponsor && program?.status === 'draft'
       ? policies.find((policy) => !policy.registered)?.lane
       : undefined
-  const create = () => requestAction(createProgram(release === '3' ? release : CURRENT_RELEASE))
+  const create = () => requestAction(createProgram(release === '2' ? '2' : CURRENT_RELEASE))
   const emptyError = validId ? error : 'Enter a valid program ID and treasury version.'
   const context = program && { program, address, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay =

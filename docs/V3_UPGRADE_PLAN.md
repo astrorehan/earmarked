@@ -176,12 +176,12 @@
   - `npm test` — 32/32 passed
   - `npm run build` — Passed
   - `npm run test:e2e` — 8/8 passed (35.1s)
-- [ ] **Onyx `v3` Deployment (User Action — Target ≤ 7–8 Dec):**
-  - Deploy `budget/v2` → wait for GPAS `live`
-  - Deploy `treasury/v3` → wait for GPAS `live`
-  - Deploy `maintenance/v3`, `reimbursements/v3`, `optimistic/v3` → wait for GPAS `live`
-  - Seed **Program #1 (Settled Complete Audit Trail)** AND **Program #2 (Live Active Demo Program with 30-day block window, active reserve floor, 1/2 pending vote, live `CheckSpend`)**!
-  - Record hashes in `docs/ONYX.md`, flip `CURRENT_RELEASE` to `'3'`, redeploy Vercel, verify signed out!
+- [x] **Onyx `v3` Deployment (COMPLETED 1 Dec 2026!):**
+  - Deployed `budget/v2` (block `1,552,667`) → GPAS `live`
+  - Deployed `treasury/v3` (block `1,552,677`) → GPAS `live`
+  - Deployed `maintenance/v3` (`1,552,686`), `reimbursements/v3` (`1,552,688`), `optimistic/v3` (`1,552,689`) → all GPAS `live`
+  - Seeded **Program #1 (`Gno Core Q4 Shared Grant` — Live Active 30+ day showcase with 100k reserve floor, 1/2 vote pending, live `CheckSpend`)** AND **Program #2 (`Release 2026-Q4 Settled Audit` — deadlock, Guardian veto, emergency floor breach + settle, frozen `ClosedPeriod = 0`, sponsor refund, and `PruneClosed` reclaiming `-23,216 bytes` / `2.32 GNOT` storage deposit!)**
+  - Recorded all hashes & SHA-256 digests in `docs/ONYX.md`, updated `deploymentBlock['3'] = 1552677`, flipped `CURRENT_RELEASE` default to `'3'`, and verified end-to-end!
 
 ---
 

@@ -206,8 +206,8 @@ async function treasuryFixture(page: Page) {
     const params = new URL(route.request().url()).searchParams
     const lane = (params.get('lane') ?? 'maintenance') as Lane
     const release = params.get('release') === '2' ? '2' : '1'
-    const current = release === '2' ? program : archived
-    const records = release === '2' ? items : { maintenance: [], reimbursements: [] }
+    const current = release === '2' && params.get('program') === '7' ? program : archived
+    const records = release === '2' && params.get('program') === '7' ? items : { maintenance: [], reimbursements: [] }
     const data = (items: MockItem[]) => ({
       items: items.map(({ reservation }) => reservation),
       next: null,
@@ -324,7 +324,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   page,
 }) => {
   const fixture = await treasuryFixture(page)
-  await page.goto('/treasury?program=1')
+  await page.goto('/treasury?program=1&release=2')
   await connect(page)
   await page.getByRole('button', { name: 'Create a program' }).click()
   await page.getByRole('button', { name: 'Fill sample caps and block windows' }).click()

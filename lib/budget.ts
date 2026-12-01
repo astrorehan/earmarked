@@ -12,7 +12,7 @@ const namespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_bu
 export const RELEASES = ['1', '2', '3'] as const
 export type Release = (typeof RELEASES)[number]
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '2'
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '3'
 
 type RealmPaths = { treasury: string; maintenance: string; reimbursements: string; optimistic?: string }
 
