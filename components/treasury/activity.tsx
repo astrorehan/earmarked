@@ -1,21 +1,23 @@
 'use client'
 
 import { useState } from 'react'
-import { Amount } from '@/components/budget-card'
+import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
   isItemFilter,
-  LANES,
-  POLICIES,
+  knownPolicyKind,
+  policyInfo,
+  programPolicies,
   type ActivityPage,
   type ItemFilter,
-  type Lane,
-  type PolicyDetails,
+  type PolicyLane,
+  type ProgramRoles,
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
 import { ItemStatus } from './details'
 import { useTreasuryRead } from './read'
+import { EmptyState, Skeleton } from './states'
 
 const filterLabels: Record<ItemFilter, string> = {
   all: 'All reservations',
@@ -32,6 +34,7 @@ export function Activity({
   workspace,
   revision,
   address,
+  policy,
   onItem,
   onRefund,
   onPolicy,
@@ -39,57 +42,55 @@ export function Activity({
   workspace: Workspace
   revision: number
   address?: string
+  policy: ProgramRoles
   onItem: (item: Reservation) => void
   onRefund: () => void
-  onPolicy: (lane: Lane) => void
+  onPolicy: (lane: PolicyLane) => void
 }) {
   const { program, activity, refund } = workspace
-  const [lane, setLane] = useState<Lane>('maintenance')
+  const lanes = programPolicies(program).map(({ lane, path }) => {
+    const kind = policy[lane]?.kind ?? knownPolicyKind(program.release, lane, path)
+    return { lane, kind, info: policyInfo(lane, kind) }
+  })
+  const [selectedLane, setLane] = useState<PolicyLane>()
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [pages, setPages] = useState([0])
+  const selected = lanes.find((entry) => entry.lane === selectedLane) ?? lanes[0]
+  const lane = selected?.lane
   const offset = pages.at(-1)!
   const base = `program=${program.id}&release=${program.release}`
-  const maintenance = useTreasuryRead<PolicyDetails>(
-    address && program.policies.maintenance.registered
-      ? `view=policy&${base}&lane=maintenance`
-      : null,
-    revision,
-  )
-  const reimbursements = useTreasuryRead<PolicyDetails>(
-    address && program.policies.reimbursements.registered
-      ? `view=policy&${base}&lane=reimbursements`
-      : null,
-    revision,
-  )
-  const policy = { maintenance: maintenance.data, reimbursements: reimbursements.data }
-  const canReviewLane = Boolean(address && policy[lane]?.reviewers.includes(address))
+  const roles = lane === undefined ? undefined : policy[lane]
+  const canReviewLane = Boolean(address && (roles?.guardians ?? roles?.reviewers)?.includes(address))
   const constraint =
     (filter === 'mine' && !address) || (filter === 'review' && !canReviewLane) ? 'all' : filter
   const fromWorkspace = offset === 0 && constraint === 'all'
   const forWallet = constraint === 'mine' || constraint === 'review'
   const page = useTreasuryRead<ActivityPage>(
-    fromWorkspace
+    fromWorkspace || !lane || program.pruned
       ? null
       : `view=activity&${base}&lane=${lane}&offset=${offset}&filter=${constraint}${forWallet ? `&address=${address}` : ''}`,
     revision,
   )
-  const records = fromWorkspace ? activity[lane] : page.data
+  const records = fromWorkspace && lane ? activity[lane] : page.data
   const next = records?.next
-  const availableRoles = LANES.flatMap((key) => {
+  const availableRoles = lanes.flatMap((entry) => {
     if (!address) return []
-    const roles = policy[key]
+    const roles = policy[entry.lane]
     if (address === roles?.submitter && program.status === 'active')
-      return [{ lane: key, review: false }]
-    if (roles?.reviewers.includes(address) && program.activeReservations !== '0')
-      return [{ lane: key, review: true }]
+      return [{ ...entry, review: false }]
+    if ((roles?.guardians ?? roles?.reviewers)?.includes(address) && program.activeReservations !== '0')
+      return [{ ...entry, review: true }]
     return []
   })
 
-  function select(nextLane: Lane, nextFilter: ItemFilter) {
+  function select(nextLane: PolicyLane, nextFilter: ItemFilter) {
     setLane(nextLane)
     setFilter(nextFilter)
     setPages([0])
   }
+
+  if (!selected) return <EmptyState icon="layers" title="Add a spending policy to start recording reservations." />
+  const { kind, info } = selected
 
   return (
     <div className="activity-panel">
@@ -97,16 +98,16 @@ export function Activity({
         (availableRoles.length > 0 || (address === refund?.recipient && !refund.paid)) && (
           <div className="task-shortcuts">
             <span className="label-mono">Your actions</span>
-            {availableRoles.map(({ lane: key, review }) => (
+            {availableRoles.map(({ lane: key, kind, info, review }) => (
               <button
                 key={key}
                 className="button button-small button-outline"
                 type="button"
                 onClick={() => (review ? select(key, 'review') : onPolicy(key))}
               >
-                {review
-                  ? `Review ${POLICIES[key].title.toLowerCase()}`
-                  : `Submit ${POLICIES[key].item.toLowerCase()}`}
+                {kind === 'optimistic'
+                  ? review ? `Review ${info.title.toLowerCase()} proposals` : 'Propose spending'
+                  : review ? `Review ${info.title.toLowerCase()}` : `Submit ${info.item.toLowerCase()}`}
               </button>
             ))}
             {address === refund?.recipient && !refund.paid && (
@@ -120,16 +121,17 @@ export function Activity({
             )}
           </div>
         )}
+      {program.pruned ? <EmptyState icon="receipt" title="Reservation records were pruned." /> : <>
       <div className="activity-controls">
-        <div className="activity-tabs" role="group" aria-label="Spending policy">
-          {LANES.map((key) => (
+        <div className="activity-tabs policy-tabs" role="group" aria-label="Spending policy">
+          {lanes.map(({ lane: key, info }) => (
             <button
               type="button"
               aria-pressed={lane === key}
               key={key}
               onClick={() => select(key, constraint)}
             >
-              {POLICIES[key].title}
+              {info.title}
             </button>
           ))}
         </div>
@@ -138,14 +140,14 @@ export function Activity({
           <select
             value={constraint}
             onChange={(event) => {
-              if (isItemFilter(event.target.value)) select(lane, event.target.value)
+              if (isItemFilter(event.target.value)) select(selected.lane, event.target.value)
             }}
           >
             {Object.entries(filterLabels)
               .filter(([key]) => (key !== 'mine' || address) && (key !== 'review' || canReviewLane))
               .map(([value, label]) => (
                 <option key={value} value={value}>
-                  {label}
+                  {value === 'closed' && program.release === '3' ? 'Rejected, expired, or canceled' : label}
                 </option>
               ))}
           </select>
@@ -165,33 +167,33 @@ export function Activity({
             aria-haspopup="dialog"
             onClick={() => onItem(item)}
           >
-            <PolicyTile lane={lane} />
+            <PolicyTile lane={selected.lane} kind={kind} />
             <span className="activity-info">
               <strong>
-                {POLICIES[lane].item} <span className="mono">#{item.id}</span>
+                {info.item} <span className="mono">#{item.id}</span>
               </strong>
               <small>
                 Period <span className="mono">{item.period}</span>
                 {address === item.recipient ? ' · Your payment' : ''}
               </small>
+              {item.memo && <small className="reservation-memo">{item.memo}</small>}
             </span>
             <span className="activity-state">
               <ItemStatus item={item} />
             </span>
-            <span className="activity-amount">
-              <Amount value={item.amount} />
-              <small>ugnot</small>
-            </span>
+            <CoinAmount className="activity-amount" value={item.amount} />
             <Icon name="arrow" size={17} className="activity-arrow" />
           </button>
         ))}
-        {page.loading && !records && (
-          <p className="activity-empty muted" role="status">
-            Reading reservations…
-          </p>
-        )}
+        {page.loading && !records && <Skeleton label="Reading reservations…" />}
         {records?.items.length === 0 && (
-          <p className="activity-empty muted">No matching reservations on this page.</p>
+          <EmptyState icon="layers" title="No matching reservations on this page.">
+            {constraint !== 'all' || offset > 0 ? (
+              <button type="button" className="quiet-link" onClick={() => select(selected.lane, 'all')}>Show all reservations</button>
+            ) : (
+              <button type="button" className="quiet-link" onClick={() => onPolicy(selected.lane)}>View {info.title} policy <Icon name="arrow" size={15} /></button>
+            )}
+          </EmptyState>
         )}
       </div>
       {(offset > 0 || next != null) && (
@@ -217,6 +219,7 @@ export function Activity({
           </button>
         </div>
       )}
+      </>}
       {refund &&
         (constraint === 'all' ||
           (constraint === 'claimable' && !refund.paid) ||
@@ -239,10 +242,7 @@ export function Activity({
                 {refund.paid ? 'Paid' : 'Claimable'}
               </Status>
             </span>
-            <span className="activity-amount">
-              <Amount value={refund.amount} />
-              <small>ugnot</small>
-            </span>
+            <CoinAmount className="activity-amount" value={refund.amount} />
             <Icon name="arrow" size={17} className="activity-arrow" />
           </button>
         )}

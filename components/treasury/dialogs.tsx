@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { type Action, readFields } from '@/lib/actions'
+import { MAX_MEMO_BYTES, type Action, type Field, readFields } from '@/lib/actions'
 import {
   ADENA_URL,
   CHAIN_ID,
@@ -25,6 +26,7 @@ import {
 import {
   adena,
   connectWallet,
+  gnokeyCommand,
   signCall,
   switchToOnyx,
   type Receipt,
@@ -32,83 +34,15 @@ import {
 } from '@/lib/wallet'
 import { readTreasury, useTreasuryRead } from './read'
 import { EvidenceInput } from './evidence'
+import { Address, Dialog } from './dialog'
+import { EmptyState, Skeleton } from './states'
 
-export function Dialog({
-  title,
-  children,
-  onClose,
-  busy = false,
-}: {
-  title: string
-  children: ReactNode
-  onClose: () => void
-  busy?: boolean
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-
-  useEffect(() => {
-    const node = ref.current
-    node?.showModal()
-    return () => {
-      if (node?.open) node.close()
-    }
-  }, [])
-
-  return (
-    <dialog
-      ref={ref}
-      className="dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!busy) onClose()
-      }}
-      onClick={(event) => {
-        if (!busy && event.target === event.currentTarget) onClose()
-      }}
-    >
-      <div className="dialog-body">
-        <div className="dialog-header">
-          <h2 id={titleId}>{title}</h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close dialog"
-            onClick={onClose}
-            disabled={busy}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </dialog>
-  )
-}
-
-export function Address({ address }: { address: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <span className="address-line">
-      <code className="mono">{address}</code>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={copied ? 'Copied' : 'Copy value'}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(address)
-            setCopied(true)
-          } catch {
-            setCopied(false)
-          }
-        }}
-      >
-        <Icon name={copied ? 'check' : 'copy'} size={16} />
-      </button>
-    </span>
-  )
+const fieldLengths: Partial<Record<Field['kind'], number>> = {
+  address: 40,
+  digest: 64,
+  text: MAX_MEMO_BYTES,
+  lane: 32,
+  policyRealm: 256,
 }
 
 export function SelectProgramDialog({
@@ -167,7 +101,7 @@ export function SelectProgramDialog({
           {RELEASES.map((version) => (
             <option key={version} value={version}>
               v{version}
-              {version === CURRENT_RELEASE ? ' · Current' : ' · Archive'}
+              {version === CURRENT_RELEASE ? ' · Current' : version === '3' ? ' · Next / Custom' : ' · Archive'}
             </option>
           ))}
         </select>
@@ -182,11 +116,7 @@ export function SelectProgramDialog({
           </button>
         )}
       </div>
-      {listing.loading && (
-        <p role="status" className="muted">
-          Reading programs…
-        </p>
-      )}
+      {listing.loading && <Skeleton label="Reading programs…" />}
       {listing.error && (
         <p className="form-error" role="alert">
           {listing.error}{' '}
@@ -209,28 +139,33 @@ export function SelectProgramDialog({
               onClick={() => onSelect(selected, program.id)}
             >
               <span>
-                <strong>Program #{program.id}</strong>
+                <strong>{program.title || `Program #${program.id}`}</strong>
                 <small>
+                  {program.title && `Program #${program.id} · `}
                   {program.sponsor === address
                     ? 'You sponsor this program'
                     : shortenAddress(program.sponsor)}
                 </small>
+                {program.release === DEMO.release && program.id === DEMO.program && program.status === 'closed' && (
+                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Settled showcase</span>
+                )}
               </span>
-              <Status
-                tone={
-                  program.status === 'active'
-                    ? 'green'
-                    : program.status === 'draft'
-                      ? 'violet'
-                      : 'muted'
-                }
-              >
-                {STATUS_LABELS[program.status]}
-              </Status>
+              <span className="directory-balance">
+                <Status tone={program.status === 'active' ? 'green' : program.status === 'draft' ? 'violet' : 'muted'}>
+                  {STATUS_LABELS[program.status]}
+                </Status>
+                {program.pruned && <Status>Pruned</Status>}
+                <CoinAmount value={program.status === 'closed' ? program.balance.paid : program.balance.available} />
+                <small>{program.status === 'closed' ? 'Paid out' : 'Available'}</small>
+              </span>
             </button>
           ))}
           {directory.data.programs.length === 0 && (
-            <p className="muted">No programs on this page.</p>
+            <EmptyState icon="layers" title="No programs on this page.">
+              <button className="quiet-link" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
+                Open the settled showcase <Icon name="arrow" size={15} />
+              </button>
+            </EmptyState>
           )}
           {(before || directory.data.next) && (
             <div className="dialog-shortcuts">
@@ -266,7 +201,9 @@ export function SelectProgramDialog({
             </button>
           ))}
           {wallet.data.ids.length === 0 && (
-            <p className="muted">No indexed program links for this wallet on this page.</p>
+            <EmptyState icon="wallet" title="No indexed program links for this wallet on this page.">
+              <button className="quiet-link" type="button" onClick={() => setMine(false)}>Browse all programs</button>
+            </EmptyState>
           )}
           {(cursor || wallet.data.next) && (
             <div className="dialog-shortcuts">
@@ -383,10 +320,10 @@ export function WalletDialog({
       </div>
       {account && <Address address={account.address} />}
       {funds.data && (
-        <p className="muted">
-          <strong>{formatAmount(funds.data.balance)} ugnot</strong> on Onyx. Signers pay gas and
-          storage where applicable.
-        </p>
+        <div className="wallet-balance">
+          <CoinAmount value={funds.data.balance} />
+          <p className="muted">Onyx wallet balance. Signers pay gas and storage where applicable.</p>
+        </div>
       )}
       {error && (
         <p role="alert" className="form-error">
@@ -439,10 +376,24 @@ export function ActionDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [command, setCommand] = useState('')
+  const [commandMessage, setCommandMessage] = useState('')
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const commandDetails = useRef<HTMLDetailsElement>(null)
   const fields = action.fields ?? []
   const advanced = fields.filter((field) => field.kind === 'realm')
+
+  const updateCommand = useCallback(() => {
+    if (!formRef.current || !commandDetails.current?.open) return
+    setCommandMessage('')
+    try {
+      const call = action.prepare(readFields(new FormData(formRef.current), action.fields ?? []))
+      setCommand(gnokeyCommand(call, account.address))
+    } catch {
+      setCommand('')
+    }
+  }, [action, account.address])
 
   function useExample() {
     for (const field of fields) {
@@ -450,6 +401,7 @@ export function ActionDialog({
       if (input instanceof HTMLInputElement && field.example !== undefined)
         input.value = field.example
     }
+    updateCommand()
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -462,7 +414,7 @@ export function ActionDialog({
       )
       pending.current = true
       setBusy(true)
-      if (call.method === 'CreateProgram') {
+      if (call.method === 'CreateProgram' && call.release !== '3') {
         await Promise.all(
           LANES.map((lane, index) => {
             const path = call.args[index]
@@ -478,6 +430,10 @@ export function ActionDialog({
           }),
         )
       }
+      if (call.method === 'AddPolicy') {
+        const [, lane, path] = call.args
+        await readTreasury(new URLSearchParams({ view: 'adapter', release: call.release, lane, path }).toString())
+      }
       onComplete(await signCall(call, account.address))
     } catch (error) {
       setError(error instanceof Error ? error.message : 'The transaction could not be signed.')
@@ -490,11 +446,11 @@ export function ActionDialog({
   return (
     <Dialog title={action.title} onClose={onClose} busy={busy}>
       <p className="dialog-intro">{action.description}</p>
-      <form className="dialog-form" ref={formRef} onSubmit={submit}>
+      <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateCommand}>
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
             {action.title === 'Create a program'
-              ? 'Fill sample caps and block windows'
+              ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample program settings' : 'Fill sample caps and block windows'
               : 'Use 1 test GNOT'}
           </button>
         )}
@@ -507,26 +463,34 @@ export function ActionDialog({
                 context={action.evidence}
                 field={field}
                 disabled={busy}
+                onValueChange={updateCommand}
               />
+            ) : field.kind === 'boolean' ? (
+              <label className="action-checkbox" key={field.name}>
+                <input name={field.name} type="checkbox" value="true" disabled={busy} />
+                <span>{field.label}</span>
+              </label>
             ) : (
               <label className="form-field" key={field.name}>
                 <span>{field.label}</span>
                 <input
                   name={field.name}
                   defaultValue={field.defaultValue}
-                  required
+                  required={!field.optional}
                   disabled={busy}
                   inputMode={
-                    field.kind === 'address' || field.kind === 'digest' ? 'text' : 'numeric'
+                    field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'
                   }
-                  maxLength={field.kind === 'address' ? 40 : field.kind === 'digest' ? 64 : 19}
+                  maxLength={fieldLengths[field.kind] ?? 19}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoComplete="off"
                 />
+                {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
+                {field.min && <small className="muted">Minimum {formatAmount(field.min)} blocks</small>}
                 {field.max && (
                   <small className="muted">
-                    Maximum {formatAmount(field.max)} {field.kind === 'blocks' ? 'blocks' : 'ugnot'}
+                    Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ' ugnot' : ''}
                   </small>
                 )}
               </label>
@@ -567,9 +531,36 @@ export function ActionDialog({
             )}
           </p>
         )}
-        <button className="button button-wide" disabled={busy} type="submit">
-          {busy ? 'Waiting for Adena…' : 'Review in Adena'} <Icon name="wallet" />
-        </button>
+        <details className="advanced-settings cli-disclosure" ref={commandDetails} onToggle={updateCommand}>
+          <summary>Copy gnokey CLI command</summary>
+          {command ? (
+            <>
+              <p className="muted">Run this command in a POSIX shell with the local gnokey key for the signing address.</p>
+              <code className="mono">{command}</code>
+              <button
+                type="button"
+                className="button button-small button-outline"
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(command)
+                    setCommandMessage('Command copied.')
+                  } catch {
+                    setCommandMessage('Select the command above to copy it.')
+                  }
+                }}
+              >
+                <Icon name="copy" size={15} /> Copy command
+              </button>
+              <span aria-live="polite">{commandMessage}</span>
+            </>
+          ) : <p className="muted">Complete the action fields to build the command.</p>}
+        </details>
+        <div className="dialog-footer">
+          <button className="button button-wide" disabled={busy} type="submit">
+            {busy ? 'Waiting for Adena…' : 'Review in Adena'} <Icon name="wallet" />
+          </button>
+        </div>
       </form>
     </Dialog>
   )

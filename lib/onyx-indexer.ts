@@ -1,8 +1,10 @@
 import {
   isLane,
   isNonNegativeInt64,
+  isPolicyLane,
   isPositiveInt64,
   normalizeHash,
+  programPolicies,
   realms,
   type Cursor,
   type HistoryEvent,
@@ -15,7 +17,7 @@ import { OnyxError } from './onyx'
 
 const INDEXER = 'https://indexer.onyx.testnets.gno.land/graphql/query'
 const TRANSACTIONS_PER_PAGE = 15
-const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424 }
+const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 0 }
 
 type ChainEvent = {
   type?: string
@@ -104,10 +106,7 @@ function attributes(event: ChainEvent) {
 
 export async function getHistory(program: Program, cursor?: Cursor): Promise<HistoryPage> {
   const treasury = realms(program.release).treasury
-  const pathLanes = new Map([
-    [program.policies.maintenance.path, 'maintenance' as const],
-    [program.policies.reimbursements.path, 'reimbursements' as const],
-  ])
+  const pathLanes = new Map(programPolicies(program).map(({ path, lane }) => [path, lane]))
   const paths = [treasury, ...pathLanes.keys()]
   const { items, indexedHeight, next } = await indexedTransactions(
     program.release,
@@ -123,16 +122,17 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
       if (!event.type || !event.pkg_path || !paths.includes(event.pkg_path)) continue
       const attrs = attributes(event)
       if (attrs.program !== program.id) continue
-      const lane =
-        isLane(attrs.lane) || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
-      const amount = attrs.amount ?? attrs.refund
+      const eventLane = program.release === '3' ? isPolicyLane(attrs.lane) : isLane(attrs.lane)
+      const lane = eventLane || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
+      const amount = attrs.amount ?? attrs.refund ?? attrs.reserve_floor
       events.push({
         type: event.type,
         lane,
         item: isPositiveInt64(attrs.item) ? attrs.item : undefined,
         amount: isNonNegativeInt64(amount) ? amount : undefined,
         period: isNonNegativeInt64(attrs.period) ? attrs.period : undefined,
-        actor: attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient,
+        actor: attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient ??
+          attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk,
         decision: attrs.decision,
       })
     }

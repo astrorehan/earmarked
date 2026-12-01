@@ -1,100 +1,116 @@
-# Shared Budget architecture
+# Shared Budget Architecture (`v3`)
 
-One Treasury realm holds the funds for multiple programs. Each program has its own sponsor, ledger, two pinned approval policies, block-based periods, and spending caps. Maintenance and Reimbursements use the same available balance within a program. Each applies its own approval rules before a reservation becomes a claim. [Contract usage and local setup](../README.md) · [Deployed versions and transactions](ONYX.md)
+Shared Budget is a composable multi-policy treasury protocol for Gno.land. One `treasury/v3` realm holds funds for multiple isolated programs. Each program defines a protected **reserve floor** ("Dana Darurat"), block-height periods, and up to **8 pinned policy realms** that call into Treasury via `cross(cur)` under completely distinct approval rules while competing atomically over the same available `ugnot` balance.
 
-## Package dependencies
+> For deployed `v1`/`v2` Onyx transactions see [ONYX.md](ONYX.md). For deploying `v3` to Onyx see [ONYX_V3_DEPLOY.md](ONYX_V3_DEPLOY.md). For a 51-line third-party policy integration see [examples/custom_policy](../examples/custom_policy/custom_policy.gno).
+
+---
+
+## Package Dependency Graph
 
 ```mermaid
 flowchart LR
-    M[Maintenance] --> T[Treasury]
-    R[Reimbursements] --> T
-    M --> B[Budget]
+    M["maintenance/v3<br/>(2-of-3 Quorum)"] --> T["treasury/v3<br/>(N-Lane Vault)"]
+    R["reimbursements/v3<br/>(Dual-Control)"] --> T
+    O["optimistic/v3<br/>(Challenge-Veto)"] --> T
+    X["examples/custom_policy<br/>(3rd-Party Example)"] -.-> T
+    T --> B["budget/v2<br/>(Pure SDK)"]
+    M --> B
     R --> B
-    T --> B
+    O --> B
+    X -.-> B
+    T --> AVL["p/nt/avl/v0"]
+    B --> SVG["p/nt/svg/v0"]
+    T --> TXL["p/moul/txlink/v0"]
+    T --> MDA["p/nt/mdalert/v0"]
 ```
 
-Arrows point from a package to its imports. The release uses `gno.land/p/<address>/shared_budget/budget/v1` for Budget and `gno.land/r/<address>/shared_budget/<realm>/v2` for Treasury and both policies. The release namespace and exact paths are recorded with the deployed source. [Gno packages][packages] · [Interrealm v2][interrealm] · [Onyx releases](ONYX.md)
+All external dependencies (`p/nt/avl/v0`, `p/nt/svg/v0`, `p/nt/ufmt/v0`, `p/nt/mdalert/v0`, `p/moul/txlink/v0`) are verified `live` on Onyx (`onyx-1`) and shipped in Gno v1.8.0.
 
-| Module | State and responsibility |
+| Module | Path (`g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`) | Responsibility |
+| --- | --- | --- |
+| [Budget](../contracts/budget/budget.gno) | `gno.land/p/.../shared_budget/budget/v2` | Generic, domain-free pure SDK: 5-state conserved `Ledger`, checked `int64` arithmetic, `EvaluateSpend` 4-guardrail solver, period/deadline checks, lane/memo/address/digest validation, SHA-256 `EvidenceCommitment`, and `gnoweb` SVG renderers (`AllocationBarSVG`, `CapMeterSVG`, `FormatUGNOT`). |
+| [Treasury](../contracts/treasury/treasury.gno) | `gno.land/r/.../shared_budget/treasury/v3` | `avl.Tree`-backed multi-program vault. Holds coins, pins up to 8 versioned policy realms per program, enforces item/period/reserve-floor/shared-balance caps atomically, auto-assigns sequential item IDs, tracks memos, freezes `ClosedPeriod`, pays claims, reclaims storage via `PruneClosed`, and exposes on-chain `CheckSpend` + rich SVG/`txlink` `Render()`. |
+| [Maintenance](../contracts/maintenance/maintenance.gno) | `gno.land/r/.../shared_budget/maintenance/v3` | Coordinator submits milestones; 2 of 3 distinct reviewers settle them. Blocks recipient self-review, auto-rejects mathematically impossible 1–1 deadlocks (`MilestoneDeadlocked`), preserves vote attribution across reviewer rotation, and allows unvoted cancellation. |
+| [Reimbursements](../contracts/reimbursements/reimbursements.gno) | `gno.land/r/.../shared_budget/reimbursements/v3` | Expense clerk submits; separate finance officer approves or rejects. Blocks finance officer as recipient at both submission and decision time (even after role rotation), allows undecided cancellation, and supports sponsor role rotation. |
+| [Optimistic](../contracts/optimistic/optimistic.gno) | `gno.land/r/.../shared_budget/optimistic/v3` | Proposer opens a reservation with a `challengeBlocks` window (`0 < challengeBlocks < holdBlocks`). Either of 2 Guardians can immediately `Veto` (with reason) before `challengeEnd`; once `challengeEnd <= height < deadline`, anyone can permissionlessly `Settle` into a withdrawable claim. Designed for fast-track ops or emergency reserve access (`canBreachFloor = true`). |
+| [Custom Policy](../examples/custom_policy/custom_policy.gno) | `gno.land/r/.../shared_budget/custom_policy/v1` | Minimal 51-line reference realm showing how external teams plug new approval policies into `treasury/v3`. |
+
+---
+
+## Setup, Permissions & Interrealm Security
+
+1. **Create draft (`Treasury.CreateProgram`).** Sponsor supplies `title` (≤ 80 bytes), `reserveFloor` (≥ 0), `periodBlocks`, `issueBlocks`, and `maxHold` (each `1..2,147,483,647`).
+2. **Pin policies (`Treasury.AddPolicy`).** While `Draft`, sponsor registers 1–8 distinct `(lane, policyPath, periodCap, itemCap, canBreachFloor)` rules. Treasury validates versioned Gno realm path syntax and derives each realm's package address with `chain.PackageAddress(policyPath)`.
+3. **Configure & bind (`<Policy>.Configure`).** Sponsor configures roles on each policy realm. Each policy checks `treasury.GetProgram(programID).Sponsor == caller`, validates role distinctiveness, and calls `treasury.RegisterPolicy(cross(cur), programID, lane)` atomically. Treasury verifies both `cur.Previous().PkgPath()` and `cur.Previous().Address()`.
+4. **Open & top up (`Treasury.Open` / `Treasury.Fund`).** Once every added policy is registered, sponsor attaches positive `ugnot` to `Open(programID)`. Opening block starts period `0` and fixes `issueEnd = start + issueBlocks`. Sponsor can also update `reserveFloor` while `Active` via `UpdateReserveFloor`.
+
+### Role Matrix
+
+| Actor | Capabilities & Enforced Guardrails |
 | --- | --- |
-| [Budget](../contracts/budget/budget.gno) | Pure functions for checked arithmetic, ledger transitions, block-height periods, input validation, and evidence commitments. |
-| [Treasury](../contracts/treasury/treasury.gno) | Stores programs, sponsors, policy paths, caps, block heights, reservations, claims, and ledger totals. Holds and moves each program's coins. |
-| [Maintenance](../contracts/maintenance/maintenance.gno) | Stores a coordinator and three reviewers per program. Tracks a milestone's ID, evidence commitment, and reviewer votes. |
-| [Reimbursements](../contracts/reimbursements/reimbursements.gno) | Stores a clerk and a finance officer per program. Tracks an expense's ID, evidence commitment, and finance decision. |
+| **Sponsor** | `CreateProgram`, `AddPolicy` (draft), `Configure` policies (draft), `Open`, `Fund`, `UpdateReserveFloor`, `CloseIssuance`, `RotateReviewer` / `RotateRoles` / `RotateGuardian`, `Withdraw("refund", 0)`, and `PruneClosed` once all claims are paid. |
+| **Maintenance Coordinator** | `SubmitMilestone` (must be distinct from all 3 reviewers); `CancelMilestone` while zero votes have been cast. |
+| **Maintenance Reviewers (3)** | `Vote` once per milestone with matching SHA-256 commitment. Cannot vote if named recipient. Cast votes preserve seat & signer address even if the sponsor rotates a reviewer later (preventing double-votes after rotation). |
+| **Reimbursements Clerk** | `SubmitExpense` (cannot name Finance Officer as recipient); `CancelExpense` while undecided. |
+| **Finance Officer** | `Decide` once with matching commitment; re-checked `caller != recipient` at decision time so role rotation cannot bypass separation of duties. |
+| **Optimistic Proposer** | `Propose` with `challengeBlocks < holdBlocks`; `CancelProposal` while pending. |
+| **Optimistic Guardians (2)** | Either Guardian can `Veto(programID, itemID, reason)` before `challengeEnd` (including if named recipient, since veto is strictly defensive). |
+| **Recipient (User or Realm)** | `Withdraw(programID, lane, itemID)` once approved—uses `cur.Previous().Address()` so both EOAs and DAO/realm recipients can withdraw directly while preventing confused-deputy calls. |
+| **Anyone (Permissionless)** | Read all views & `CheckSpend`, `Settle` unvetoed optimistic proposals after `challengeEnd`, `Expire` overdue holds from `deadline`, and `FinalizeClose` once issuance ends and `activeCount == 0`. |
 
-## Configuration and permissions
+---
 
-1. The sponsor calls `Treasury.CreateProgram` for a new program ID. This pins two distinct versioned policy paths, each policy's period and item caps, the period length, the issuance window, and the maximum reservation length. v2 caps all three block windows at **2,147,483,647 blocks**.
-2. While the program is a draft, the sponsor calls `Configure` once on each policy. The policy reads the sponsor from Treasury, stores its roles, and calls `Treasury.RegisterPolicy` in the same transaction. Treasury checks the caller's package path and the address derived from that path by `chain.PackageAddress`.
-3. Once both policies are registered, the sponsor calls `Treasury.Open` with a positive amount of `ugnot`. The opening block starts period 0. `Treasury.Fund` accepts sponsor top-ups while issuance is active.
-4. For a different policy version or role configuration, the sponsor creates a new program. The program summary shows the pinned paths, and each policy exposes its role assignments.
+## Ledger Conservation, Tiered Liquidity & Storage Reclamation
 
-| Actor | Permission |
-| --- | --- |
-| Sponsor | Create, configure, open, fund, and close issuance for the program, then withdraw any sponsor refund. |
-| Maintenance coordinator | Submit a milestone with a recipient, amount, hold length, and proof digest. The coordinator has a distinct address from each reviewer. |
-| Maintenance reviewers | Each eligible reviewer can vote once on the item's evidence commitment. The three reviewer addresses are unique. A reviewer who is also the item's recipient is ineligible for that item. Two approvals or two rejections settle the item. |
-| Reimbursements clerk | Submit an expense with a recipient, amount, hold length, and proof digest. |
-| Finance officer | Approve or reject an expense. The officer and clerk have distinct addresses. The policy rejects submissions that name the finance officer as recipient. |
-| Claim recipient | Withdraw the full claim once. The claim fixes the amount and destination address. |
-| Any account | Read state, expire a reservation at its deadline, and finalize closure when issuance has ended and all reservations are resolved. |
+### Conservation invariant
 
-## Transactions and ledger
+Every program maintains a 5-state `budget.Ledger` checked by `AssertConserved()`:
 
-The program moves through `Draft → Active → IssuanceClosed → Closed`. Issuance closes at its scheduled block or when the sponsor calls `CloseIssuance`. Reviewers can still resolve existing reservations before their individual deadlines. `FinalizeClose` checks the active reservation count, creates a refund claim if funds remain, and leaves approved claims payable after closure.
+$$\text{Funded} = \text{Available} + \text{Reserved} + \text{Claimable} + \text{Paid}$$
 
-| Transition | Ledger effect |
-| --- | --- |
-| Successful reservation | Available funds decrease. Reserved funds and usage in the originating period increase. |
-| Approval before the deadline | Reserved funds become claimable by the recipient. Usage remains charged to the originating period. |
-| Rejection before the deadline or expiry from the deadline block | Reserved funds return to available funds. Usage decreases in the originating period. |
-| Finalization | Remaining available funds become claimable by the sponsor. |
-| Recipient or sponsor withdrawal | Claimable funds decrease and paid funds increase. The item's decision remains inspectable. |
+- Treasury tracks global `outstanding` across all programs and compares it with `banker.NewReadonlyBanker().GetCoin(treasuryAddr, "ugnot")` in `GetTreasuryBalance()`.
+- Direct wallet coin transfers to Treasury are never attributed to any program ledger.
+- Every state-changing user entry point rejects unexpected attached coins (`len(unsafe.OriginSend()) == 0`), except `Open` and `Fund` which require a single positive `ugnot` coin.
 
-- Each program preserves `funded = available + reserved + claimable + paid`. Both claimable and paid include sponsor refunds. Treasury's bank balance covers the sum of available, reserved, and claimable funds across all programs. Successful `Open` and `Fund` calls are the entry points that attribute a deposit to a program.
-- The period index is `(current height - opening height) / period length`, using integer division. Treasury uses `runtime.ChainHeight()` and checks `current height < deadline <= current height + maximum hold`. Approval and rejection stop at the deadline block. Expiry starts at that block.
-- Period usage is tracked by program, lane, and period. It includes active reservations and approved spending. A new period starts with fresh cap usage while old reservations still hold funds. Treasury checks the item cap, period cap, and available balance in the same reservation transaction.
-- An item ID is single-use within its program and lane. Submissions bind a SHA-256 evidence commitment to that program, lane, item ID, and proof digest. `Vote` and `Decide` require the same commitment. The proof digest combines a nonce and the original file, which reviewers verify off-chain. Reviewers also assess authenticity and duplicate receipts across spending lanes. [Evidence format](../README.md#evidence-commitments)
-- The policies call Treasury's `Reserve`, `Approve`, and `Reject` with `cross(cur)`. Treasury verifies the current realm and matches the previous realm's path and address to the pinned policy for the lane. Human entry points check direct calls and the role's address. Treasury enforces the monetary and state transitions, and the pinned policies enforce the decisions about evidence.
-- Funding requires exactly one positive `ugnot` denomination in `unsafe.OriginSend()`. Other human entry points reject attached coins. Treasury creates a sending banker only for withdrawals. A failed transaction rolls back the state changes across the participating realms. [Gno security guide][security] · [Banker API][banker] · [Runtime API][runtime]
+### Tiered Spend Guardrail Engine (`budget.EvaluateSpend`)
 
-Use `GetProgram`, `GetReservation`, and `GetClaim` for ledger and item state, and `GetPeriodUsage` for both policy caps in a given period. Treasury paginates reservation reads. Policy views report decisions and read the financial state from Treasury. State changes emit events with the program ID and relevant fields such as lane, item, actor, amount, period, or deadline. [Treasury views](../contracts/treasury/views.gno)
+Both `Treasury.Reserve` and `Treasury.CheckSpend` call the exact same pure solver `budget.EvaluateSpend`:
 
-## Verification matrix
+1. `ItemRoom = itemCap`
+2. `PeriodRoom = max(0, periodCap - periodUsed)`
+3. `PoolRoom = available` if `canBreachFloor == true`, otherwise `max(0, available - reserveFloor)`
+4. `MaxAllowed = min(ItemRoom, PeriodRoom, PoolRoom)`
 
-Run the Gno v1.8.0 lint and unit tests and the in-memory chain fixture from the README. The fixture checks signed transactions and reads state after failed calls. The prototype harness covers the original cross-realm reservation scenario. [Local test commands](../README.md#run-locally) · [Local integration fixture](../test_local.py) · [Prototype](../spike/README.md) · [Gno testing guide][testing]
+If `amount > MaxAllowed`, `BindingConstraint` reports the exact limiting rule in deterministic tie-break order: `item_cap` → `period_cap` → `shared_balance` (when `amount > available`) → `reserve_floor` (when `amount <= available` but breaches `available - reserveFloor`).
 
-| Case | Expected result |
-| --- | --- |
-| Incomplete setup, wrong policy path, or repeated configuration | Opening requires both pinned policies to register. Existing configuration is preserved. |
-| Valid funding, invalid amounts, wrong denomination, or direct transfers | Successful funding credits the intended program. Reconcile bank balances and outstanding obligations separately. |
-| Role and program authorization | Only pinned policy realms can reserve or settle their lane. Only eligible signers can vote, decide, or withdraw. Other programs can have their own roles and item IDs. |
-| Item cap, period cap, or available balance | Test each limit at and above its boundary. When two transactions compete for the same balance, execution order determines which reservation succeeds. |
-| Duplicate IDs, different evidence, or repeated votes | Prior item data and votes persist. The first Maintenance vote leaves the reservation pending. A matching second vote settles it once. |
-| Rejected cross-realm call | An item or vote written before a failing call rolls back with the transaction. A valid retry follows the usual reservation and voting rules. |
-| Period rollover while an item is active | The new period starts at zero usage. Old reservations still hold funds, and their resolution updates the originating period. |
-| Exact deadline block | `Approve` and `Reject` fail. `Expire` succeeds once. A second attempt leaves the ledger unchanged. |
-| Closure with a pending reservation | New reservations stop. Finalization waits for existing reservations to settle or expire. The refund covers only available funds. |
-| Withdrawal after closure, wrong signer, or failed transfer | An approved claim remains payable to its fixed address. A failed transfer preserves the claim. After a successful withdrawal, further attempts are rejected. |
-| Program isolation and arithmetic bounds | Item IDs can recur across programs or lanes. Activity in one program leaves other ledgers untouched. Invalid inputs and out-of-range operations fail atomically. |
+### Early deadlock release (Maintenance)
 
-## Deploy and verify a release on Onyx
+When a Maintenance reviewer is named as the milestone recipient, only 2 reviewers remain eligible. After each vote, `maintenance/v3` computes `(approvals, rejections, remainingEligible)`. If `approvals + remainingEligible < 2 && rejections + remainingEligible < 2` (a 1–1 split with no eligible third voter), the contract immediately calls `treasury.Reject` and emits `MilestoneDeadlocked`, returning funds to the shared pool instead of trapping them until `deadline`.
 
-1. Use chain ID `onyx-1` and RPC `https://rpc.onyx.testnets.gno.land:443`. Label demo accounts by role, provide test GNOT for fees, storage and treasury funding, and simulate deployments and the largest calls to estimate gas, fees, and deposits. [Onyx CLI](../README.md#onyx-cli) · [Gas][gas] · [Storage][storage]
-2. Publish Budget, then Treasury, then Maintenance and Reimbursements. Record the paths and transaction hashes. Check `vm/qpkgmeta_json` and GPAS for `live` before publishing a dependent package. Verify each version's source and render output once active. [Onyx policy][onyx] · [GPAS][gpas]
-3. If activation stalls, check the exact path and dependencies. Save the chain ID, transaction hash, and GPAS message for support and continue local verification while the package is pending. Activation has taken several days in some cases. [Reported activation delay][queue] · [Official channels][channels]
-4. Publish a new versioned path when changing a deployed module. A new program can reuse a live Treasury with compatible policy interfaces. Verify the pinned paths, rerun affected transactions, and update the release and demo links together.
-5. Record the commit, toolchain version, chain ID, package paths, demo program IDs, URLs, and key transaction hashes. Confirm the initial deposit, events, and final balances from an independent read session. [Onyx release record](ONYX.md)
+### Frozen close period & Onyx storage reclamation (`PruneClosed`)
 
-[packages]: https://docs.gno.land/resources/gno-packages/
-[interrealm]: https://docs.gno.land/resources/gno-interrealm-v2/
-[security]: https://docs.gno.land/resources/gno-security-guide/
-[banker]: https://github.com/gnolang/gno/blob/v1.8.0/gnovm/stdlibs/chain/banker/banker.gno
-[runtime]: https://github.com/gnolang/gno/blob/v1.8.0/gnovm/stdlibs/chain/runtime/native.gno
-[testing]: https://docs.gno.land/resources/gno-testing/
-[gas]: https://docs.gno.land/resources/gas-fees/
-[storage]: https://docs.gno.land/resources/storage-deposit/
-[onyx]: https://gno.land/r/gnoland/blog:p/onyx-1
-[gpas]: https://gpas.onyx.testnets.gno.land/
-[queue]: https://github.com/gnolang/gno/issues/6519
-[channels]: https://gno.land/links
+- **Frozen `ClosedPeriod`:** `FinalizeClose` records `closedHeight` and `closedPeriod = periodAt(height)`. Subsequent reads return `closedPeriod` instead of drifting forward forever as chain height grows.
+- **`PruneClosed`:** Once `status == Closed && ledger.Claimable == 0 && activeCount == 0 && !pruned`, the sponsor can call `PruneClosed(programID)` to nil out per-lane `items` and `usage` `avl.Tree`s while keeping `ProgramView`, final `Ledger`, and `Policies` summary intact. In the local Gno v1.8.0 integration run (`test_local.py`), pruning 9 settled records released **37,238 bytes** and yielded a **3,723,800 ugnot (3.72 GNOT)** storage-deposit refund.
+
+---
+
+## Native `gnoweb` Presentation
+
+`treasury/v3` and all three policy realms ship first-class `gnoweb` UIs using `p/nt/svg/v0`, `p/nt/mdalert/v0`, and `p/moul/txlink/v0`:
+
+- `:` (root) — TVL, active program count, Markdown **Program Directory** table, and `CreateProgram` `txlink`.
+- `:programID` — Status alert, inline **SVG stacked allocation bar** (Available, Protected Reserve Floor, Reserved, Claimable, Paid), ledger table in `ugnot` & `GNOT`, per-policy **SVG cap meters**, recent items table with memos and contextual `txlink`s (`Expire`, `Withdraw`, `FinalizeClose`, `PruneClosed`), and quick Spending Check links.
+- `:programID/check/<lane>/<amount>` — Live on-chain **Spending Check** diagnostic page with PASS/FAIL alert, 4-guardrail table, shortfall, and `MaxAllowed`.
+- `:programID/<lane>/<itemID>`, `:programID/period/<n>`, `:programID/refund/0` — Full audit views with clickable `txlink` actions.
+
+---
+
+## Verification Matrix
+
+| Check | Command | Coverage |
+| --- | --- | --- |
+| Static lint | `gno -C contracts lint ./...` | All 6 Gno modules (`budget`, `treasury`, `maintenance`, `reimbursements`, `optimistic`, `examples/custom_policy`). |
+| Pure Gno unit tests | `gno -C contracts test -v ./...` | 16 unit tests across all 6 packages: conservation, 4-guardrail `EvaluateSpend`, SVG/formatting, N-lane registration, `ListPrograms`, `CheckSpend`, early deadlock release, role rotation vote preservation, optimistic veto vs settle, `Cancel`, `PruneClosed`, custom micro-grant policy. |
+| Full local chain integration | `python -B test_local.py "$GNOROOT"` | End-to-end signed transactions on an isolated Gno v1.8.0 node: 3-policy shared pool + reserve floor breach, deadlock release, optimistic veto & permissionless settlement, period rollover, frozen `ClosedPeriod`, post-closure withdrawal, `PruneClosed` storage refund (37,238 B / 3.72 GNOT), bank/obligation parity, and direct-transfer isolation. |
+| Web typecheck, unit, build & E2E | `npm run typecheck && npm test && npm run build && npm run test:e2e` | `v1`/`v2`/`v3` Amino RPC decoding, decoded proof drawer, custom spending checks, wallet-free sandbox state machine, role preview, guided tour, `gnokey` CLI builder, simulated Adena workflow, and 390px mobile / light & dark themes. |

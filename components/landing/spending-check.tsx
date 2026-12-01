@@ -2,45 +2,25 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
+import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
+import { ProofLink } from '@/components/treasury/proof-drawer'
 import { Icon } from '@/components/ui'
-import { DEMO, formatAmount, programURL, spendingCheckURL, transactionLink, type DemoExpense } from '@/lib/budget'
+import { DEMO, formatAmount, isLane, isPositiveInt64, LANES, POLICIES, programURL, spendingCheckURL, type Lane } from '@/lib/budget'
+import { EMERGENCY_RESERVE, evaluateSpend } from '@/lib/spending'
 
-const amounts = ['200000', '100000'] as const
-const periodRoom = BigInt(DEMO.reimbursementPeriodCap) - BigInt(DEMO.reimbursements)
-const limits = [
-  { label: 'Per expense', available: BigInt(DEMO.reimbursementItemCap) },
-  { label: 'Period budget left', available: periodRoom },
-  { label: 'Shared funds left', available: BigInt(DEMO.balance.available) },
-]
+export type RecordedCheck = { amount: string; lane: Lane; protect: boolean }
 
-function CopyCheck({ amount }: { amount: DemoExpense }) {
-  const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>('ready')
-  const sharePath = spendingCheckURL(amount)
-
-  async function copyCheck() {
-    try {
-      await navigator.clipboard.writeText(new URL(sharePath, window.location.href).href)
-      setCopyState('copied')
-    } catch {
-      setCopyState('manual')
-    }
-  }
-
-  return (
-    <>
-      <button type="button" className="quiet-link" onClick={copyCheck}>
-        <Icon name="copy" size={15} /> Copy this check
-      </button>
-      <span role="status">
-        {copyState === 'copied' && 'Link copied.'}
-        {copyState === 'manual' && <a href={sharePath}>Copy this link manually</a>}
-      </span>
-    </>
-  )
+const presets = ['200000', '100000', '350000'] as const
+const demoCaps = {
+  maintenance: { item: DEMO.maintenanceItemCap, period: DEMO.maintenancePeriodCap },
+  reimbursements: { item: DEMO.reimbursementItemCap, period: DEMO.reimbursementPeriodCap },
 }
 
-export function SpendingCheck({ amount }: { amount: DemoExpense | null }) {
-  if (amount === null) {
+export function SpendingCheck({ initial, onInspect }: {
+  initial: RecordedCheck | null
+  onInspect: (hash: string) => void
+}) {
+  if (!initial) {
     return (
       <p className="spend-context">
         This example covers v2 Program 1 at block 1,468,630.{' '}
@@ -48,63 +28,125 @@ export function SpendingCheck({ amount }: { amount: DemoExpense | null }) {
       </p>
     )
   }
-  const limiting = limits.reduce((lowest, limit) => limit.available < lowest.available ? limit : lowest)
-  const shortfall = BigInt(amount) - limiting.available
+  return <RecordedSpendingCheck initial={initial} onInspect={onInspect} />
+}
+
+function RecordedSpendingCheck({ initial, onInspect }: {
+  initial: RecordedCheck
+  onInspect: (hash: string) => void
+}) {
+  const route = `${initial.amount}:${initial.lane}:${initial.protect}`
+  const [selection, setSelection] = useState({ ...initial, route })
+  const { amount, lane, protect } = selection.route === route ? selection : initial
+  if (selection.route !== route) setSelection({ ...initial, route })
+  function update(patch: Partial<RecordedCheck>) {
+    setSelection({ amount, lane, protect, ...patch, route })
+  }
+
+  const caps = demoCaps[lane]
+  const valid = isPositiveInt64(amount)
+  const check = evaluateSpend({
+    amount: valid ? BigInt(amount) : 0n,
+    itemCap: BigInt(caps.item),
+    periodCap: BigInt(caps.period),
+    used: BigInt(DEMO[lane]),
+    available: BigInt(DEMO.balance.available),
+    reserveFloor: protect ? EMERGENCY_RESERVE : 0n,
+  })
+  const description = lane === 'reimbursements' && !protect
+    ? amount === '200000'
+      ? 'Onyx simulation · shared balance exceeded. The expense fits both policy limits, but only 100,000 ugnot remained in the fund.'
+      : amount === '100000'
+        ? 'What if · At this block the clerk could have reserved 100,000 ugnot, using the last of the available balance.'
+        : undefined
+    : undefined
+  const sharePath = spendingCheckURL(amount, lane, protect)
+
   return (
     <div className="spend-check">
       <p className="spend-context">
         At block <strong>{formatAmount(DEMO.block)}</strong>, the sponsor had funded{' '}
-        <a href={transactionLink(DEMO.fundingTx)}>1,000,000 ugnot</a>. Maintenance had reserved{' '}
-        <a href={transactionLink(DEMO.maintenanceHoldTx)}>600,000</a> and expenses had reserved{' '}
-        <a href={transactionLink(DEMO.reserveTx)}>300,000</a>.
+        <ProofLink hash={DEMO.fundingTx} onInspect={onInspect}>1,000,000 ugnot</ProofLink>.
+        Maintenance had reserved{' '}
+        <ProofLink hash={DEMO.maintenanceHoldTx} onInspect={onInspect}>600,000</ProofLink> and expenses had reserved{' '}
+        <ProofLink hash={DEMO.reserveTx} onInspect={onInspect}>300,000</ProofLink>.
       </p>
       <div className="spend-columns">
-        <div>
-          <h3>How much can the clerk reserve?</h3>
-          <nav aria-label="Proposed reimbursement" className="stage-toggle">
-            {amounts.map((choice) => (
+        <div className="spend-controls">
+          <h3>How much can this policy reserve?</h3>
+          <div className="spend-fields">
+            <SpendAmountInput amount={amount} onChange={(next) => update({ amount: next })} />
+            <label className="form-field">
+              <span>Spending lane</span>
+              <select value={lane} onChange={(event) => {
+                if (isLane(event.target.value)) update({ lane: event.target.value })
+              }}>
+                {LANES.map((key) => <option key={key} value={key}>{POLICIES[key].title}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="spend-slider form-field">
+            <span>Adjust amount (ugnot)</span>
+            <input
+              type="range"
+              min="50000"
+              max="600000"
+              value={valid ? Math.max(50_000, Math.min(600_000, Number(amount))) : 50_000}
+              onChange={(event) => update({ amount: event.target.value })}
+            />
+          </label>
+          <nav aria-label={lane === 'maintenance' ? 'Proposed milestone' : 'Proposed reimbursement'} className="stage-toggle">
+            {presets.map((choice) => (
               <Link
                 key={choice}
-                href={spendingCheckURL(choice)}
+                href={spendingCheckURL(choice, lane, protect)}
                 scroll={false}
                 className="stage-tab"
                 aria-current={choice === amount ? 'true' : undefined}
+                onClick={(event) => {
+                  if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+                    update({ amount: choice })
+                  }
+                }}
               >
                 {formatAmount(choice)} ugnot
               </Link>
             ))}
           </nav>
-          <div className="spend-result" role="status">
-            <strong>{shortfall > 0n
-              ? `Short by ${formatAmount(shortfall.toString())} ugnot`
-              : 'Fits all three limits'}</strong>
-            <p>{amount === '200000'
-              ? 'Onyx simulation · shared balance exceeded. The expense fits both policy limits, but only 100,000 ugnot remained in the fund.'
-              : 'What if · At this block the clerk could have reserved 100,000 ugnot, using the last of the available balance.'}</p>
-          </div>
+          <label className="spend-reserve">
+            <input type="checkbox" checked={protect} onChange={(event) => update({ protect: event.target.checked })} />
+            <span>Include 100,000 ugnot emergency reserve floor</span>
+          </label>
+          {protect && (
+            <p className="muted">
+              In this v3 preview, both lanes preserve the floor. Try the{' '}
+              <Link className="quiet-link" href="/treasury?mode=sandbox">Emergency lane in the sandbox</Link>{' '}
+              to spend from it.
+            </p>
+          )}
         </div>
-        <div>
-          <dl className="spend-limits">
-            {limits.map(({ label, available }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatAmount(available.toString())} ugnot</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="spend-note">Period limit {formatAmount(DEMO.reimbursementPeriodCap)} − {formatAmount(DEMO.reimbursements)} already reserved.</p>
+        <div className="spend-assessment">
+          {valid ? (
+            <>
+              <SpendResult check={check} amount={amount} description={description} />
+              <SpendMeters check={check} amount={amount} />
+            </>
+          ) : <p role="status" className="muted">Enter a positive whole amount in ugnot.</p>}
+          <p className="spend-note">
+            Period limit {formatAmount(caps.period)} − {formatAmount(DEMO[lane])} already reserved.
+          </p>
         </div>
       </div>
       <div className="section-actions">
-        <a className="button button-pill" href={transactionLink(DEMO.payoutTx)}>
-          Verify the 600,000 payout <Icon name="external" size={15} />
-        </a>
+        <ProofLink className="button button-pill" hash={DEMO.payoutTx} onInspect={onInspect}>
+          Verify the 600,000 payout <Icon name="receipt" size={16} />
+        </ProofLink>
         <Link className="quiet-link" href={programURL(DEMO.release, DEMO.program)}>Inspect the settled program</Link>
-        <CopyCheck key={amount} amount={amount} />
+        {valid && <CopyCheck key={sharePath} sharePath={sharePath} />}
       </div>
       <p className="spend-note">
-        The <a href={transactionLink('348a5253b169cdd4f85f72af53b61f806334485d22fa746d0091b61be18aabee')}>first vote</a> kept the milestone pending.
-        The <a href={transactionLink('94cacd4b4ba151149f80d8e0e849c69324283e499b097b13e877104a5b8c394d')}>second vote</a> approved the claim.
+        The <ProofLink hash={DEMO.firstVoteTx} onInspect={onInspect}>first vote</ProofLink> kept the milestone pending.
+        The <ProofLink hash={DEMO.quorumTx} onInspect={onInspect}>second vote</ProofLink> approved the claim.
         At block 1,468,696 the recipient withdrew the funds.
       </p>
     </div>

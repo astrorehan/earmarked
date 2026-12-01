@@ -1,0 +1,205 @@
+'use client'
+
+import Link from 'next/link'
+import { useState } from 'react'
+import { Icon } from '@/components/ui'
+import { canOpenProgram, knownPolicyKind, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
+
+const labels = {
+  observer: 'Observer',
+  sponsor: 'Sponsor',
+  coordinator: 'Coordinator',
+  reviewer1: 'Reviewer 1',
+  reviewer2: 'Reviewer 2',
+  reviewer3: 'Reviewer 3',
+  clerk: 'Clerk',
+  finance: 'Finance Officer',
+  proposer: 'Proposer',
+  guardian1: 'Guardian 1',
+  guardian2: 'Guardian 2',
+  recipient: 'Recipient',
+} as const
+type Role = keyof typeof labels
+
+export function RolePreview({ workspace, roles, loading, error }: {
+  workspace: Workspace
+  roles: ProgramRoles
+  loading: boolean
+  error?: string
+}) {
+  const [role, setRole] = useState<Role>('observer')
+  const [recipient, setRecipient] = useState('')
+  const { program, activity, refund } = workspace
+  const policies = programPolicies(program)
+  const policyLane = (kind: PolicyKind) => policies.find(({ lane, path }) =>
+    (roles[lane]?.kind ?? knownPolicyKind(program.release, lane, path)) === kind,
+  )?.lane
+  const maintenanceLane = policyLane('maintenance')
+  const reimbursementLane = policyLane('reimbursements')
+  const optimisticLane = policyLane('optimistic')
+  const maintenanceRoles = maintenanceLane ? roles[maintenanceLane] : undefined
+  const reimbursementRoles = reimbursementLane ? roles[reimbursementLane] : undefined
+  const optimisticRoles = optimisticLane ? roles[optimisticLane] : undefined
+  const reservations = (lane: string | undefined) => lane ? activity[lane]?.items ?? [] : []
+  const items = policies.flatMap(({ lane }) => reservations(lane))
+  const recipients = [...new Set(items.map((item) => item.recipient))]
+  const addresses: Partial<Record<Role, string>> = {
+    sponsor: program.sponsor,
+    coordinator: maintenanceRoles?.submitter,
+    reviewer1: maintenanceRoles?.reviewers[0],
+    reviewer2: maintenanceRoles?.reviewers[1],
+    reviewer3: maintenanceRoles?.reviewers[2],
+    clerk: reimbursementRoles?.submitter,
+    finance: reimbursementRoles?.reviewers[0],
+    proposer: optimisticRoles?.submitter,
+    guardian1: optimisticRoles?.guardians?.[0],
+    guardian2: optimisticRoles?.guardians?.[1],
+    recipient: recipients.includes(recipient) ? recipient : recipients[0],
+  }
+  const address = addresses[role]
+  const canIssue = program.status === 'active'
+  const sponsor = address === program.sponsor
+  const submitsMilestone = Boolean(address && address === addresses.coordinator)
+  const submitsExpense = Boolean(address && address === addresses.clerk)
+  const reviewer = Boolean(address && maintenanceRoles?.reviewers.includes(address))
+  const finance = Boolean(address && address === addresses.finance)
+  const proposer = Boolean(address && address === addresses.proposer)
+  const guardian = Boolean(address && optimisticRoles?.guardians?.includes(address))
+  const maintenance = reservations(maintenanceLane)
+  const pendingMilestones = maintenance.filter((item) => item.status === 'reserved' && !item.canExpire)
+  const ownMilestone = maintenance.some((item) => item.recipient === address)
+  const reviewReady = pendingMilestones.some((item) => item.recipient !== address)
+  const decideReady = reservations(reimbursementLane).some((item) =>
+    item.status === 'reserved' && !item.canExpire && item.recipient !== address)
+  const challengeReady = reservations(optimisticLane).some((item) => item.status === 'reserved' && !item.canExpire)
+  const claim = Boolean(address && items.some((item) => item.recipient === address && item.status === 'approved' && !item.paid))
+  const sponsorRefund = Boolean(address && refund && address === refund.recipient && !refund.paid)
+  const hasHolds = program.activeReservations !== '0'
+  const setupReady = canOpenProgram(program)
+  const actions = [
+    {
+      title: 'Configure and fund',
+      assigned: sponsor,
+      ready: sponsor && (canIssue || program.status === 'draft'),
+      reason: !sponsor ? 'Only the sponsor can configure or fund this program.'
+        : program.status === 'draft' && !setupReady ? (program.release === '3'
+          ? 'Add and configure spending policies before opening and funding.' : 'Configure both policies before opening and funding.')
+          : canIssue || program.status === 'draft' ? 'The sponsor can fund this program.' : 'This program is closed to new funds.',
+    },
+    {
+      title: 'Submit milestone',
+      visible: Boolean(maintenanceLane),
+      assigned: submitsMilestone,
+      ready: submitsMilestone && canIssue,
+      reason: !submitsMilestone ? 'Only the coordinator can submit milestones.'
+        : canIssue ? 'Available funds and both Maintenance caps must cover the hold.' : 'Issuance is closed to new milestones.',
+    },
+    {
+      title: 'Vote on milestone',
+      visible: Boolean(maintenanceLane),
+      assigned: reviewer,
+      ready: reviewer && reviewReady,
+      reason: !reviewer ? 'Only the assigned reviewers can vote on milestones.'
+        : ownMilestone && !reviewReady ? 'Self-review blocked. A recipient cannot vote on their own milestone.'
+          : reviewReady ? 'Each eligible reviewer gets one vote before the deadline.' : 'No pending milestones in the loaded reservations.',
+    },
+    {
+      title: 'Submit expense',
+      visible: Boolean(reimbursementLane),
+      assigned: submitsExpense,
+      ready: submitsExpense && canIssue,
+      reason: !submitsExpense ? 'Only the clerk can submit expenses.'
+        : canIssue ? 'The finance officer cannot be an expense recipient.' : 'Issuance is closed to new expenses.',
+    },
+    {
+      title: 'Decide expense',
+      visible: Boolean(reimbursementLane),
+      assigned: finance,
+      ready: finance && decideReady,
+      reason: !finance ? 'Only the finance officer can decide expenses.'
+        : decideReady ? 'The finance officer cannot be an expense recipient.' : 'No pending expenses in the loaded reservations.',
+    },
+    {
+      title: 'Propose spending',
+      visible: Boolean(optimisticLane),
+      assigned: proposer,
+      ready: proposer && canIssue,
+      reason: !proposer ? 'Only the assigned proposer can submit proposals.'
+        : canIssue ? 'The reservation must outlast the challenge window.' : 'Issuance is closed to new proposals.',
+    },
+    {
+      title: 'Review proposals',
+      visible: Boolean(optimisticLane),
+      assigned: guardian,
+      ready: guardian && challengeReady,
+      reason: !guardian ? 'Either guardian can veto a proposal during its challenge window.'
+        : challengeReady ? 'Open a pending proposal to check its challenge window.' : 'No pending proposals in the loaded reservations.',
+    },
+    {
+      title: 'Withdraw payment',
+      assigned: claim || sponsorRefund || role === 'recipient',
+      ready: claim || sponsorRefund,
+      reason: claim || sponsorRefund ? 'The approved recipient can withdraw their claim once.'
+        : 'Only the recipient of an unpaid claim can withdraw it.',
+    },
+    {
+      title: 'Expire hold',
+      assigned: false,
+      ready: items.some((item) => item.canExpire),
+      reason: 'Anyone can release a pending hold at its deadline.',
+    },
+    {
+      title: 'Finalize issuance',
+      assigned: false,
+      ready: program.status === 'issuance_closed' && !hasHolds,
+      reason: 'Anyone can finalize after issuance closes and all holds resolve.',
+    },
+  ]
+
+  return (
+    <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
+      <div className="dashboard-heading">
+        <h2 id="role-preview-title">Read-only role preview</h2>
+        <Link className="quiet-link" href="/treasury?mode=sandbox">Try the roles in Sandbox <Icon name="arrow" size={15} /></Link>
+      </div>
+      <div className="role-preview-controls">
+        <label className="form-field">
+          <span>Preview as Role</span>
+          <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+            {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
+              <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {role === 'recipient' && recipients.length > 1 && (
+          <label className="form-field">
+            <span>Program recipient</span>
+            <select value={address} onChange={(event) => setRecipient(event.target.value)}>
+              {recipients.map((value) => <option key={value} value={value}>{shortenAddress(value)}</option>)}
+            </select>
+          </label>
+        )}
+        {address && <p className="mono role-preview-address" title={address}>{shortenAddress(address)}</p>}
+        {loading && <span role="status" className="muted">Reading role assignments…</span>}
+        {error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
+      </div>
+      <ul className="role-preview-actions" aria-label="On-chain action rules">
+        {actions.filter((action) => action.visible !== false).map(({ title, assigned, ready, reason }) => (
+          <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined}>
+            <Icon name={ready ? 'check' : 'lock'} size={17} />
+            <div>
+              <strong>{title}</strong>{assigned && <span className="role-chip">Assigned role</span>}
+              <p>{reason}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
+      {reviewer && (!ownMilestone || reviewReady) && (
+        <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>
+      )}
+    </section>
+  )
+}

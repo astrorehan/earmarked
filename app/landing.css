@@ -1100,7 +1100,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--card);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
 }
 
 .spend-context {
@@ -1114,31 +1114,14 @@
   text-underline-offset: 0.15em;
 }
 
-.spend-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  align-items: start;
-  gap: 1.25rem 3rem;
+.spend-check .spend-columns {
   margin-block: 1.5rem;
 }
 
-.spend-columns h3 { margin: 0 0 0.65rem; }
-.spend-check .stage-tab { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.spend-result { margin-top: 1rem; }
-.spend-result strong { font-size: 1.25rem; }
-.spend-result p, .spend-note { margin: 0.4rem 0 0; color: var(--muted-foreground); line-height: 1.5; }
-.spend-note { font-size: 0.9rem; }
+.spend-check .stage-toggle { width: fit-content; max-width: 100%; }
+.spend-check .stage-tab { display: inline-flex; align-items: center; min-height: 2.5rem; padding-inline: 0.72rem; }
+.spend-note { color: var(--muted-foreground); font-size: 0.875rem; }
 .spend-check > .spend-note { margin-top: 0.85rem; }
-.spend-limits { margin: 0; }
-.spend-limits div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.15rem 0.8rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--border);
-}
-.spend-limits dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 .stage-toggle {
   display: inline-flex;
@@ -1467,14 +1450,8 @@
   font-size: 0.95rem;
 }
 
-.bento-sheet-ledger .unit-chip {
-  padding: 0.15rem 0.36rem;
+.bento-sheet-ledger .coin-ugnot {
   font-size: 0.65rem;
-}
-
-.bento-sheet-ledger .unit-chip img {
-  width: 0.78rem;
-  height: 0.78rem;
 }
 
 .bento-sheet-ledger .allocation-legend dt {

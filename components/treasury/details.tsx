@@ -1,41 +1,59 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { Amount } from '@/components/budget-card'
+import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
+  addPolicy,
+  cancelItem,
   configurePolicy,
   decideItem,
   fundProgram,
+  pruneClosed,
+  rotateGuardian,
+  rotateReviewer,
+  rotateRoles,
+  settleProposal,
   submitItem,
   treasuryAction,
+  updateReserveFloor,
+  vetoProposal,
   type Action,
 } from '@/lib/actions'
 import {
+  canOpenProgram,
   explorerPath,
+  findPolicy,
   formatAmount,
-  LANES,
+  knownPolicyKind,
+  MAX_POLICIES,
   percentageOf,
-  POLICIES,
+  policyInfo,
+  programPolicies,
   programURL,
   realms,
   shortenAddress,
   STATUS_LABELS,
   type Claim,
   type ItemDetails,
-  type Lane,
   type PolicyDetails,
+  type PolicyLane,
   type Program,
   type Reservation,
 } from '@/lib/budget'
-import { Address, Dialog } from './dialogs'
+import { evaluatePolicySpend } from '@/lib/spending'
+import { Address, Dialog } from './dialog'
+import { EvidenceBanner } from './evidence'
+import { QuorumStepper } from './quorum'
 import { useTreasuryRead } from './read'
+import { Skeleton } from './states'
 
 type Context = {
   program: Program
   address?: string
   onAction: (action: Action) => void
   onClose: () => void
+  revision: number
 }
 
 function Facts({ rows }: { rows: { label: string; value: ReactNode }[] }) {
@@ -54,7 +72,7 @@ function Facts({ rows }: { rows: { label: string; value: ReactNode }[] }) {
 export function ItemStatus({ item }: { item: Reservation }) {
   if (item.paid) return <Status tone="green">Paid</Status>
   if (item.canExpire) return <Status tone="amber">Ready to expire</Status>
-  const tone = { reserved: 'violet', approved: 'green', rejected: 'red', expired: 'amber' } as const
+  const tone = { reserved: 'violet', approved: 'green', rejected: 'red', expired: 'amber', canceled: 'muted' } as const
   return <Status tone={tone[item.status]}>{STATUS_LABELS[item.status]}</Status>
 }
 
@@ -64,44 +82,56 @@ export function ProgramDialog({
   onAction,
   onClose,
   onPolicy,
-}: Context & { onPolicy: (lane: Lane) => void }) {
+}: Context & { onPolicy: (lane: PolicyLane) => void }) {
   const sponsor = address === program.sponsor
-  const draftReady =
-    program.status === 'draft' &&
-    Object.values(program.policies).every((policy) => policy.registered)
+  const v3 = program.release === '3'
+  const policies = programPolicies(program)
+  const nextLane = policies.find((policy) => !policy.registered)?.lane
+  const draftReady = canOpenProgram(program)
+  const canPrune = v3 && sponsor && program.status === 'closed' && !program.pruned &&
+    program.balance.claimable === '0' && program.activeReservations === '0'
   return (
-    <Dialog title={`Program #${program.id}`} onClose={onClose}>
+    <Dialog title={program.title || `Program #${program.id}`} onClose={onClose}>
       <Status tone={program.status === 'active' ? 'green' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
+      {program.pruned && <Status>Pruned</Status>}
       {program.status === 'draft' && (
         <div className="setup-steps">
           <h3>Set up this program</h3>
-          {LANES.map((lane) => (
-            <div className="setup-step" key={lane}>
-              <span>{POLICIES[lane].title} roles</span>
-              {program.policies[lane].registered ? (
-                <Status tone="green">Configured</Status>
-              ) : sponsor ? (
-                <button type="button" className="quiet-link" onClick={() => onPolicy(lane)}>
-                  Configure <Icon name="arrow" size={15} />
-                </button>
-              ) : (
-                <Status tone="amber">Pending</Status>
-              )}
-            </div>
-          ))}
-          <div className="setup-step">
-            <span>Open with a deposit</span>
-            <Status tone={draftReady ? 'green' : 'muted'}>
-              {draftReady ? 'Ready' : 'Configure both policies'}
-            </Status>
-          </div>
+          <ol>
+            {policies.map(({ lane, registered: configured }, index) => {
+              return (
+                <li className="setup-step" key={lane} data-complete={configured || undefined} aria-current={lane === nextLane ? 'step' : undefined}>
+                  <span className="setup-marker">{configured ? <Icon name="tick" size={15} /> : index + 1}</span>
+                  <span>Configure {policyInfo(lane).title}</span>
+                  {configured ? <Status tone="green">Configured</Status>
+                    : sponsor ? (
+                      <button type="button" className="quiet-link" onClick={() => onPolicy(lane)}>
+                        Configure <Icon name="arrow" size={15} />
+                      </button>
+                    ) : <Status tone="amber">Pending</Status>}
+                </li>
+              )
+            })}
+            <li className="setup-step" aria-current={draftReady ? 'step' : undefined}>
+              <span className="setup-marker">{policies.length + 1}</span>
+              <span>Open and fund program</span>
+              <Status tone={draftReady ? 'green' : 'muted'}>{draftReady ? 'Ready' : 'Pending'}</Status>
+            </li>
+          </ol>
+          {policies.length === 0 && <p className="muted">Add at least one policy before opening the program.</p>}
+          {v3 && sponsor && policies.length < MAX_POLICIES && (
+            <button type="button" className="quiet-link" onClick={() => onAction(addPolicy(program))}>
+              <Icon name="plus" size={15} /> Add a policy
+            </button>
+          )}
         </div>
       )}
       <Facts
         rows={[
           { label: 'Sponsor', value: <Address address={program.sponsor} /> },
+          ...(program.reserveFloor !== undefined ? [{ label: 'Protected reserve floor', value: <CoinAmount value={program.reserveFloor} /> }] : []),
           {
             label: 'Opening block',
             value: program.startHeight === '0' ? '—' : <Amount value={program.startHeight} />,
@@ -127,6 +157,10 @@ export function ProgramDialog({
             ),
           },
           { label: 'Active reservations', value: <Amount value={program.activeReservations} /> },
+          ...(program.status === 'closed' && program.closedHeight && program.closedPeriod !== undefined ? [
+            { label: 'Closed at block', value: <Amount value={program.closedHeight} /> },
+            { label: 'Final period', value: <Amount value={program.closedPeriod} /> },
+          ] : []),
         ]}
       />
       {sponsor && (draftReady || program.status === 'active') && (
@@ -157,6 +191,11 @@ export function ProgramDialog({
           Close issuance
         </button>
       )}
+      {v3 && sponsor && program.status === 'active' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(updateReserveFloor(program))}>
+          Update reserve floor
+        </button>
+      )}
       {address && program.status === 'issuance_closed' && program.activeReservations === '0' && (
         <button
           type="button"
@@ -181,6 +220,11 @@ export function ProgramDialog({
           Resolve or expire the remaining reservations to unlock the sponsor refund.
         </p>
       )}
+      {canPrune && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(pruneClosed(program))}>
+          Prune closed program
+        </button>
+      )}
       <a className="quiet-link" href={explorerPath(realms(program.release).treasury, program.id)}>
         View program on Onyx <Icon name="external" size={15} />
       </a>
@@ -194,100 +238,113 @@ export function PolicyDialog({
   address,
   onAction,
   onClose,
-}: Context & { lane: Lane }) {
-  const policy = program.policies[lane]
+  revision,
+}: Context & { lane: PolicyLane }) {
+  const policy = findPolicy(program, lane)
+  const v3 = program.release === '3'
+  const knownKind = policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom'
   const details = useTreasuryRead<PolicyDetails>(
-    policy.registered
+    policy && (policy.registered || (v3 && knownKind === 'custom'))
       ? `view=policy&release=${program.release}&program=${program.id}&lane=${lane}`
       : null,
+    revision,
   )
+  const kind = details.data?.kind ?? knownKind
+  const info = policyInfo(lane, kind)
+  if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This policy could not be found.</p></Dialog>
+  const sponsor = address === program.sponsor
   const canConfigure =
-    !policy.registered && program.status === 'draft' && address === program.sponsor
+    !policy.registered && program.status === 'draft' && sponsor
   const canSubmit = Boolean(
-    address && details.data?.submitter === address && program.status === 'active',
+    kind !== 'custom' && address && !details.loading && details.data?.submitter === address && program.status === 'active',
   )
-  const canReserve =
-    program.balance.available !== '0' && BigInt(policy.used) < BigInt(policy.periodCap)
+  const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
   const percent = percentageOf(policy.used, policy.periodCap)
+  const detailsData = details.data
+  const roleNames = { maintenance: 'Coordinator', reimbursements: 'Expense clerk', optimistic: 'Proposer', custom: '' }
+  const rotations = { maintenance: rotateReviewer, reimbursements: rotateRoles, optimistic: rotateGuardian }
+  const rotateLabels = { maintenance: 'Rotate reviewer', reimbursements: 'Rotate roles', optimistic: 'Rotate guardian' }
 
   return (
-    <Dialog title={POLICIES[lane].title} onClose={onClose}>
+    <Dialog title={info.title} onClose={onClose}>
       <div className="wallet-tile">
-        <PolicyTile lane={lane} />
+        <PolicyTile lane={lane} kind={kind} />
         <span>
-          <strong>{POLICIES[lane].rule}</strong>
+          <strong>{info.rule}</strong>
           <small>Program #{program.id}</small>
         </span>
         <Status tone={policy.registered ? 'green' : 'amber'}>
           {policy.registered ? 'Configured' : 'Setup needed'}
         </Status>
       </div>
-      <div className="policy-cap">
+      {policy.canBreachFloor && <Status tone="amber">Can breach floor</Status>}
+      {!program.pruned && <div className="policy-cap" data-lane={kind}>
         <p className="label-mono">Period {program.period} usage</p>
-        <p>
-          <Amount value={policy.used} />{' '}
-          <span className="muted">
-            / <Amount value={policy.periodCap} /> ugnot
-          </span>
-        </p>
+        <div className="period-cap-values">
+          <CoinAmount value={policy.used} />
+          <small className="muted">of {formatAmount(policy.periodCap)} ugnot</small>
+        </div>
         <progress className="policy-meter" value={percent} max={100} aria-label="Period cap used" />
         <p className="muted">
           Item cap <Amount value={policy.itemCap} /> ugnot
         </p>
-      </div>
-      {details.loading && (
-        <p className="muted" role="status">
-          Reading policy roles…
-        </p>
-      )}
+      </div>}
+      {details.loading && <Skeleton label="Reading policy roles…" />}
       {details.error && (
         <p className="form-error" role="alert">
           {details.error}
         </p>
       )}
-      {details.data && (
+      {detailsData?.submitter && (
         <Facts
           rows={[
             {
-              label: lane === 'maintenance' ? 'Coordinator' : 'Expense clerk',
-              value: <Address address={details.data.submitter} />,
+              label: roleNames[kind],
+              value: <Address address={detailsData.submitter} />,
             },
-            ...details.data.reviewers.map((reviewer, index) => ({
-              label: lane === 'maintenance' ? `Reviewer ${index + 1}` : 'Finance officer',
+            ...detailsData.reviewers.map((reviewer, index) => ({
+              label: kind === 'maintenance' ? `Reviewer ${index + 1}` : 'Finance officer',
               value: <Address address={reviewer} />,
             })),
+            ...(detailsData.guardians ?? []).map((guardian, index) => ({
+              label: `Guardian ${index + 1}`,
+              value: <Address address={guardian} />,
+            })),
+            ...(detailsData.challengeBlocks ? [{
+              label: 'Challenge window', value: `${formatAmount(detailsData.challengeBlocks)} blocks`,
+            }] : []),
           ]}
         />
       )}
-      {canConfigure && (
+      {canConfigure && kind !== 'custom' && (
         <button
           type="button"
           className="button button-wide"
-          onClick={() => onAction(configurePolicy(lane, program))}
+          onClick={() => onAction(configurePolicy(lane, program, kind))}
         >
           Configure policy
         </button>
+      )}
+      {canConfigure && kind === 'custom' && !details.loading && (
+        <p className="muted">Configure this lane in its Onyx policy realm.</p>
       )}
       {canSubmit &&
         (canReserve ? (
           <button
             type="button"
             className="button button-wide"
-            onClick={() =>
-              onAction(
-                submitItem(
-                  program,
-                  lane,
-                  lane === 'reimbursements' ? details.data?.reviewers[0] : undefined,
-                ),
-              )
-            }
+            onClick={() => onAction(submitItem(program, lane, detailsData))}
           >
-            Submit {lane === 'maintenance' ? 'milestone' : 'expense'}
+            {kind === 'optimistic' ? 'Propose spending' : `Submit ${info.item.toLowerCase()}`}
           </button>
         ) : (
-          <p className="muted">The shared balance or this period’s allocation has been used.</p>
+          <p className="muted">No spending room is available for this lane.</p>
         ))}
+      {v3 && sponsor && policy.registered && kind !== 'custom' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(rotations[kind](program, lane))}>
+          {rotateLabels[kind]}
+        </button>
+      )}
       <a className="quiet-link" href={explorerPath(policy.path, program.id)}>
         View policy on Onyx <Icon name="external" size={15} />
       </a>
@@ -304,20 +361,26 @@ export function ItemDialog({
   onAction,
   onClose,
   onWallet,
-}: Context & { lane: Lane; itemId: string; height: string; onWallet: () => void }) {
+  revision,
+}: Context & { lane: PolicyLane; itemId: string; height: string; onWallet: () => void }) {
   const [copied, setCopied] = useState(false)
   const details = useTreasuryRead<ItemDetails & { reservation: Reservation }>(
     `view=item&release=${program.release}&program=${program.id}&lane=${lane}&item=${itemId}`,
+    revision,
   )
   const roles = useTreasuryRead<PolicyDetails>(
     details.data
       ? `view=policy&release=${program.release}&program=${program.id}&lane=${lane}`
       : null,
+    revision,
   )
-  const title = `${POLICIES[lane].item} #${itemId}`
+  const policy = findPolicy(program, lane)
+  const kind = roles.data?.kind ?? (policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom')
+  const info = policyInfo(lane, kind)
+  const title = `${info.item} #${itemId}`
   const onyxItem = explorerPath(realms(program.release).treasury, `${program.id}/${lane}/${itemId}`)
-  const item = details.data?.reservation
-  if (!item) {
+  const data = details.data
+  if (!data) {
     return (
       <Dialog title={title} onClose={onClose}>
         {details.error ? (
@@ -325,9 +388,7 @@ export function ItemDialog({
             {details.error}
           </p>
         ) : (
-          <p role="status" className="muted">
-            Reading reservation…
-          </p>
+          <Skeleton label="Reading reservation…" />
         )}
         <a href={onyxItem} className="quiet-link">
           View item on Onyx <Icon name="external" size={15} />
@@ -335,22 +396,30 @@ export function ItemDialog({
       </Dialog>
     )
   }
+  const item = data.reservation
+  const pending = item.status === 'reserved' && !item.canExpire && !details.loading && !details.error
   const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
   const canReview =
-    item.status === 'reserved' &&
-    !item.canExpire &&
+    pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
     address !== item.recipient &&
     reviewerIndex >= 0 &&
-    details.data?.votes[reviewerIndex] === ''
+    data.votes[reviewerIndex] === '' &&
+    !data.voters?.includes(address ?? '')
+  const canCancel = program.release === '3' && pending && !roles.loading && kind !== 'custom' &&
+    Boolean(address && roles.data?.submitter === address) && data.votes.every((vote) => !vote)
+  const challengeOpen = data.challengeEnd !== undefined && height !== '0' && BigInt(height) < BigInt(data.challengeEnd)
+  const canVeto = pending && !roles.loading && challengeOpen && Boolean(address && roles.data?.guardians?.includes(address))
+  const canSettle = pending && kind === 'optimistic' && data.challengeEnd !== undefined && height !== '0' &&
+    !challengeOpen && !data.settled && !data.vetoedBy && Boolean(address)
   const canWithdraw = item.status === 'approved' && !item.paid && address === item.recipient
   const blocksLeft = BigInt(item.deadline) - BigInt(height)
 
   return (
     <Dialog title={title} onClose={onClose}>
       <div className="wallet-tile">
-        <PolicyTile lane={lane} />
+        <PolicyTile lane={lane} kind={kind} />
         <span>
-          <strong>{POLICIES[lane].title}</strong>
+          <strong>{info.title}</strong>
           <small>Program #{program.id}</small>
         </span>
         <ItemStatus item={item} />
@@ -360,13 +429,14 @@ export function ItemDialog({
           { label: 'Recipient', value: <Address address={item.recipient} /> },
           {
             label: 'Amount',
-            value: (
-              <>
-                <Amount value={item.amount} /> ugnot
-              </>
-            ),
+            value: <CoinAmount value={item.amount} />,
           },
           { label: 'Origin period', value: <Amount value={item.period} /> },
+          ...(item.memo ? [{ label: 'Memo', value: item.memo }] : []),
+          ...(data.challengeEnd !== undefined ? [{ label: 'Challenge ends at block', value: <Amount value={data.challengeEnd} /> }] : []),
+          ...(data.vetoedBy ? [{ label: 'Vetoed by', value: <Address address={data.vetoedBy} /> }] : []),
+          ...(data.vetoReason ? [{ label: 'Veto reason', value: data.vetoReason }] : []),
+          ...(data.settled ? [{ label: 'Challenge outcome', value: 'Settled' }] : []),
           { label: 'Deadline block', value: <Amount value={item.deadline} /> },
           ...(height !== '0' && item.status === 'reserved' && !item.canExpire
             ? [
@@ -376,30 +446,39 @@ export function ItemDialog({
                 },
               ]
             : []),
-          ...(details.data
-            ? [{ label: 'Evidence commitment', value: <Address address={details.data.evidence} /> }]
-            : []),
         ]}
       />
+      {data.evidence && <EvidenceBanner label="On-chain evidence commitment" value={data.evidence} />}
+      {details.error && <p role="alert" className="form-error">{details.error}</p>}
       {roles.error && (
         <p role="alert" className="form-error">
           {roles.error}
         </p>
       )}
-      {details.data && (
+      {kind === 'maintenance' && (
+        <QuorumStepper
+          resolved={item.status !== 'reserved' || item.canExpire}
+          slots={Array.from({ length: 3 }, (_, index) => {
+            const reviewer = roles.data?.reviewers[index]
+            return {
+              address: reviewer,
+              vote: data.votes[index],
+              signer: data.voters?.[index],
+              blocked: !data.votes[index] && reviewer === item.recipient,
+              alreadyVoted: Boolean(!data.votes[index] && reviewer && data.voters?.includes(reviewer)),
+              current: Boolean(address && reviewer === address),
+            }
+          })}
+        />
+      )}
+      {kind === 'reimbursements' && (
         <div className="decision-row">
-          <p className="label-mono">
-            {lane === 'maintenance' ? 'Reviewer votes' : 'Finance decision'}
-          </p>
+          <p className="label-mono">Finance decision</p>
           <ul className="decision-votes">
-            {details.data.votes.map((vote, index) => (
+            {data.votes.map((vote, index) => (
               <li key={index}>
                 <span>
-                  {roles.data?.reviewers[index]
-                    ? shortenAddress(roles.data.reviewers[index])
-                    : lane === 'maintenance'
-                      ? `Reviewer ${index + 1}`
-                      : 'Finance officer'}
+                  Finance officer{roles.data?.reviewers[index] && ` · ${shortenAddress(roles.data.reviewers[index])}`}
                   {roles.data?.reviewers[index] === address && address ? ' · You' : ''}
                 </span>
                 <Status
@@ -418,16 +497,16 @@ export function ItemDialog({
           </ul>
         </div>
       )}
-      {canReview && details.data && (
+      {canReview && (
         <div className="dialog-shortcuts">
           {[true, false].map((approve) => (
             <button
               className={`button ${approve ? '' : 'button-outline'}`}
               type="button"
               key={String(approve)}
-              onClick={() => onAction(decideItem(program, item, details.data!.evidence, approve))}
+              onClick={() => onAction(decideItem(program, item, data.evidence, approve, kind))}
             >
-              {lane === 'maintenance'
+              {kind === 'maintenance'
                 ? `Vote to ${approve ? 'approve' : 'reject'}`
                 : approve
                   ? 'Approve'
@@ -435,6 +514,21 @@ export function ItemDialog({
             </button>
           ))}
         </div>
+      )}
+      {canVeto && (
+        <button type="button" className="button button-wide" onClick={() => onAction(vetoProposal(program, item))}>
+          Veto proposal
+        </button>
+      )}
+      {canSettle && (
+        <button type="button" className="button button-wide" onClick={() => onAction(settleProposal(program, item))}>
+          Settle proposal
+        </button>
+      )}
+      {canCancel && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(cancelItem(program, item, kind))}>
+          Cancel {info.item.toLowerCase()}
+        </button>
       )}
       {address && item.canExpire && (
         <button
@@ -519,11 +613,7 @@ export function RefundDialog({
           { label: 'Recipient', value: <Address address={refund.recipient} /> },
           {
             label: 'Amount',
-            value: (
-              <>
-                <Amount value={refund.amount} /> ugnot
-              </>
-            ),
+            value: <CoinAmount value={refund.amount} />,
           },
         ]}
       />

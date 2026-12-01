@@ -1,28 +1,35 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LedgerOverview, PolicyRow } from '@/components/budget-card'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { createProgram, fundProgram, type Action } from '@/lib/actions'
+import { addPolicy, createProgram, fundProgram, type Action } from '@/lib/actions'
 import {
+  canOpenProgram,
   CHAIN_ID,
   CURRENT_RELEASE,
   DEMO,
   explorerPath,
   formatAmount,
   isLane,
+  isPolicyLane,
   isPositiveInt64,
   isRelease,
+  knownPolicyKind,
   LANES,
-  POLICIES,
+  MAX_POLICIES,
+  policyInfo,
+  programPolicies,
   programURL,
   realms,
   STATUS_LABELS,
   transactionLink,
-  type Lane,
+  type PolicyLane,
+  type ProgramRoles,
   type Release,
   type Reservation,
   type Workspace,
@@ -32,28 +39,67 @@ import { Activity } from './activity'
 import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
 import { HistoryPanel, PeriodDialog } from './history'
-import { useTreasuryRead } from './read'
+import { JudgeGuide } from './judge-guide'
+import { ProofDrawer } from './proof-drawer'
+import { useProgramRoles, useTreasuryRead } from './read'
+import { RolePreview } from './role-preview'
+import { Sandbox } from './sandbox'
+import { LiveSpendingCheck } from './spending-check'
+import { EmptyState, Skeleton } from './states'
 import { useReceipts } from './transactions'
 
 type Overlay =
   | { type: 'select' }
   | { type: 'wallet'; after?: Action; address?: string }
   | { type: 'program' | 'refund' | 'period'; key: string }
-  | { type: 'policy'; key: string; lane: Lane }
+  | { type: 'policy'; key: string; lane: PolicyLane }
   | { type: 'action'; action: Action; account: WalletAccount }
+  | { type: 'proof'; hash: string }
 
 const walletSession = 'shared-budget-wallet'
 
 export function TreasuryScreen() {
+  const params = useSearchParams()
+  const sandbox = params.get('mode') === 'sandbox'
+  const live = new URLSearchParams(params)
+  live.delete('mode')
+  const livePath = live.size ? `/treasury?${live}` : '/treasury'
+  const local = new URLSearchParams(live)
+  local.set('mode', 'sandbox')
+  local.delete('lane')
+  local.delete('item')
+  const mode = (
+    <nav className="workspace-mode" aria-label="Treasury mode">
+      <Link href={livePath} aria-current={!sandbox ? 'page' : undefined}>
+        <Icon name="bank" size={16} /> Live Onyx Ledger
+      </Link>
+      <Link href={`/treasury?${local}`} aria-current={sandbox ? 'page' : undefined}>
+        <Icon name="flash" size={16} /> Interactive Sandbox (No Wallet)
+      </Link>
+    </nav>
+  )
+  return sandbox ? (
+    <div className="workspace">
+      <Header product simulation />
+      <main className="workspace-main wrap" id="main">
+        {mode}
+        <Sandbox />
+      </main>
+      <Footer />
+    </div>
+  ) : <LiveTreasuryScreen mode={mode} />
+}
+
+function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const router = useRouter()
   const params = useSearchParams()
   const id = params.get('program') ?? DEMO.program
-  const version = params.get('release') ?? (params.has('program') ? '1' : DEMO.release)
-  const release = isRelease(version) ? version : DEMO.release
+  const version = params.get('release') ?? (params.has('program') ? '1' : CURRENT_RELEASE)
+  const release = isRelease(version) ? version : CURRENT_RELEASE
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
-  const itemLane = params.get('lane')
-  const hasItem = isPositiveInt64(itemId) && isLane(itemLane)
+  const itemLane = params.get('lane') ?? ''
+  const hasItem = isPositiveInt64(itemId) && (release === '3' ? isPolicyLane(itemLane) : isLane(itemLane))
   const programKey = `${release}:${id}`
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((current) => current + 1), [])
@@ -67,13 +113,16 @@ export function TreasuryScreen() {
   const { receipts, track } = useReceipts(refresh)
   const checkWallet = useRef(false)
   const program = workspace?.program
+  const policies = program ? programPolicies(program) : []
+  const { roles, loading: rolesLoading, error: rolesError } = useProgramRoles(program, revision)
   const address = account?.address
   const closeDialog = () => {
     setOverlay(undefined)
     if (hasItem) router.replace(programURL(release, id), { scroll: false })
   }
   const openWallet = () => setOverlay({ type: 'wallet' })
-  const openPolicy = (lane: Lane) => setOverlay({ type: 'policy', key: programKey, lane })
+  const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
+  const inspect = (hash: string) => setOverlay({ type: 'proof', hash })
 
   useEffect(() => {
     try {
@@ -147,16 +196,15 @@ export function TreasuryScreen() {
 
   const sponsor = Boolean(program && program.sponsor === address)
   const canFund =
-    program &&
-    sponsor &&
-    (program.status === 'active' ||
-      (program.status === 'draft' && LANES.every((lane) => program.policies[lane].registered)))
+    program && sponsor && (program.status === 'active' || canOpenProgram(program))
+  const canAdd = sponsor && program?.release === '3' && program.status === 'draft' && policies.length < MAX_POLICIES
   const policyToConfigure =
     sponsor && program?.status === 'draft'
-      ? LANES.find((lane) => !program.policies[lane].registered)
+      ? policies.find((policy) => !policy.registered)?.lane
       : undefined
+  const create = () => requestAction(createProgram(release === '3' ? release : CURRENT_RELEASE))
   const emptyError = validId ? error : 'Enter a valid program ID and treasury version.'
-  const context = program && { program, address, onAction: requestAction, onClose: closeDialog }
+  const context = program && { program, address, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay =
     overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
 
@@ -164,6 +212,7 @@ export function TreasuryScreen() {
     <div className="workspace">
       <Header product address={address} onWallet={openWallet} />
       <main className="workspace-main wrap" id="main">
+        {mode}
         <div className="workspace-heading">
           <div className="workspace-identity">
             <h1 className="text-display">Treasury</h1>
@@ -182,7 +231,8 @@ export function TreasuryScreen() {
                   >
                     {STATUS_LABELS[program.status]}
                   </Status>
-                  {program.status !== 'draft' && (
+                  {program.pruned && <Status>Pruned</Status>}
+                  {program.status !== 'draft' && !program.pruned && (
                     <button
                       type="button"
                       className="quiet-link period-shortcut label-mono"
@@ -198,14 +248,9 @@ export function TreasuryScreen() {
                     </span>
                   )}
                 </>
-              ) : (
-                loading && (
-                  <span className="muted" role="status">
-                    Reading Onyx…
-                  </span>
-                )
-              )}
+              ) : loading && <Skeleton label="Reading Onyx…" variant="chip" />}
             </div>
+            {program?.title && <p className="workspace-program-title">{program.title}</p>}
           </div>
           <div className="program-toolbar" role="group" aria-label="Program controls">
             <button
@@ -255,6 +300,9 @@ export function TreasuryScreen() {
           </div>
         </div>
 
+        {!account && id === DEMO.program && release === DEMO.release && validId && (
+          <JudgeGuide onInspect={inspect} />
+        )}
         <div className="workspace-grid">
           <section
             className="dashboard-panel overview-panel"
@@ -274,8 +322,18 @@ export function TreasuryScreen() {
                 <Icon name="info" />
                 <p>{emptyError}</p>
               </div>
+            ) : program ? (
+              <>
+                <LedgerOverview balance={program.balance} />
+                {program.reserveFloor !== undefined && (
+                  <p className="reserve-floor-chip">
+                    <Icon name="shield" size={16} /> Protected reserve floor
+                    <span className="mono">{formatAmount(program.reserveFloor)} ugnot</span>
+                  </p>
+                )}
+              </>
             ) : (
-              <LedgerOverview balance={program?.balance ?? null} />
+              <Skeleton label="Reading program balance…" variant="ledger" />
             )}
           </section>
           <section
@@ -287,15 +345,22 @@ export function TreasuryScreen() {
               <h2 id="policies-title">Spending policies</h2>
             </div>
             <div className="policy-list">
-              {LANES.map((lane) => (
-                <PolicyRow
-                  key={lane}
-                  lane={lane}
-                  policy={program?.policies[lane]}
-                  active={visibleOverlay?.type === 'policy' && visibleOverlay.lane === lane}
-                  onClick={program ? () => openPolicy(lane) : undefined}
-                />
-              ))}
+              {loading && !program && <Skeleton label="Reading spending policies…" variant="policy" />}
+              {program && policies.map((policy) => {
+                const { lane } = policy
+                return (
+                  <PolicyRow
+                    key={lane}
+                    lane={lane}
+                    kind={roles[lane]?.kind ?? knownPolicyKind(release, lane, policy.path)}
+                    policy={policy}
+                    active={visibleOverlay?.type === 'policy' && visibleOverlay.lane === lane}
+                    onClick={() => openPolicy(lane)}
+                  />
+                )
+              })}
+              {program && policies.length === 0 && <p className="muted">This program has no spending policies yet.</p>}
+              {!program && !loading && release !== '3' && LANES.map((lane) => <PolicyRow key={lane} lane={lane} />)}
             </div>
             <div className="policy-actions">
               {account?.chainId !== CHAIN_ID ? (
@@ -315,31 +380,38 @@ export function TreasuryScreen() {
                   aria-haspopup="dialog"
                   onClick={() => openPolicy(policyToConfigure)}
                 >
-                  Configure {POLICIES[policyToConfigure].title} <Icon name="arrow" />
+                  Configure {policyInfo(policyToConfigure).title} <Icon name="arrow" />
                 </button>
               ) : (
                 <button
                   type="button"
                   className="button button-wide"
                   aria-haspopup="dialog"
-                  onClick={() =>
-                    requestAction(canFund ? fundProgram(program) : createProgram(CURRENT_RELEASE))
-                  }
+                  onClick={() => {
+                    if (canFund) requestAction(fundProgram(program))
+                    else if (canAdd) requestAction(addPolicy(program))
+                    else create()
+                  }}
                 >
                   <Icon name={canFund ? 'wallet' : 'plus'} />
                   {canFund
                     ? program.status === 'draft'
                       ? 'Open and fund program'
                       : 'Add funds'
-                    : 'Create a program'}
+                    : canAdd ? 'Add a policy' : 'Create a program'}
                 </button>
               )}
-              {(canFund || policyToConfigure) && account?.chainId === CHAIN_ID && (
+              {canAdd && (canFund || policyToConfigure) && account?.chainId === CHAIN_ID && (
+                <button type="button" className="quiet-link" aria-haspopup="dialog" onClick={() => requestAction(addPolicy(program))}>
+                  <Icon name="plus" size={15} /> Add a policy
+                </button>
+              )}
+              {(canFund || policyToConfigure || canAdd) && account?.chainId === CHAIN_ID && (
                 <button
                   type="button"
                   className="quiet-link"
                   aria-haspopup="dialog"
-                  onClick={() => requestAction(createProgram(CURRENT_RELEASE))}
+                  onClick={create}
                 >
                   <Icon name="plus" size={15} /> New program
                 </button>
@@ -372,6 +444,21 @@ export function TreasuryScreen() {
           </details>
         )}
 
+        {workspace && (
+          <>
+            {!account && (
+              <RolePreview key={programKey} workspace={workspace} roles={roles} loading={rolesLoading} error={rolesError} />
+            )}
+            <LiveSpendingCheck
+              key={`${programKey}:${params.get('amount')}:${params.get('checkLane')}`}
+              program={workspace.program}
+              height={workspace.height}
+              revision={revision}
+              initialAmount={params.get('amount')}
+              initialLane={params.get('checkLane')}
+            />
+          </>
+        )}
         <section
           className="activity-section dashboard-panel"
           id="activity"
@@ -386,14 +473,20 @@ export function TreasuryScreen() {
               workspace={workspace}
               revision={revision}
               address={address}
+              roles={roles}
               onItem={(item) => router.push(programURL(release, id, item), { scroll: false })}
               onRefund={() => setOverlay({ type: 'refund', key: programKey })}
               onPolicy={openPolicy}
+              onInspect={inspect}
             />
+          ) : loading ? (
+            <Skeleton label="Reading program activity…" />
           ) : (
-            <p className="activity-empty muted">
-              {loading ? 'Reading program activity…' : 'Open a program to see its activity.'}
-            </p>
+            <EmptyState icon="layers" title="Open a program to see its activity.">
+              <button type="button" className="quiet-link" onClick={() => setOverlay({ type: 'select' })}>
+                Switch program <Icon name="arrow" size={15} />
+              </button>
+            </EmptyState>
           )}
         </section>
       </main>
@@ -452,6 +545,7 @@ export function TreasuryScreen() {
       {visibleOverlay?.type === 'refund' && context && workspace.refund && (
         <RefundDialog {...context} refund={workspace.refund} />
       )}
+      {visibleOverlay?.type === 'proof' && <ProofDrawer hash={visibleOverlay.hash} onClose={closeDialog} />}
     </div>
   )
 }
@@ -475,7 +569,9 @@ function ReceiptCard({
       : undefined
   return (
     <div className="receipt" role={live ? 'status' : undefined} data-status={receipt.status}>
-      <Icon name={receipt.status === 'confirmed' ? 'check' : 'info'} />
+      <span className={`candy-tile candy-${receipt.status === 'confirmed' ? 'green' : receipt.status === 'submitted' ? 'amber' : 'red'} receipt-medallion`}>
+        <Icon name={receipt.status === 'confirmed' ? 'check' : receipt.status === 'submitted' ? 'clock' : 'alert'} />
+      </span>
       <span>
         {receipt.status === 'confirmed'
           ? 'Transaction confirmed.'
@@ -510,16 +606,20 @@ function ProgramActivity({
   workspace,
   revision,
   address,
+  roles,
   onItem,
   onRefund,
   onPolicy,
+  onInspect,
 }: {
   workspace: Workspace
   revision: number
   address?: string
+  roles: ProgramRoles
   onItem: (item: Reservation) => void
   onRefund: () => void
-  onPolicy: (lane: Lane) => void
+  onPolicy: (lane: PolicyLane) => void
+  onInspect: (hash: string) => void
 }) {
   const [history, setHistory] = useState(false)
   return (
@@ -533,12 +633,13 @@ function ProgramActivity({
         </button>
       </div>
       {history ? (
-        <HistoryPanel program={workspace.program} revision={revision} />
+        <HistoryPanel program={workspace.program} revision={revision} roles={roles} onInspect={onInspect} />
       ) : (
         <Activity
           workspace={workspace}
           revision={revision}
           address={address}
+          policy={roles}
           onItem={onItem}
           onRefund={onRefund}
           onPolicy={onPolicy}

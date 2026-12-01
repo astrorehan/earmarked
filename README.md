@@ -1,126 +1,151 @@
 # Shared Budget
 
-Shared Budget gives open-source maintainers one funded treasury for maintenance milestones and expense reimbursements. Each policy has its own approvers and limits. The treasury reserves funds before approval so two committees can see what is still available to commit.
+**A composable multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once and plug in up to 8 independent approval realms—each with its own governance rules, spending caps, and protected emergency reserve floor—competing atomically over the same `ugnot` pool.
 
-[Check a 200,000 ugnot expense](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Inspect the settled v2 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2)
+[Try the 1-minute spending check (no wallet)](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Launch interactive v3 sandbox (no wallet)](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) · [Inspect live Onyx v2 ledger](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2) · [Onyx gnoweb realm](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v2:1)
 
-Try the one-minute spending check without a wallet. At block 1,468,630 the expense policy had 200,000 ugnot left for the period, but both teams shared just 100,000 in available funds. Compare the recorded 200,000 Onyx simulation with the 100,000 what-if, then open the contributor’s 600,000 ugnot payout. **Copy this check** shares the chosen amount and historical block.
+---
 
-[Contract architecture](docs/architecture.md) · [Onyx deployments and transaction evidence](docs/ONYX.md)
+## 1-minute judge path (no wallet required)
 
-## Try the treasury
+1. **Test the shared spending limit.** Open the [spending check](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live). At Onyx block `1,468,630`, the expense lane still had `200,000 ugnot` of period room, yet both committees shared only `100,000 ugnot` left in the pool. Adjust the amount slider (`100,000` → `200,000` → `350,000`) or toggle the **protected reserve floor** to see which guardrail binds first, then click **Verify the 600,000 payout** to inspect the live decoded Onyx receipt (with a direct link to the raw Onyx RPC JSON).
+2. **Try all three v3 governance rules in 30 seconds.** Open the [interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) (local simulation mirroring `treasury/v3` rules, zero wallet needed). Click through the one-click scenarios: **200k overspend check**, **protected reserve floor ("Dana Darurat") vs Emergency override**, **1–1 reviewer deadlock auto-release**, **Optimistic Guardian veto vs permissionless settlement**, and **client-side SHA-256 receipt match/tamper check**.
+3. **Inspect live Onyx state & role permissions.** Open [v2 Program #1](https://shared-budget-onyx.vercel.app/treasury?program=1&release=2) and use the **Preview as Role** switcher (`Sponsor`, `Coordinator`, `Reviewer 1–3`, `Clerk`, `Finance Officer`, `Recipient`) and the **Transactions** audit trail (with role badges, CSV export, and live decoded receipts).
 
-1. Open the settled program. Compare **Available**, **Reserved**, **Claimable**, and **Paid**. Use **Transactions** to trace the initial deposit, both approval policies, the payouts, and the sponsor refund. Each page can be exported as CSV.
-2. Open **Period usage** from the period chip and select period **0**. Maintenance used **600,000 ugnot** of its **800,000** cap. Reimbursements used **300,000 ugnot** of its **500,000** cap. The remaining **100,000 ugnot** was returned to the sponsor after the second milestone expired.
-3. To run a new program, connect Adena, switch to Onyx, and choose **Create a program**. **Fill sample caps and block windows** loads the example settings. Use the setup steps to assign a coordinator and three different reviewers, then a clerk and a different finance officer. Open with **1 test GNOT**. Each signing account needs test GNOT for its own fees and storage. The wallet dialog shows its Onyx balance. [Adena](https://www.adena.app/) · [Gno Faucet](https://faucet.gno.land/)
-4. As coordinator, reserve **600,000 ugnot** on a milestone. As clerk, reserve **300,000 ugnot** on an expense. A second expense for **200,000 ugnot** fits the Reimbursements caps and exceeds the remaining **100,000 ugnot** shared balance. Switch accounts in Adena to see the relevant actions, and reconnect if prompted. Two eligible reviewers decide the milestone and the finance officer decides the expense.
-5. As a recipient, choose **Payable to my wallet** and withdraw each approved payment. Close issuance, resolve any remaining reservations, then finalize and withdraw the sponsor refund. Use **My wallet** in the program directory to reopen an indexed program and **Copy item link** to take another participant to a reservation.
+---
 
-For a solo test, use four separate Adena accounts. One can sponsor and coordinate, and the other three can review Maintenance. You can reuse two of the accounts as the Reimbursements clerk and finance officer. Choose a recipient other than the finance officer and use separate reviewers for the milestone.
+## Why Shared Budget is different
 
-## Read the contracts
+Most grant/bounty contracts either lock funds inside one isolated escrow per task or put every expense behind a single slow multisig. Shared Budget enforces **cross-committee solvency, tiered liquidity, and pluggable approval paradigms** at the Gno interrealm boundary:
 
-| Package | Responsibility |
-| --- | --- |
-| [Treasury](contracts/treasury/treasury.gno) | Program lifecycle, funding, reservations, period caps, payouts, and sponsor refunds. |
-| [Maintenance](contracts/maintenance/maintenance.gno) | A coordinator submits a milestone. Two of three eligible reviewers must agree to approve or reject it. |
-| [Reimbursements](contracts/reimbursements/reimbursements.gno) | A clerk files an expense. A separate finance officer decides it and cannot be its recipient. |
-| [Budget](contracts/budget/budget.gno) | Ledger transitions, checked arithmetic, block-height periods, and evidence commitments. |
+| Capability | Plain Multisig | Open Collective | Single-Escrow / Bounty Realms | **Shared Budget (v3)** |
+| --- | --- | --- | --- | --- |
+| Multiple committees share one funded pool atomically | No | Off-chain | No (fragmented escrows) | **Yes — up to 8 pluggable policy realms via `cross(cur)`** |
+| Different governance rules per spending lane | Same signers for all | Admin-only | One fixed workflow | **2-of-3 Quorum · Dual-Control · Optimistic Challenge-Veto · Custom** |
+| Protected emergency reserve floor ("Dana Darurat") | No | Spreadsheet | No | **Enforced on-chain; only priority lanes may breach** |
+| On-chain preflight spending check (`CheckSpend`) | No | No | No | **On-chain `CheckSpend` + live `gnoweb` `:id/check/<lane>/<amt>`** |
+| Early deadlock release & role rotation | Manual cancel | Manual | Timeout only | **Auto-releases 1–1 deadlocks; sponsor key rotation** |
+| Storage-deposit reclamation on Onyx (`100 ugnot/byte`) | No | N/A | No | **`PruneClosed` reclaims storage (37,238 B / 3.72 GNOT in fixture)** |
+| Native `gnoweb` visual UI | Plain text | N/A | Varies | **Inline SVG allocation & cap meters (`p/nt/svg/v0`) + `txlink`** |
 
-The two policy realms call Treasury through `cross(cur)`. Treasury checks the versioned policy identity fixed for the program. Each program has an independent ledger, and the funded realm balance covers the obligations of all programs. Amounts use integer `ugnot`. [Gno interrealm v2](https://docs.gno.land/resources/gno-interrealm-v2/)
+---
 
-## Program lifecycle
+## Architecture (`v3` composable protocol)
 
-1. **Create and configure.** A sponsor calls `CreateProgram` with two versioned policy paths, two per-period caps, two per-item caps, a period length, an issuance length, and a maximum reservation length. The paths and caps are fixed at creation. The sponsor calls `Configure` once per policy while the program is a draft.
-2. **Fund and reserve.** The sponsor opens the program with `ugnot` and can top it up while issuance is active. Each authorized submitter sends a positive amount, a hold length in blocks, a signable recipient address, and a proof digest. The treasury checks the item cap, lane usage, and shared balance in the same transaction.
-3. **Decide and withdraw.** Maintenance uses two matching votes. Reimbursements uses one finance decision. Approval locks the recipient's withdrawal right. Rejection returns funds to the shared balance and releases the original period's allocation.
-4. **Expire and close.** Anyone can expire an unresolved item from its deadline block. Issuance ends at its configured height or when the sponsor closes it. Pending items can still settle before their own deadlines. Once they are resolved, anyone can finalize the program to create the sponsor's refund. Approved recipients can withdraw after closure.
-
-A reservation keeps its original period even when money moves later. At every step, `funded = available + reserved + claimable + paid`. The paid total includes payouts and any sponsor refund. Fund a particular program with `Open` or `Fund`. A direct wallet transfer to the realm has no program attribution.
-
-### Evidence commitments
-
-Choose a synthetic receipt or milestone file in the submission form, generate a digest, and copy the nonce. Share the original file and nonce privately with the reviewers. The reviewer selects that same file, pastes the nonce, and checks the result against the on-chain commitment before signing. File contents and nonces are processed locally in the browser.
-
-The proof digest is lowercase SHA-256 of the 32 bytes decoded from the hexadecimal nonce, followed by the raw file bytes. The contract then hashes the UTF-8 string `shared-budget/v1\n<program-ID>\n<lane>\n<item-ID>\n<proof-digest>\n`, using decimal IDs and LF line breaks. This commitment is required by `Vote` and `Decide`. For older items, verify the digest with the original submitter's encoding and enter the independently verified commitment.
-
-Reviewers decide whether the off-chain proof is genuine and whether an expense was submitted elsewhere. Sponsors should inspect the pinned policy code, confirm role keys and recipient addresses, and publish ledgers with synthetic evidence on Onyx. Vote eligibility and payment rights follow the configured addresses.
-
-## Run the web app
-
-Use Node.js 20.9 or newer. From the project root, run:
-
-```sh
-npm ci
-npm run dev
+```mermaid
+flowchart LR
+    M["maintenance/v3<br/>2-of-3 Quorum + Deadlock Release"] -->|"cross(cur)"| T["treasury/v3<br/>N-Lane Registry · Reserve Floor · AVL Storage"]
+    R["reimbursements/v3<br/>Clerk + Finance Dual-Control"] -->|"cross(cur)"| T
+    O["optimistic/v3<br/>Challenge-Veto + Emergency Floor"] -->|"cross(cur)"| T
+    C["Your Custom Policy Realm<br/>(examples/custom_policy · 51 LOC)"] -.->|"cross(cur)"| T
+    T --> B["budget/v2 (pure package)<br/>Conserved Ledger · EvaluateSpend · SVG Bars"]
+    M --> B
+    R --> B
+    O --> B
 ```
 
-The treasury opens the live v2 Program 1 ledger. The program selector also opens the v1 archive. [Local landing page](http://localhost:3000) · [Local treasury](http://localhost:3000/treasury)
+### Packages and responsibilities
 
-Run the web tests with the following commands. The browser suite uses a simulated Adena provider to exercise account switches, the full workflow, and pending receipts across a reload.
+| Package | Type | Responsibility |
+| --- | --- | --- |
+| [`contracts/budget`](contracts/budget/budget.gno) (`budget/v2`) | Pure `p/` SDK | **100% generic, reusable Gno package** (zero hardcoded lane names): conserved 5-state `Ledger`, checked `int64` math, `EvaluateSpend` 4-guardrail engine, period/deadline math, SHA-256 salted `EvidenceCommitment`, and `gnoweb` SVG helpers (`AllocationBarSVG`, `CapMeterSVG`, `FormatUGNOT`). |
+| [`contracts/treasury`](contracts/treasury/treasury.gno) (`treasury/v3`) | Stateful realm | Multi-program vault backed by `p/nt/avl/v0`. Up to 8 pluggable policies per program, `ReserveFloor` protection, auto-assigned sequential item IDs, bounded memos, `Cancel`, frozen `ClosedPeriod`, `PruneClosed` storage reclamation, `CheckSpend`, and SVG/`txlink` `Render()`. |
+| [`contracts/maintenance`](contracts/maintenance/maintenance.gno) (`maintenance/v3`) | Policy realm | Coordinator submits milestones; 2-of-3 distinct reviewers vote with evidence commitment. Blocks self-review, **auto-releases 1–1 mathematical deadlocks** when a reviewer is recipient, supports unvoted `CancelMilestone` and sponsor `RotateReviewer`. |
+| [`contracts/reimbursements`](contracts/reimbursements/reimbursements.gno) (`reimbursements/v3`) | Policy realm | Expense clerk files requests; separate finance officer approves/rejects and cannot be recipient (re-checked even after role rotation). Supports `CancelExpense` and sponsor `RotateRoles`. |
+| [`contracts/optimistic`](contracts/optimistic/optimistic.gno) (`optimistic/v3`) | Policy realm | **Optimistic Challenge-Veto & Emergency Reserve**: proposer opens a hold with a challenge window; either Guardian can instantly `Veto` before `challengeEnd`; anyone can permissionlessly `Settle` after `challengeEnd` before deadline. Can be registered with `canBreachFloor = true` to draw from the protected emergency reserve. |
+| [`examples/custom_policy`](examples/custom_policy/custom_policy.gno) | Example realm | **51-line third-party integration example** showing how any external Gno.land team plugs a 4th custom policy (micro-grants) into `treasury/v3` and imports `budget/v2`. |
 
-```sh
-npm test
-npx playwright install chromium
-npm run test:e2e
-npm run build
-```
+> **Deployment status:** `budget/v1` and `treasury`/`maintenance`/`reimbursements` `v1` & `v2` are live and verified on Onyx `onyx-1` (see [docs/ONYX.md](docs/ONYX.md)). The upgraded `budget/v2` + `v3` contract suite (including `optimistic/v3`, `CheckSpend`, `ReserveFloor`, `PruneClosed`, and SVG/`txlink` `gnoweb` renders) is complete, locally verified with 16 pure Gno tests + the full in-memory chain integration fixture, and wired into the web app ready for Onyx `v3` activation (see [docs/ONYX_V3_DEPLOY.md](docs/ONYX_V3_DEPLOY.md)).
 
-## Run locally
+---
 
-Use the [Gno v1.8.0 toolchain and source](https://github.com/gnolang/gno/releases/tag/v1.8.0), a Go version supported by that release, and Python 3.11 or newer. With `GNOROOT` set to the source directory and `gno` on your path, run these from the project root.
+## Program lifecycle & security invariants
+
+1. **Create & attach policies (`Draft`).** Sponsor calls `CreateProgram(title, reserveFloor, periodBlocks, issueBlocks, maxHold)`, calls `AddPolicy(programID, lane, policyPath, periodCap, itemCap, canBreachFloor)` for each lane (1–8 distinct versioned paths), and calls `Configure` on each policy realm. Each policy verifies the sponsor and registers itself via `treasury.RegisterPolicy(cross(cur), programID, lane)`.
+2. **Fund & reserve (`Active`).** Sponsor calls `Open(programID)` with `ugnot` (and can top up via `Fund` or adjust `UpdateReserveFloor`). Authorized submitters call `SubmitMilestone`, `SubmitExpense`, or `Propose` with a salted SHA-256 `proofDigest` and optional `memo` (≤ 80 bytes). Treasury checks `item_cap`, `period_cap`, `reserve_floor`, and `shared_balance` atomically via `budget.EvaluateSpend` and auto-assigns the sequential `itemID`.
+3. **Decide, cancel, veto, or settle.**
+   - **Maintenance:** 2 matching reviewer votes settle the milestone; impossible 1–1 splits auto-reject (`MilestoneDeadlocked`); coordinator can cancel before any vote.
+   - **Reimbursements:** Finance officer decides once with matching commitment; clerk can cancel before decision.
+   - **Optimistic / Emergency:** Either guardian can veto during the challenge window; anyone can permissionlessly `Settle` after `challengeEnd` before `deadline`.
+4. **Expire, close, withdraw, & reclaim storage.** Anyone can `Expire` an overdue hold from its deadline block. After `CloseIssuance` (or automatic `issueEnd`) and zero active holds, anyone can `FinalizeClose`—freezing `ClosedPeriod` and creating a sponsor refund claim for unspent funds. Approved claims remain withdrawable after closure. Once `Claimable == 0`, the sponsor can call `PruneClosed` to delete per-lane reservation and usage AVL trees and reclaim Onyx storage deposit while keeping the final ledger immutable.
+
+At every state transition, `funded = available + reserved + claimable + paid` (`Ledger.AssertConserved()`), and Treasury's bank balance covers all programs' combined obligations (`available + reserved + claimable`).
+
+### Privacy-preserving evidence commitments
+
+Receipt and milestone files never leave the browser. The client hashes `32-byte random nonce || raw file bytes` with SHA-256 to produce `proofDigest`, and the contract binds it to its context via `SHA-256("shared-budget/v1\n<programID>\n<lane>\n<itemID>\n<proofDigest>\n")`. Reviewers verify the file + nonce locally (or try the 1-click synthetic receipt / tamper-mismatch check in the app) before signing `Vote` or `Decide`.
+
+---
+
+## Verify locally in under 30 seconds
+
+### 1. Gno smart contracts (lint, 16 unit tests across 6 packages, & full local chain)
+
+Requires the [Gno v1.8.0 toolchain and source](https://github.com/gnolang/gno/releases/tag/v1.8.0) and Python 3.11+.
 
 ```sh
 gno -C contracts lint ./...
-gno -C contracts test ./...
+gno -C contracts test -v ./...
 python -B test_local.py "$GNOROOT"
 ```
 
-On Windows PowerShell, use `python -B test_local.py $env:GNOROOT`. If building the Gno tools from Go on Windows, use `$env:CGO_ENABLED = '0'`. The integration script starts an isolated node from the pinned source, deploys the four packages into its local namespace, and signs transactions with temporary accounts. It checks actual bank and contract balances, authorization, duplicate votes and withdrawals, shared balance, period rollover, program isolation, and automatic closure.
+On Windows PowerShell:
 
-## Onyx CLI
+```powershell
+gno -C contracts lint ./...
+gno -C contracts test -v ./...
+python -B test_local.py $env:GNOROOT
+```
 
-The release namespace is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`, and Onyx chain ID is `onyx-1`. For transactions, use test-GNOT from the public faucet and a signing key with the relevant role. A read-only query needs no signing key. [Onyx network details](https://docs.gno.land/resources/gnoland-networks/) · [Gno Faucet](https://faucet.gno.land/) · [gnokey guide](https://docs.gno.land/users/interact-with-gnokey/)
+The pure Gno test suite (`gno -C contracts test -v ./...`) runs in ~2 seconds per package with zero external setup and covers `budget/v2`, `treasury/v3`, `maintenance/v3`, `reimbursements/v3`, `optimistic/v3`, and `examples/custom_policy`. The integration script (`test_local.py`) boots an in-memory Gno node, deploys all 5 `v3` packages, and proves reserve-floor protection vs emergency breach, early deadlock release, optimistic veto & permissionless settlement, frozen close period, post-closure withdrawals, direct-transfer isolation, and `PruneClosed` storage deposit reclamation (37,238 bytes / 3,723,800 ugnot refunded).
+
+### 2. Web app & automated browser suite
+
+Requires Node.js 20.9+.
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury?mode=sandbox](http://localhost:3000/treasury?mode=sandbox).
+
+---
+
+## Full wallet or CLI walkthrough (optional)
+
+### Browser (Adena on Onyx)
+
+1. Connect [Adena](https://www.adena.app/), switch to Onyx (`onyx-1`), and fund accounts with test GNOT from the [Gno Faucet](https://faucet.gno.land/).
+2. Choose **Create a program** (use **Fill sample caps and block windows** for quick setup), configure Maintenance and Reimbursements roles, and open with `1,000,000 ugnot` (1 test GNOT).
+3. Every action dialog also includes a live **Copy `gnokey` CLI command** drawer for signing from the terminal without Adena.
+
+### Onyx CLI (`gnokey`)
+
+Release deployer namespace: `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` · Chain ID: `onyx-1` · RPC: `https://rpc.onyx.testnets.gno.land:443`.
 
 ```sh
 RPC=https://rpc.onyx.testnets.gno.land:443
 BASE=gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget
 TREASURY="$BASE/treasury/v2"
-MAINTENANCE="$BASE/maintenance/v2"
-EXPENSES="$BASE/reimbursements/v2"
 
-PROGRAM=1
-gnokey query -remote "$RPC" -data "$TREASURY:$PROGRAM" vm/qrender
+# Read live settled v2 Program 1 on Onyx (no key required)
+gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender
 gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
 ```
 
-| Read function | Use |
-| --- | --- |
-| Treasury `GetProgram(program)` | Sponsor, lifecycle, height windows, ledger totals, and current caps for both policies. |
-| Treasury `ListReservations(program, lane, offset, limit)` | Up to 20 items in insertion order. Start at offset 0. |
-| Treasury `GetReservation(program, lane, item)` and `GetClaim(program, lane, item)` | Money state, original period, deadline, expiry eligibility, and payment status. |
-| Treasury `GetPeriodUsage(program, period)` | Maintenance and Reimbursements usage for the specified period, in that order. |
-| Policy `GetRoles(program)`, `GetMilestone(program, item)`, and `GetExpense(program, item)` | Role assignments, evidence commitments, and decisions for the corresponding realm. |
+For full `v3` deployment, GPAS activation checks, and showcase seeding commands, see [docs/ONYX_V3_DEPLOY.md](docs/ONYX_V3_DEPLOY.md).
 
-Key entry points for your own funded program, with the implicit `cur realm` argument omitted from the list.
+---
 
-| Realm | Call and arguments in order |
-| --- | --- |
-| Treasury | `CreateProgram(maintenancePath, reimbursementsPath, maintenancePeriodCap, maintenanceItemCap, reimbursementPeriodCap, reimbursementItemCap, periodBlocks, issueBlocks, maxHoldBlocks)` |
-| Maintenance | `Configure(program, coordinator, reviewer1, reviewer2, reviewer3)` |
-| Reimbursements | `Configure(program, clerk, financeOfficer)` |
-| Treasury | `Open(program)` or `Fund(program)` with attached `ugnot` |
-| Maintenance | `SubmitMilestone(program, item, recipient, amount, holdBlocks, proofDigest)`, then `Vote(program, item, evidenceCommitment, approve)` |
-| Reimbursements | `SubmitExpense(program, item, recipient, amount, holdBlocks, proofDigest)`, then `Decide(program, item, evidenceCommitment, approve)` |
-| Treasury | `Expire(program, lane, item)`, `CloseIssuance(program)`, `FinalizeClose(program)`, and `Withdraw(program, lane, item)`. Use lane `refund` and item `0` for a sponsor withdrawal. |
+## Documentation
 
-Example call after configuring the two policies for a program you own.
-
-```sh
-gnokey maketx call -remote "$RPC" -chainid onyx-1 \
-  -pkgpath "$TREASURY" -func Open -args "$PROGRAM" -send 1000000ugnot \
-  -gas-wanted 15000000 -gas-fee 20000ugnot -max-deposit 2000000ugnot \
-  -simulate only sponsor
-```
-
-Check the simulation and set `-simulate test` to sign, simulate, and broadcast with the same arguments. The wallet that sends a transaction also pays that transaction's gas and storage charges, including when it withdraws a claim.
+- [Contract architecture (`v3`)](docs/architecture.md)
+- [Onyx deployments & verified transaction evidence (`v1`/`v2`)](docs/ONYX.md)
+- [Onyx `v3` deployment & showcase runbook](docs/ONYX_V3_DEPLOY.md)
+- [Custom third-party policy example (51 LOC)](examples/custom_policy/README.md)
+- [MIT License](LICENSE)

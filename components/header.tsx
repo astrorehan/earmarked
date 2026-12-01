@@ -36,10 +36,12 @@ function toggleTheme() {
 
 export function Header({
   product = false,
+  simulation = false,
   address,
   onWallet,
 }: {
   product?: boolean
+  simulation?: boolean
   address?: string
   onWallet?: () => void
 }) {
@@ -80,7 +82,7 @@ export function Header({
         <div className="nav-tools">
           {product && (
             <span className="workspace-network">
-              <Status tone="green">Onyx testnet</Status>
+              <Status tone={simulation ? 'violet' : 'green'}>{simulation ? 'Local sandbox' : 'Onyx testnet'}</Status>
             </span>
           )}
           <span className="nav-divider" aria-hidden />
@@ -93,7 +95,7 @@ export function Header({
             <Icon name="sun" className="theme-sun" size={17} />
             <Icon name="moon" className="theme-moon" size={17} />
           </button>
-          {product ? (
+          {product ? !simulation && (
             <button className="nav-wallet" onClick={onWallet} type="button" aria-haspopup="dialog">
               <Icon name="wallet" size={16} />
               <span className={address ? 'mono' : undefined}>

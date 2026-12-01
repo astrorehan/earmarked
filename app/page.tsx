@@ -12,7 +12,7 @@ import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { DEMO, formatAmount, spendingCheckURL, transactionLink } from '@/lib/budget'
+import { DEMO, formatAmount, isLane, isPositiveInt64, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -57,8 +57,11 @@ function Hero() {
           <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
             Check a 200,000 ugnot expense <Icon name="arrow" />
           </Link>
-          <Link href="/treasury" className="button button-large button-outline button-pill">
-            Open the treasury
+          <Link href={programURL(DEMO.release, DEMO.program)} className="button button-large button-outline button-pill">
+            See a finished program (no wallet)
+          </Link>
+          <Link href="/treasury?mode=sandbox" className="quiet-link">
+            Try the interactive sandbox <Icon name="arrow" size={16} />
           </Link>
         </div>
 
@@ -128,7 +131,7 @@ const questions = [
   {
     question: 'Do I need a wallet to try it?',
     answer:
-      'Anyone can read programs, inspect reservations, check period usage, and follow payouts on Onyx. Connect Adena to sponsor a program or sign a transaction as a participant.',
+      'Anyone can read programs and verify payouts on Onyx or test approvals and withdrawals in the interactive sandbox. Connect Adena to sign transactions on Onyx.',
   },
   {
     question: 'Who approves a request?',
@@ -163,14 +166,18 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
   const recordedBlock = (['program', 'release', 'block'] as const).every(
     (key) => query[key] === undefined || query[key] === DEMO[key],
   )
-  const expense = recordedBlock && (amount === '100000' || amount === '200000') ? amount : null
+  const check = recordedBlock ? {
+    amount: isPositiveInt64(amount) ? amount : '200000',
+    lane: isLane(query.lane) ? query.lane : 'reimbursements' as const,
+    protect: query.reserve === '1',
+  } : null
   return (
     <>
       <Header />
       <main id="main">
         <Hero />
         <SharedBalance />
-        <OnChainDemo expense={expense} />
+        <OnChainDemo check={check} />
         <HowItWorks />
         <GuaranteesSection />
         <EcosystemFan />

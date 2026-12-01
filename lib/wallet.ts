@@ -10,6 +10,32 @@ export type Call = {
   program?: string
 }
 export type WalletAccount = { address: string; chainId: string }
+
+const gasFee = 42_000
+const gasWanted = 36_000_000
+const maxDeposit = '2000000ugnot'
+
+export function gnokeyCommand(call: Call, address: string) {
+  // Free-form text must reach gnokey as one literal argument in a POSIX shell.
+  const quote = (value: string) => /^[a-zA-Z0-9_./-]+$/.test(value)
+    ? value
+    : `'${value.replaceAll("'", `'"'"'`)}'`
+  return [
+    'gnokey maketx call',
+    `-remote ${RPC_URL}`,
+    `-chainid ${CHAIN_ID}`,
+    `-pkgpath ${call.realm}`,
+    `-func ${call.method}`,
+    ...call.args.map((arg) => `-args ${quote(arg)}`),
+    `-gas-fee ${gasFee}ugnot`,
+    `-gas-wanted ${gasWanted}`,
+    `-max-deposit ${maxDeposit}`,
+    ...(call.amount ? [`-send ${call.amount}ugnot`] : []),
+    '-broadcast=true',
+    address,
+  ].join(' ')
+}
+
 export type Receipt = {
   hash?: string
   program?: string
@@ -135,15 +161,15 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
           value: {
             caller: account.address,
             send: call.amount ? `${call.amount}ugnot` : '',
-            max_deposit: '2000000ugnot',
+            max_deposit: maxDeposit,
             pkg_path: call.realm,
             func: call.method,
             args: call.args,
           },
         },
       ],
-      gasFee: 42_000,
-      gasWanted: 36_000_000,
+      gasFee,
+      gasWanted,
       commit: true,
       networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
     },

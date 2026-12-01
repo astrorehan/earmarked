@@ -4,6 +4,8 @@ import {
   isItemFilter,
   isLane,
   isNonNegativeInt64,
+  isPolicyLane,
+  isPolicyRealmPath,
   isPositiveInt64,
   isRealmPath,
   isRelease,
@@ -17,6 +19,8 @@ import {
   getPeriodUsage,
   getPolicyDetails,
   getProgram,
+  getProof,
+  getSpendCheck,
   getTransaction,
   getWorkspace,
   getWalletBalance,
@@ -30,7 +34,7 @@ export async function GET(request: NextRequest) {
   const view = query.get('view')
   const id = query.get('program') ?? DEMO.program
   const release = query.get('release') ?? '1'
-  const lane = query.get('lane')
+  const lane = query.get('lane') ?? ''
   const item = query.get('item')
   const offset = query.get('offset') ?? '0'
   const hash = query.get('hash') ?? ''
@@ -45,6 +49,10 @@ export async function GET(request: NextRequest) {
       : undefined
 
   try {
+    if (view === 'proof') {
+      if (!/^[a-f0-9]{64}$/i.test(hash)) throw new OnyxError('Enter a 64-character transaction hash.', 400)
+      return NextResponse.json(await getProof(hash.toLowerCase()))
+    }
     if (view === 'transaction' && /^[a-f0-9]{64}$/.test(hash))
       return NextResponse.json(await getTransaction(hash))
     if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
@@ -57,9 +65,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(await getDirectory(release, before))
     if (view === 'wallet-programs' && isAddress(address))
       return NextResponse.json(await getWalletPrograms(release, address, cursor))
-    if (view === 'adapter' && isLane(lane)) {
+    const validLane = release === '3' ? isPolicyLane(lane) : isLane(lane)
+    if (view === 'adapter' && validLane) {
       const path = query.get('path') ?? ''
-      if (!isRealmPath(path)) throw new OnyxError('Enter a valid versioned policy realm.', 400)
+      if (!(release === '3' ? isPolicyRealmPath(path) : isRealmPath(path))) {
+        throw new OnyxError('Enter a valid versioned policy realm.', 400)
+      }
       await checkPolicyAdapter(path, lane, release)
       return NextResponse.json({ valid: true })
     }
@@ -70,7 +81,14 @@ export async function GET(request: NextRequest) {
     const period = query.get('period')
     if (view === 'period' && isNonNegativeInt64(period))
       return NextResponse.json(await getPeriodUsage(release, id, period))
-    if (!isLane(lane)) throw new OnyxError('Choose a spending policy.', 400)
+    if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
+    if (view === 'check') {
+      const amount = query.get('amount')
+      if (release !== '3' || !isPositiveInt64(amount)) {
+        throw new OnyxError('Choose a v3 program and enter a positive amount in ugnot.', 400)
+      }
+      return NextResponse.json(await getSpendCheck(release, id, lane, amount))
+    }
     if (
       view === 'activity' &&
       /^\d{1,9}$/.test(offset) &&

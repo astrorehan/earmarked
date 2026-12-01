@@ -1,0 +1,251 @@
+import { expect, test, type Page } from '@playwright/test'
+import {
+  CHAIN_ID, DEMO, realms, RPC_URL, shortenAddress, transactionLink,
+  type Program, type ProofDetails, type Workspace,
+} from '../../lib/budget'
+
+const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+const coordinator = 'g1zmjt6e8yxu6fnte5kwakj8v8twuc54eqmt94ln'
+const reviewer = 'g1act22s2s2vwfq44r9nlg0vrwycrud8yucldsq8'
+const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
+const finance = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
+const paths = realms('2')
+
+function proof(hash: string): ProofDetails {
+  const payout = hash === DEMO.payoutTx
+  const amount = payout ? '600000' : '1000000'
+  return {
+    hash,
+    height: payout ? '1468696' : '1468589',
+    status: 'success',
+    rawRpcUrl: transactionLink(hash),
+    events: [{
+      type: payout ? 'Withdrawn' : 'ProgramOpened',
+      pkg_path: paths.treasury,
+      attrs: [{ key: 'program', value: '1' }, { key: 'amount', value: amount }],
+    }],
+    transfers: [{ amount, denom: 'ugnot', source: 'bank', sender: sponsor, recipient: reviewer }],
+  }
+}
+
+async function onyxFixture(page: Page, status: Program['status'] = 'closed') {
+  const active = status === 'active'
+  const workspace: Workspace = {
+    height: '1468696',
+    program: {
+      id: '1', release: '2', sponsor, status, period: '0',
+      startHeight: '1468589', issueEndHeight: '1470389', periodBlocks: '300',
+      maxHoldBlocks: '300', activeReservations: active ? '1' : '0',
+      balance: { funded: '1000000', available: active ? '400000' : '0', reserved: active ? '600000' : '0', claimable: '0', paid: active ? '0' : '1000000' },
+      policies: {
+        maintenance: { path: paths.maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '600000' },
+        reimbursements: { path: paths.reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
+      },
+    },
+    refund: active ? null : { amount: '100000', recipient: sponsor, paid: true },
+    activity: {
+      maintenance: { items: [{
+        id: '1', lane: 'maintenance', period: '0', recipient: reviewer, amount: '600000',
+        status: active ? 'reserved' : 'approved', deadline: '1468890', canExpire: false, paid: !active,
+      }], next: null },
+      reimbursements: { items: [], next: null },
+    },
+  }
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    switch (query.get('view')) {
+      case 'proof':
+        await route.fulfill({ json: proof(query.get('hash')!) })
+        break
+      case 'policy':
+        await route.fulfill({ json: query.get('lane') === 'maintenance'
+          ? { submitter: coordinator, reviewers: [reviewer, 'g1cfjr0j0cgrzgqe8eslae7x546kxf5lj9jtl9g7', 'g1774whqzhz722ul0zypu5gv7j9ud76eydg8w9wt'] }
+          : { submitter: clerk, reviewers: [finance] },
+        })
+        break
+      case 'history':
+        await route.fulfill({ json: { indexedHeight: 1468696, next: null, transactions: [{
+          hash: DEMO.maintenanceHoldTx, height: 1468590, index: 0, events: [
+            { type: 'MilestoneSubmitted', lane: 'maintenance', actor: coordinator, item: '1' },
+          ],
+        }] } })
+        break
+      default:
+        await route.fulfill({ json: workspace })
+    }
+  })
+}
+
+test('historical spending check accepts custom amounts and opens a decoded payout on a phone', async ({ page }) => {
+  await onyxFixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?amount=375000#live')
+  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
+  await expect(amount).toHaveValue('375000')
+  await amount.fill('350000')
+  await expect(check.getByText(/Item cap exceeded/)).toBeVisible()
+  await expect(check.getByText('0.35 GNOT · 350,000 ugnot')).toBeVisible()
+  await expect(check.locator('.spend-limits [data-highlight]')).toContainText(/Per item.*First limit exceeded/)
+  await check.getByRole('slider').focus()
+  await page.keyboard.press('Home')
+  await expect(amount).toHaveValue('50000')
+  await check.getByLabel('Spending lane').selectOption('maintenance')
+  await check.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
+  await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
+
+  const payout = check.getByRole('link', { name: 'Verify the 600,000 payout' })
+  await expect(payout).toHaveAttribute('href', transactionLink(DEMO.payoutTx))
+  await payout.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'On-chain transaction receipt' })
+  await expect(dialog.getByText('Block 1,468,696')).toBeVisible()
+  await expect(dialog.getByText('600,000 ugnot (0.60 GNOT)')).toBeVisible()
+  await expect(dialog.getByText('Withdrawn', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.payoutTx))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(payout).toBeFocused()
+})
+
+test('the guided tour, preview roles, history receipts and live sharing work without a wallet', async ({ page, context }) => {
+  await onyxFixture(page)
+  await page.setViewportSize({ width: 1260, height: 950 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('/treasury?program=1&release=2')
+  const tour = page.getByRole('region', { name: 'Wallet-free guided tour' })
+  await expect(tour.getByText('One fund, two committees')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await tour.getByRole('link', { name: 'Inspect the funding receipt' }).click()
+  await expect(page.getByRole('dialog').getByText('1,000,000 ugnot (1.00 GNOT)')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await tour.getByRole('button', { name: 'Next step' }).click()
+  await expect(tour.getByRole('link', { name: 'Inspect the expense hold' })).toBeVisible()
+  await tour.getByRole('button', { name: 'Next step' }).click()
+  await expect(tour.getByRole('link', { name: 'Inspect the finance decision' })).toBeVisible()
+  await tour.getByRole('button', { name: 'Next step' }).click()
+  await expect(tour.getByRole('link', { name: 'Inspect the sponsor refund' })).toBeVisible()
+  await tour.getByRole('button', { name: 'Skip tour' }).click()
+  await page.reload()
+  await expect(tour).toHaveCount(0)
+
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await expect(preview.getByText('Only the finance officer can decide expenses.')).toBeVisible()
+  await preview.getByLabel('Preview as Role').selectOption('finance')
+  await expect(preview.getByText(shortenAddress(finance))).toBeVisible()
+  await expect(preview.getByText('Finance officer cannot be an expense recipient.')).toBeVisible()
+  await preview.getByLabel('Preview as Role').selectOption('reviewer1')
+  await expect(preview.getByText(/Self-review blocked/)).toBeVisible()
+
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  await check.getByLabel('Spending lane').selectOption('maintenance')
+  await check.getByLabel('Proposed amount in ugnot').fill('250001')
+  await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await check.getByRole('button', { name: 'Copy this check' }).click()
+  const shared = await page.evaluate(() => navigator.clipboard.readText())
+  expect(shared).toMatch(/program=1&release=2&amount=250001&checkLane=maintenance#live-spending-check$/)
+  await page.goto(shared)
+  await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('250001')
+  await expect(check.getByLabel('Spending lane')).toHaveValue('maintenance')
+
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await expect(page.getByText(`Coordinator · ${shortenAddress(coordinator)}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Inspect receipt' }).click()
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.maintenanceHoldTx))
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1260)
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('the sandbox exercises the v3 guards, evidence, expiry and payouts without calling Onyx', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  const reads: string[] = []
+  await page.route('**/api/treasury?*', (route) => {
+    reads.push(route.request().url())
+    return route.abort()
+  })
+  await page.goto('/treasury?mode=sandbox')
+  await expect(page.getByText(/Local Simulation · Mirrors treasury.gno v3 rules/)).toBeVisible()
+  const log = page.getByRole('region', { name: 'Sandbox event log' })
+  const roles = page.getByRole('group', { name: 'Sandbox roles' })
+  const role = (name: string) => roles.getByRole('button', { name, exact: true }).click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Run 200k overspend check').click()
+  await expect(log.getByText('shared balance exceeded')).toBeVisible()
+  await button('Test reserve floor block').click()
+  await expect(log.getByText('reserve floor protected')).toBeVisible()
+  await expect(log.getByText('Emergency reservation used the protected floor')).toBeVisible()
+  await button('Test 1-1 reviewer deadlock').click()
+  await expect(log.getByText('Reviewer deadlock released the hold')).toBeVisible()
+  await button('Test optimistic veto vs settle').click()
+  await expect(log.getByText('Guardian veto released the hold')).toBeVisible()
+  await expect(log.getByText('Optimistic proposal settled')).toBeVisible()
+
+  await button('Reset sandbox').click()
+  await button('Submit milestone').click()
+  await expect(log.getByText('Funds reserved')).toBeVisible()
+  await role('Reviewer 1')
+  await button('Verify sample receipt').click()
+  await expect(page.getByText('Matches the sandbox commitment.')).toBeVisible()
+  await button('Test tampered file mismatch').click()
+  await expect(page.getByText(/Tampered file does not match/)).toBeVisible()
+  await button('Vote to approve').click()
+  await role('Reviewer 2')
+  await button('Vote to approve').click()
+  await expect(log.getByText('Approval quorum reached')).toBeVisible()
+  await role('Recipient')
+  await button('Withdraw payment').click()
+  await expect(log.getByText('Payment withdrawn', { exact: true })).toBeVisible()
+
+  await role('Clerk')
+  await page.getByLabel('Sandbox lane').selectOption('reimbursements')
+  await page.getByLabel('Amount (ugnot)').fill('300000')
+  await page.getByLabel('Hold length (blocks)').fill('5')
+  await button('Submit expense').click()
+  await expect(log.getByText('Expense #1')).toBeVisible()
+  await role('Observer')
+  await button('Advance blocks').click()
+  await button('Expire hold').click()
+  await expect(log.getByText('Expired reservation released')).toBeVisible()
+  await role('Sponsor')
+  await button('Close issuance').click()
+  await role('Observer')
+  await button('Finalize program').click()
+  await role('Sponsor')
+  await button('Withdraw sponsor refund').click()
+  await expect(log.getByText('Sponsor refund withdrawn')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Sandbox balance' }).locator('.allocation-paid').getByText('1,000,000 ugnot')).toBeVisible()
+  expect(reads).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('the gnokey disclosure stays in sync with the current action and copies the exact call', async ({ page, context }) => {
+  await onyxFixture(page, 'active')
+  await page.addInitScript(({ address, chainId }) => {
+    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    Object.assign(window, {
+      adena: { GetAccount: async () => ({ status: 'success', data: { address, chainId } }) },
+    })
+  }, { address: sponsor, chainId: CHAIN_ID })
+  await page.goto('/treasury?program=1&release=2')
+  await page.getByRole('button', { name: 'Add funds', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add funds' })
+  await dialog.getByText('Copy gnokey CLI command', { exact: true }).click()
+  await expect(dialog.getByText('Complete the action fields to build the command.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Use 1 test GNOT' }).click()
+  await expect(dialog.locator('code')).toContainText('-send 1000000ugnot')
+  await dialog.getByLabel('Amount (ugnot)').fill('567001')
+  const command = `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func Fund -args 1 -gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot -send 567001ugnot -broadcast=true ${sponsor}`
+  await expect(dialog.locator('code')).toHaveText(command)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await dialog.getByRole('button', { name: 'Copy command' }).click()
+  await expect(dialog.getByText('Command copied.')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+})

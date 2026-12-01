@@ -1,40 +1,79 @@
 'use client'
 
-import { useState } from 'react'
-import type { Action, Field } from '@/lib/actions'
-import { evidenceCommitment, generateNonce, proofDigest } from '@/lib/evidence'
+import { useEffect, useRef, useState } from 'react'
+import type { Field } from '@/lib/actions'
+import { evidenceCommitment, generateNonce, proofDigest, sampleReceiptFile } from '@/lib/evidence'
 import { Icon } from '@/components/ui'
+import { Address } from './dialog'
+
+export function EvidenceBanner({ label, value, verified = false }: {
+  label: string
+  value: string
+  verified?: boolean
+}) {
+  return (
+    <div className="evidence-banner" data-verified={verified || undefined}>
+      <span className={`candy-tile ${verified ? 'candy-green' : 'candy-violet'}`}>
+        <Icon name={verified ? 'badgeCheck' : 'fileCheck'} />
+      </span>
+      <div>
+        <p className="label-mono">SHA-256 evidence</p>
+        <strong role={verified ? 'status' : undefined}>{label}</strong>
+        <Address key={value} address={value} copyLabel="Copy evidence hash" />
+      </div>
+    </div>
+  )
+}
 
 export function EvidenceInput({
   context,
   field,
   disabled,
+  onValueChange,
+  sampleNonce,
 }: {
-  context: NonNullable<Action['evidence']>
-  field: Field
+  context: { program: string; lane: string; item?: string; commitment?: string }
+  field: Pick<Field, 'name' | 'label'>
   disabled: boolean
+  onValueChange?: () => void
+  sampleNonce?: string
 }) {
   const [manual, setManual] = useState(false)
   const [file, setFile] = useState<File>()
   const [nonce, setNonce] = useState('')
   const [digest, setDigest] = useState('')
   const [error, setError] = useState('')
+  const [tampered, setTampered] = useState(false)
   const [working, setWorking] = useState(false)
   const [copied, setCopied] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   const verifying = Boolean(context.item && context.commitment)
+  const sourceLabel = sampleNonce ? 'sandbox' : 'Onyx'
 
-  async function calculate() {
-    if (!file) return
+  useEffect(() => {
+    onValueChange?.()
+  }, [digest, manual, working, onValueChange])
+
+  function clearResult() {
     setError('')
     setDigest('')
+    setTampered(false)
     setCopied(false)
+  }
+
+  async function calculate(selected: File | undefined, salt: string, tamper = false) {
+    if (!selected) return
+    if (!tamper) clearResult()
+    else {
+      setError('')
+      setTampered(false)
+    }
     setWorking(true)
     try {
       if (!globalThis.crypto?.subtle)
         throw new Error('Open the treasury through HTTPS to process a proof file.')
-      const salt = verifying ? nonce.trim() : generateNonce()
-      const proof = await proofDigest(file, salt)
-      setNonce(salt)
+      const privateNonce = verifying ? salt.trim() : generateNonce()
+      const proof = await proofDigest(selected, privateNonce)
       if (context.item && context.commitment) {
         const commitment = await evidenceCommitment(
           context.program,
@@ -43,11 +82,20 @@ export function EvidenceInput({
           proof,
         )
         if (commitment !== context.commitment)
-          throw new Error('The file and nonce do not match the Onyx commitment.')
+          throw new Error(`The file and nonce do not match the ${sourceLabel} commitment.`)
+        if (tamper) {
+          const byte = new Uint8Array(await selected.slice(0, 1).arrayBuffer())[0]
+          const edited = new Blob([new Uint8Array([byte ^ 1]), selected.slice(1)])
+          const editedProof = await proofDigest(edited, privateNonce)
+          const changed = await evidenceCommitment(context.program, context.lane, context.item, editedProof)
+          setTampered(changed !== context.commitment)
+          return
+        }
         setDigest(commitment)
       } else {
         setDigest(proof)
       }
+      setNonce(privateNonce)
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The proof could not be processed.')
     } finally {
@@ -57,9 +105,15 @@ export function EvidenceInput({
 
   function toggleMode() {
     setManual((mode) => !mode)
-    setDigest('')
-    setError('')
-    setCopied(false)
+    clearResult()
+  }
+
+  function useSample() {
+    const selected = sampleReceiptFile()
+    if (fileInput.current) fileInput.current.value = ''
+    setFile(selected)
+    if (!verifying || sampleNonce) void calculate(selected, sampleNonce ?? '')
+    else clearResult()
   }
 
   return (
@@ -76,15 +130,19 @@ export function EvidenceInput({
           <label className="form-field">
             <span>Original proof file (up to 25 MB)</span>
             <input
+              ref={fileInput}
               type="file"
               onChange={(event) => {
                 setFile(event.target.files?.[0])
-                setDigest('')
-                setError('')
-                setCopied(false)
+                clearResult()
               }}
             />
           </label>
+          {file && <p className="evidence-filename mono muted">{file.name}</p>}
+          <button type="button" className="quiet-link" onClick={useSample}>
+            <Icon name="fileCheck" size={15} />
+            {verifying && sampleNonce ? 'Verify sample receipt' : 'Use sample receipt file'}
+          </button>
           {verifying && (
             <label className="form-field">
               <span>Nonce shared by the submitter</span>
@@ -95,8 +153,7 @@ export function EvidenceInput({
                 autoComplete="off"
                 onChange={(event) => {
                   setNonce(event.target.value)
-                  setDigest('')
-                  setError('')
+                  clearResult()
                 }}
               />
             </label>
@@ -106,7 +163,7 @@ export function EvidenceInput({
             type="button"
             className="button button-outline button-small"
             disabled={!file || (verifying && !nonce)}
-            onClick={() => void calculate()}
+            onClick={() => void calculate(file, nonce)}
           >
             {working
               ? 'Checking proof…'
@@ -114,18 +171,26 @@ export function EvidenceInput({
                 ? 'Verify file and nonce'
                 : 'Generate proof digest'}
           </button>
+          {verifying && (
+            <button
+              type="button"
+              className="quiet-link"
+              disabled={!(file && nonce) && !sampleNonce}
+              onClick={() => void calculate(file ?? sampleReceiptFile(), file ? nonce : sampleNonce ?? '', true)}
+            >
+              Test tampered file mismatch
+            </button>
+          )}
           {digest &&
             (verifying ? (
-              <p role="status" className="proof-match">
-                <Icon name="check" size={16} /> Matches the Onyx commitment.
-              </p>
+              <EvidenceBanner label={`Matches the ${sourceLabel} commitment.`} value={digest} verified />
             ) : (
               <div className="proof-result">
                 <label className="form-field">
                   <span>Nonce to share privately with the original file</span>
                   <input value={nonce} readOnly onFocus={(event) => event.target.select()} />
                 </label>
-                <code>{digest}</code>
+                <EvidenceBanner label="Proof digest generated" value={digest} />
                 <button
                   type="button"
                   className="quiet-link"
@@ -143,6 +208,12 @@ export function EvidenceInput({
               </div>
             ))}
         </>
+      )}
+      {tampered && (
+        <p role="status" className="proof-mismatch">
+          <Icon name="shieldKey" size={16} />
+          Tampered file does not match. Changing one byte changed the digest. The original file stays selected.
+        </p>
       )}
       {error && (
         <p className="form-error" role="alert">

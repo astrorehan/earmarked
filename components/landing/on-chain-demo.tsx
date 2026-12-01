@@ -4,8 +4,9 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Amount } from '@/components/budget-card'
 import { BrandImage, Icon, type IconName } from '@/components/ui'
-import { SpendingCheck } from './spending-check'
-import { DEMO, formatAmount, programURL, transactionLink, type DemoExpense } from '@/lib/budget'
+import { ProofDrawer, ProofLink } from '@/components/treasury/proof-drawer'
+import { SpendingCheck, type RecordedCheck } from './spending-check'
+import { DEMO, formatAmount, programURL } from '@/lib/budget'
 
 type StageKey = 'snapshot' | 'settled'
 
@@ -126,8 +127,9 @@ const STAGES: Record<
 
 const demoURL = programURL(DEMO.release, DEMO.program)
 
-export function OnChainDemo({ expense }: { expense: DemoExpense | null }) {
+export function OnChainDemo({ check }: { check: RecordedCheck | null }) {
   const [stage, setStage] = useState<StageKey>('snapshot')
+  const [proof, setProof] = useState<string>()
   const current = STAGES[stage]
 
   return (
@@ -152,7 +154,7 @@ export function OnChainDemo({ expense }: { expense: DemoExpense | null }) {
         </div>
       </div>
 
-      <SpendingCheck amount={expense} />
+      <SpendingCheck initial={check} onInspect={setProof} />
       <div className="live-toolbar">
         <div className="stage-toggle" role="tablist" aria-label="Choose Program 1 block snapshot">
           {(['snapshot', 'settled'] as StageKey[]).map((key) => (
@@ -195,11 +197,12 @@ export function OnChainDemo({ expense }: { expense: DemoExpense | null }) {
           <Link href={demoURL} className="button button-outline button-pill">
             Explore Program 1 <Icon name="arrow" size={16} />
           </Link>
-          <a href={transactionLink(current.tx)} className="quiet-link">
-            {current.txLabel} <Icon name="external" size={15} />
-          </a>
+          <ProofLink hash={current.tx} onInspect={setProof} className="quiet-link">
+            {current.txLabel} <Icon name="receipt" size={15} />
+          </ProofLink>
         </div>
       </div>
+      {proof && <ProofDrawer hash={proof} onClose={() => setProof(undefined)} />}
     </section>
   )
 }

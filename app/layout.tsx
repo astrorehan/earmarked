@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import '@fontsource-variable/figtree/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './globals.css'
+import './dialog.css'
 
 export const metadata: Metadata = {
   title: {

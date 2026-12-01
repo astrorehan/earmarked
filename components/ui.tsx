@@ -30,7 +30,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import Image from 'next/image'
-import { POLICIES, type Lane } from '@/lib/budget'
+import { isLane, policyInfo, type PolicyKind, type PolicyLane } from '@/lib/budget'
 
 const icons = {
   alert: Alert02Icon,
@@ -87,10 +87,11 @@ export function Icon({
   )
 }
 
-export function PolicyTile({ lane }: { lane: Lane }) {
+export function PolicyTile({ lane, kind = isLane(lane) ? lane : 'custom' }: { lane: PolicyLane; kind?: PolicyKind }) {
+  const icon = { maintenance: 'layers', reimbursements: 'receipt', optimistic: 'flash', custom: 'shield' } as const
   return (
-    <span className={`candy-tile candy-${POLICIES[lane].color}`}>
-      <Icon name={lane === 'maintenance' ? 'layers' : 'receipt'} />
+    <span className={`candy-tile candy-${policyInfo(lane, kind).color}`}>
+      <Icon name={icon[kind]} />
     </span>
   )
 }

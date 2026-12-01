@@ -1,0 +1,208 @@
+.dialog {
+  width: min(calc(100% - 2rem), 30rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--surface-rim), var(--shadow-float);
+}
+.dialog::backdrop {
+  background: rgb(15 14 14 / 0.55);
+  backdrop-filter: blur(4px);
+}
+.dialog[open] {
+  animation: dialog-in 0.24s var(--ease);
+}
+@keyframes dialog-in {
+  from {
+    transform: translateY(0.6rem) scale(0.99);
+    opacity: 0;
+  }
+}
+.dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+.dialog-header .icon-button {
+  flex: none;
+}
+.dialog-intro {
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+}
+.dialog-footer {
+  margin-top: 0.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.dialog-body > .quiet-link {
+  margin-block: 0.05rem 0.15rem;
+  font-size: 0.875rem;
+}
+.address-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.35rem;
+}
+.address-line code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.75rem;
+}
+.address-line .icon-button {
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: none;
+}
+
+.proof-drawer {
+  width: min(calc(100% - 1.5rem), 36rem);
+  height: calc(100dvh - 1.5rem);
+  max-height: none;
+  margin: auto 0.75rem auto auto;
+  overscroll-behavior: contain;
+}
+.proof-drawer[open] {
+  animation-name: proof-enter;
+}
+@keyframes proof-enter {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
+  }
+}
+.proof-drawer .dialog-body {
+  gap: 1.15rem;
+}
+.proof-drawer .dialog-intro {
+  margin-top: -0.75rem;
+}
+.proof-header {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.proof-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1.15rem;
+  font-size: 0.85rem;
+}
+.proof-metadata .status {
+  padding: 0.22rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+}
+.proof-drawer > .dialog-body > .button-outline {
+  justify-self: start;
+}
+.proof-transfers {
+  display: grid;
+  gap: 0.6rem;
+}
+.proof-transfer {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--success) 8%, var(--card));
+  box-shadow: var(--surface-rim);
+}
+.proof-transfer > div {
+  min-width: 0;
+}
+.proof-transfer strong {
+  display: block;
+  margin-block: 0.2rem 0.35rem;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.proof-transfer :is(p, code) {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.proof-transfer .label-mono {
+  color: var(--success);
+  font-size: 0.6875rem;
+}
+.proof-events h3 {
+  font-size: 1.05rem;
+}
+.proof-timeline {
+  margin: 0.75rem 0 0 0.3rem;
+  padding: 0 0 0 1rem;
+  border-left: 1px solid var(--border);
+  list-style: none;
+}
+.proof-timeline li {
+  position: relative;
+  min-width: 0;
+  padding-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.proof-timeline li::before {
+  position: absolute;
+  top: 0.5rem;
+  left: -1.28rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--success);
+  content: '';
+}
+.proof-timeline li > p {
+  margin: 0.15rem 0 0.4rem;
+  font-size: 0.73rem;
+}
+.proof-timeline dl {
+  display: grid;
+  gap: 0.15rem;
+  margin-top: 0.3rem;
+}
+.proof-timeline dl > div {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 0.3fr) minmax(0, 1fr);
+  gap: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+}
+.proof-timeline dt {
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 600px) {
+  .dialog {
+    width: calc(100% - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+  .proof-drawer {
+    height: auto;
+    min-height: min(28rem, calc(100dvh - 1rem));
+    margin: auto;
+  }
+}

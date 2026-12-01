@@ -1,5 +1,3 @@
-import type { Lane } from './budget'
-
 const noncePattern = /^[a-f0-9]{64}$/
 export const MAX_PROOF_BYTES = 25 * 1024 * 1024
 
@@ -26,8 +24,16 @@ export async function proofDigest(file: Blob, nonce: string) {
   return digest(bytes)
 }
 
-export function evidenceCommitment(program: string, lane: Lane, item: string, proof: string) {
+export function evidenceCommitment(program: string, lane: string, item: string, proof: string) {
   return digest(
     new TextEncoder().encode(`shared-budget/v1\n${program}\n${lane}\n${item}\n${proof}\n`),
+  )
+}
+
+export function sampleReceiptFile() {
+  return new File(
+    ['Shared Budget sample receipt\nReference SB-DEMO-01\nWork: project maintenance and supplies\n'],
+    'shared-budget-sample-receipt.txt',
+    { type: 'text/plain' },
   )
 }

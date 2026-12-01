@@ -2,15 +2,16 @@
 
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
-import { Amount } from '@/components/budget-card'
+import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import {
+  findPolicy,
   formatAmount,
-  isLane,
   isNonNegativeInt64,
+  knownPolicyKind,
   LANES,
   percentageOf,
-  POLICIES,
+  policyInfo,
   programURL,
   shortenAddress,
   transactionLink,
@@ -20,33 +21,69 @@ import {
   type HistoryTransaction,
   type PeriodUsage,
   type Program,
+  type ProgramRoles,
 } from '@/lib/budget'
-import { Dialog } from './dialogs'
+import { Dialog } from './dialog'
 import { useTreasuryRead } from './read'
+import { EmptyState, Skeleton } from './states'
 
 const eventLabels: Record<string, string> = {
   ProgramCreated: 'Program created',
+  PolicyAdded: 'Policy added',
   PolicyRegistered: 'Policy configured',
   MaintenanceConfigured: 'Maintenance roles assigned',
   ReimbursementsConfigured: 'Reimbursements roles assigned',
   ProgramOpened: 'Program opened and funded',
   ProgramFunded: 'Funds added',
+  ReserveFloorUpdated: 'Reserve floor updated',
   Reserved: 'Funds reserved',
   Approved: 'Payment approved',
   Rejected: 'Reservation rejected',
   Expired: 'Reservation expired',
+  Canceled: 'Reservation canceled',
   MilestoneSubmitted: 'Milestone evidence committed',
   ExpenseSubmitted: 'Expense evidence committed',
   MilestoneVote: 'Reviewer voted',
+  MilestoneDeadlocked: 'Milestone vote deadlocked',
+  ReviewerRotated: 'Reviewer reassigned',
   ExpenseDecided: 'Finance decision recorded',
+  RolesRotated: 'Reimbursement roles reassigned',
+  OptimisticConfigured: 'Optimistic roles assigned',
+  OptimisticProposed: 'Proposal submitted',
+  OptimisticVetoed: 'Proposal vetoed',
+  OptimisticSettled: 'Proposal settled',
+  GuardianRotated: 'Guardian reassigned',
   IssuanceClosed: 'Issuance closed',
   ProgramClosed: 'Program finalized',
+  ProgramPruned: 'Program pruned',
   Withdrawn: 'Payment withdrawn',
 }
 
 function eventLabel(event: HistoryEvent) {
   if (event.type === 'Withdrawn' && event.lane === 'refund') return 'Sponsor refund withdrawn'
   return eventLabels[event.type] ?? event.type
+}
+
+function actorRole(event: HistoryEvent, program: Program, roles: ProgramRoles) {
+  const { actor, type, lane } = event
+  if (!actor) return
+  const policy = lane && findPolicy(program, lane)
+  const laneRoles = lane ? roles[lane] : undefined
+  const kind = laneRoles?.kind ?? (lane && policy && knownPolicyKind(program.release, lane, policy.path))
+  const maintenance = kind === 'maintenance' ? laneRoles : roles.maintenance
+  const reimbursements = kind === 'reimbursements' ? laneRoles : roles.reimbursements
+  const reviewer = maintenance?.reviewers.indexOf(actor) ?? -1
+  const finance = actor === reimbursements?.reviewers[0]
+  if (type === 'MilestoneVote' && reviewer >= 0) return `Reviewer ${reviewer + 1}`
+  if (type === 'ExpenseDecided' && finance) return 'Finance officer'
+  if (type === 'OptimisticVetoed' || type === 'GuardianRotated') return 'Guardian'
+  if (type === 'OptimisticProposed' || type === 'OptimisticConfigured') return 'Proposer'
+  if (type === 'Withdrawn' || type === 'Reserved') return lane === 'refund' ? 'Sponsor' : 'Recipient'
+  if (actor === program.sponsor) return 'Sponsor'
+  if (actor === maintenance?.submitter) return 'Coordinator'
+  if (actor === reimbursements?.submitter) return 'Clerk'
+  if (reviewer >= 0) return `Reviewer ${reviewer + 1}`
+  if (finance) return 'Finance officer'
 }
 
 function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
@@ -84,7 +121,12 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
 
-export function HistoryPanel({ program, revision }: { program: Program; revision: number }) {
+export function HistoryPanel({ program, revision, roles, onInspect }: {
+  program: Program
+  revision: number
+  roles: ProgramRoles
+  onInspect: (hash: string) => void
+}) {
   const [pages, setPages] = useState<(Cursor | undefined)[]>([undefined])
   const [retry, setRetry] = useState(0)
   const cursor = pages.at(-1)
@@ -110,11 +152,7 @@ export function HistoryPanel({ program, revision }: { program: Program; revision
           </button>
         )}
       </div>
-      {loading && !data && (
-        <p className="activity-empty muted" role="status">
-          Reading Onyx transactions…
-        </p>
-      )}
+      {loading && !data && <Skeleton label="Reading Onyx transactions…" />}
       {error && (
         <p className="form-error" role="alert">
           {error}{' '}
@@ -128,56 +166,63 @@ export function HistoryPanel({ program, revision }: { program: Program; revision
         </p>
       )}
       {data?.transactions.length === 0 && (
-        <p className="activity-empty muted">No indexed transactions on this page yet.</p>
+        <EmptyState icon="receipt" title="No indexed transactions on this page yet.">
+          <button type="button" className="quiet-link" onClick={() => setRetry((current) => current + 1)}>Refresh history</button>
+        </EmptyState>
       )}
       <ol className="history-list">
         {data?.transactions.map((tx) => (
           <li key={tx.hash} className="history-transaction">
             <div className="history-meta">
               <span className="label-mono">Block {formatAmount(String(tx.height))}</span>
-              <a
-                className="quiet-link"
-                href={transactionLink(tx.hash)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Transaction <Icon name="external" size={15} />
-              </a>
+              <div className="history-links">
+                <button className="button button-small button-outline" type="button" aria-haspopup="dialog" onClick={() => onInspect(tx.hash)}>
+                  <Icon name="receipt" size={15} /> Inspect receipt
+                </button>
+                <a className="quiet-link" href={transactionLink(tx.hash)} target="_blank" rel="noreferrer">
+                  Transaction <Icon name="external" size={15} />
+                </a>
+              </div>
             </div>
             <ul className="history-events">
-              {tx.events.map((event, index) => (
+              {tx.events.map((event, index) => {
+                const role = actorRole(event, program, roles)
+                const lane = event.lane
+                const policy = lane && findPolicy(program, lane)
+                const info = lane && policy && policyInfo(lane, roles[lane]?.kind ?? knownPolicyKind(program.release, lane, policy.path))
+                return (
                 <li className="history-event" key={index}>
                   <span>
                     <strong>{eventLabel(event)}</strong>
                     <small>
-                      {isLane(event.lane) && event.item ? (
+                      {info && lane && event.item && !program.pruned ? (
                         <Link
                           className="quiet-link"
                           href={programURL(program.release, program.id, {
-                            lane: event.lane,
+                            lane,
                             id: event.item,
                           })}
                         >
-                          {POLICIES[event.lane].item} #{event.item}
+                          {info.item} #{event.item}
                         </Link>
-                      ) : isLane(event.lane) ? (
-                        POLICIES[event.lane].title
-                      ) : null}
+                      ) : info ? (event.item ? `${info.item} #${event.item}` : info.title) : null}
                       {event.period !== undefined && ` · Period ${event.period}`}
-                      {event.actor && (
-                        <span title={event.actor}> · {shortenAddress(event.actor)}</span>
-                      )}
                     </small>
+                    {event.actor && (
+                      <span className="history-actor" title={event.actor}>
+                        {role && <span>{role} · </span>}
+                        <span className="mono">{shortenAddress(event.actor)}</span>
+                      </span>
+                    )}
                   </span>
                   {event.amount !== undefined ? (
-                    <span className="history-value">
-                      <Amount value={event.amount} /> <small>ugnot</small>
-                    </span>
+                    <CoinAmount className="history-value" value={event.amount} />
                   ) : (
                     event.decision && <span className="muted">{event.decision}</span>
                   )}
                 </li>
-              ))}
+                )
+              })}
             </ul>
           </li>
         ))}
@@ -216,6 +261,9 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
   const { data, loading, error } = useTreasuryRead<PeriodUsage>(
     `view=period&release=${program.release}&program=${program.id}&period=${selected}`,
   )
+  const usage = Array.isArray(data) ? data : data && LANES.map((lane) => ({
+    lane, used: data[lane], periodCap: program.policies[lane].periodCap,
+  }))
 
   function change(period: string) {
     setInput(period)
@@ -262,33 +310,28 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
           {error}
         </p>
       )}
-      {loading && (
-        <p className="muted" role="status">
-          Reading period {selected}…
-        </p>
-      )}
-      {data &&
-        LANES.map((lane) => {
-          const cap = program.policies[lane].periodCap
+      {loading && !data && <Skeleton label={`Reading period ${selected}…`} variant="policy" />}
+      {usage?.map(({ lane, used, periodCap: cap }) => {
+          const policy = findPolicy(program, lane)
+          const kind = policy && knownPolicyKind(program.release, lane, policy.path)
+          const { title } = policyInfo(lane, kind)
           return (
-            <div className="policy-cap" key={lane}>
+            <div className="policy-cap" data-lane={kind ?? lane} key={lane}>
               <p className="label-mono">
-                {POLICIES[lane].title} · Period {selected}
+                {title} · Period {selected}
               </p>
-              <p>
-                <Amount value={data[lane]} />{' '}
-                <span className="muted">
-                  / <Amount value={cap} /> ugnot
-                </span>
-              </p>
+              <div className="period-cap-values">
+                <CoinAmount value={used} />
+                <small className="muted">of {formatAmount(cap)} ugnot</small>
+              </div>
               <progress
                 className="policy-meter"
-                value={percentageOf(data[lane], cap)}
+                value={percentageOf(used, cap)}
                 max={100}
-                aria-label={`${POLICIES[lane].title} cap used`}
+                aria-label={`${title} cap used`}
               />
               <p className="muted">
-                <Amount value={(BigInt(cap) - BigInt(data[lane])).toString()} /> ugnot unallocated
+                <Amount value={(BigInt(cap) - BigInt(used)).toString()} /> ugnot unallocated
                 in this period
               </p>
             </div>

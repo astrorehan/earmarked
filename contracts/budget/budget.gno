@@ -1,4 +1,4 @@
-// Package budget implements the value-only accounting used by Shared Budget.
+// Package budget provides accounting, spending limits, and presentation for a shared pool.
 package budget
 
 import (
@@ -7,14 +7,14 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
-	Denom          = "ugnot"
-	Maintenance    = "maintenance"
-	Reimbursements = "reimbursements"
-	Refund         = "refund"
-	maxInt64       = 1<<63 - 1
+	Denom      = "ugnot"
+	RefundLane = "refund"
+	maxInt64   = 1<<63 - 1
 )
 
 type Ledger struct {
@@ -23,6 +23,74 @@ type Ledger struct {
 	Reserved  int64
 	Claimable int64
 	Paid      int64
+}
+
+// AssertConserved checks that all balances are non-negative and account for all funding.
+func (l Ledger) AssertConserved() {
+	total := Add(Add(l.Available, l.Reserved), Add(l.Claimable, l.Paid))
+	if l.Funded != total {
+		panic("ledger does not conserve funds")
+	}
+}
+
+type SpendCheck struct {
+	Allowed           bool
+	Amount            int64
+	MaxAllowed        int64
+	Shortfall         int64
+	BindingConstraint string
+	ItemRoom          int64
+	PeriodRoom        int64
+	PoolRoom          int64
+}
+
+// EvaluateSpend reports the tightest room, breaking ties in item, period, pool
+// order. A pool failure identifies a shortfall of cash before floor protection.
+func EvaluateSpend(available, reserveFloor int64, canBreachFloor bool, itemCap, periodCap, periodUsed, amount int64) SpendCheck {
+	RequirePositive(amount)
+	if available < 0 || reserveFloor < 0 || itemCap < 0 || periodCap < 0 || periodUsed < 0 {
+		panic("spending limits and balances must be non-negative")
+	}
+	check := SpendCheck{
+		Amount:     amount,
+		ItemRoom:   itemCap,
+		PeriodRoom: nonnegative(periodCap - periodUsed),
+		PoolRoom:   available,
+	}
+	if !canBreachFloor {
+		check.PoolRoom = nonnegative(available - reserveFloor)
+	}
+	check.MaxAllowed = min64(min64(check.ItemRoom, check.PeriodRoom), check.PoolRoom)
+	check.Allowed = amount <= check.MaxAllowed
+	if check.Allowed {
+		return check
+	}
+	check.Shortfall = amount - check.MaxAllowed
+	switch {
+	case check.MaxAllowed == check.ItemRoom:
+		check.BindingConstraint = "item_cap"
+	case check.MaxAllowed == check.PeriodRoom:
+		check.BindingConstraint = "period_cap"
+	case amount > available:
+		check.BindingConstraint = "shared_balance"
+	default:
+		check.BindingConstraint = "reserve_floor"
+	}
+	return check
+}
+
+func min64(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func nonnegative(n int64) int64 {
+	if n < 0 {
+		return 0
+	}
+	return n
 }
 
 func Add(a, b int64) int64 {
@@ -119,6 +187,33 @@ func RequireDigest(digest string) {
 	}
 }
 
+func RequireLaneName(lane string) {
+	if len(lane) == 0 || len(lane) > 32 || lane[0] < 'a' || lane[0] > 'z' {
+		panic("invalid policy lane name")
+	}
+	if lane == RefundLane || lane == "period" || lane == "check" {
+		panic("reserved policy lane name")
+	}
+	for i := 1; i < len(lane); i++ {
+		c := lane[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			panic("invalid policy lane name")
+		}
+	}
+}
+
+// RequireMemo accepts a single line of up to 80 printable UTF-8 bytes.
+func RequireMemo(memo string) {
+	if len(memo) > 80 || !utf8.ValidString(memo) {
+		panic("memo must be valid UTF-8 and at most 80 bytes")
+	}
+	for _, r := range memo {
+		if !unicode.IsPrint(r) || strings.ContainsRune("|[]<>", r) {
+			panic("memo contains a control or unsupported Markdown character")
+		}
+	}
+}
+
 // EvidenceCommitment binds a salted proof digest to its program and item.
 func EvidenceCommitment(programID int64, lane string, itemID int64, proofDigest string) string {
 	RequireDigest(proofDigest)
@@ -130,7 +225,7 @@ func EvidenceCommitment(programID int64, lane string, itemID int64, proofDigest 
 
 // ParsePolicyViewPath reads programID or programID/itemID for policy renders.
 func ParsePolicyViewPath(path string) (int64, int64) {
-	parts := strings.SplitN(path, "/", 3)
+	parts := strings.SplitN(strings.TrimPrefix(path, ":"), "/", 3)
 	programID, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || programID <= 0 {
 		return 0, 0

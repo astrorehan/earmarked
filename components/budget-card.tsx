@@ -1,13 +1,15 @@
 import {
   AMOUNT_STATES,
   formatAmount,
+  formatGnot,
   percentageOf,
-  POLICIES,
-  type Lane,
+  policyInfo,
   type Ledger,
   type Policy,
+  type PolicyKind,
+  type PolicyLane,
 } from '@/lib/budget'
-import { BrandImage, Icon, PolicyTile } from './ui'
+import { Icon, PolicyTile, Status } from './ui'
 
 export function Amount({ value, className = '' }: { value: string; className?: string }) {
   const text = formatAmount(value)
@@ -18,35 +20,34 @@ export function Amount({ value, className = '' }: { value: string; className?: s
   )
 }
 
+export function CoinAmount({ value, className = '' }: { value: string; className?: string }) {
+  return (
+    <span className={`coin-amount ${className}`}>
+      <span className="coin-gnot">{formatGnot(value)}</span>
+      <span className="coin-ugnot mono">{formatAmount(value)} ugnot</span>
+    </span>
+  )
+}
+
 const amountStates = Object.keys(AMOUNT_STATES) as (keyof typeof AMOUNT_STATES)[]
 
-export function LedgerOverview({ balance }: { balance: Ledger | null }) {
+export function LedgerOverview({ balance }: { balance: Ledger }) {
   return (
     <div className="ledger">
       <dl className="ledger-balances">
         <div className="ledger-available">
           <dt className="label-mono">Available to reserve</dt>
-          <dd>
-            {balance ? (
-              <Amount value={balance.available} />
-            ) : (
-              <span className="text-amount">—</span>
-            )}
-            <span className="unit-chip">
-              <BrandImage brand="gno-land" size={18} /> ugnot
-            </span>
-          </dd>
+          <dd><CoinAmount value={balance.available} /></dd>
         </div>
         <div className="ledger-funded">
           <dt className="label-mono">Total funded</dt>
-          <dd>{balance ? <Amount value={balance.funded} /> : '—'}</dd>
+          <dd><CoinAmount value={balance.funded} /></dd>
         </div>
       </dl>
       <div className="ledger-allocation">
         <p className="label-mono">Treasury allocation</p>
         <div className="allocation-bar" aria-hidden>
-          {balance &&
-            amountStates.map((state) => {
+          {amountStates.map((state) => {
               const share = percentageOf(balance[state], balance.funded)
               return share > 0 ? (
                 <span key={state} className={`allocation-${state}`} style={{ flexGrow: share }} />
@@ -55,12 +56,12 @@ export function LedgerOverview({ balance }: { balance: Ledger | null }) {
         </div>
         <dl className="allocation-legend">
           {amountStates.map((state) => (
-            <div key={state} className={`allocation-${state}`}>
+            <div key={state} className={`allocation-${state}`} tabIndex={0}>
               <dt>
                 <span className="amount-dot" aria-hidden />
                 {AMOUNT_STATES[state].label}
               </dt>
-              <dd>{balance ? <Amount value={balance[state]} /> : '—'}</dd>
+              <dd><CoinAmount value={balance[state]} /></dd>
             </div>
           ))}
         </dl>
@@ -71,24 +72,28 @@ export function LedgerOverview({ balance }: { balance: Ledger | null }) {
 
 export function PolicyRow({
   lane,
+  kind,
   policy,
   previewAmount,
   onClick,
   active,
 }: {
-  lane: Lane
+  lane: PolicyLane
+  kind?: PolicyKind
   policy?: Policy
   previewAmount?: string
   onClick?: () => void
   active?: boolean
 }) {
+  const info = policyInfo(lane, kind)
   const content = (
     <>
       <span className="policy-row-heading">
-        <PolicyTile lane={lane} />
+        <PolicyTile lane={lane} kind={kind} />
         <span className="policy-text">
-          <strong>{POLICIES[lane].title}</strong>
-          <small>{POLICIES[lane].rule}</small>
+          <strong>{info.title}</strong>
+          <small>{info.rule}</small>
+          {policy?.canBreachFloor && <Status tone="amber">Can breach floor</Status>}
         </span>
         {previewAmount !== undefined && (
           <span className="policy-value">
@@ -125,13 +130,13 @@ export function PolicyRow({
       className="policy-row"
       onClick={onClick}
       aria-haspopup="dialog"
-      data-lane={lane}
+      data-lane={kind ?? lane}
       data-active={active || undefined}
     >
       {content}
     </button>
   ) : (
-    <div className="policy-row" data-lane={lane}>
+    <div className="policy-row" data-lane={kind ?? lane}>
       {content}
     </div>
   )

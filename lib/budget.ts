@@ -5,24 +5,32 @@ export const ADENA_URL = 'https://www.adena.app/'
 export const FAUCET_URL = 'https://faucet.gno.land/'
 export const MAX_INT64 = 9_223_372_036_854_775_807n
 export const MAX_SCHEDULE_BLOCKS = '2147483647'
+export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
 
 const namespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
-export const RELEASES = ['1', '2'] as const
+export const RELEASES = ['1', '2', '3'] as const
 export type Release = (typeof RELEASES)[number]
-export const CURRENT_RELEASE: Release =
-  process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE === '1' ? '1' : '2'
+const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '2'
 
-export function realms(release: Release) {
+type RealmPaths = { treasury: string; maintenance: string; reimbursements: string; optimistic?: string }
+
+export function realms(release: '3'): RealmPaths & { optimistic: string }
+export function realms(release: Release): RealmPaths
+export function realms(release: Release): RealmPaths {
   return {
     treasury: `${namespace}/treasury/v${release}`,
     maintenance: `${namespace}/maintenance/v${release}`,
     reimbursements: `${namespace}/reimbursements/v${release}`,
+    ...(release === '3' && { optimistic: `${namespace}/optimistic/v3` }),
   }
 }
 
 export const LANES = ['maintenance', 'reimbursements'] as const
 export type Lane = (typeof LANES)[number]
+export type PolicyLane = string
+export type PolicyKind = Lane | 'optimistic' | 'custom'
 export const POLICIES = {
   maintenance: {
     title: 'Maintenance',
@@ -38,6 +46,24 @@ export const POLICIES = {
   },
 } as const
 
+export function knownPolicyKind(release: Release, lane: PolicyLane, path: string): PolicyKind {
+  if (release !== '3') return isLane(lane) ? lane : 'custom'
+  const paths = realms(release)
+  if (path === paths.maintenance) return 'maintenance'
+  if (path === paths.reimbursements) return 'reimbursements'
+  if (path === paths.optimistic) return 'optimistic'
+  return 'custom'
+}
+
+export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? lane : 'custom') {
+  const title = lane.replace(/(?:^|[-_])[a-z]/g, (part) => `${part.length > 1 ? ' ' : ''}${part.at(-1)!.toUpperCase()}`)
+  if (isLane(kind)) return { ...POLICIES[kind], title }
+  if (kind === 'optimistic') {
+    return { title, item: 'Proposal', rule: 'Guardian veto during the challenge window', color: 'green' }
+  }
+  return { title, item: 'Reservation', rule: 'Custom policy', color: 'slate' }
+}
+
 export type Ledger = {
   funded: string
   available: string
@@ -47,39 +73,69 @@ export type Ledger = {
 }
 
 export type Policy = {
+  lane?: PolicyLane
   path: string
+  address?: string
   registered: boolean
   periodCap: string
   itemCap: string
+  canBreachFloor?: boolean
   used: string
 }
 
+export type LanePolicy = Policy & { lane: PolicyLane }
+
 export type ProgramStatus = 'draft' | 'active' | 'issuance_closed' | 'closed'
-export type ItemStatus = 'reserved' | 'approved' | 'rejected' | 'expired'
+export type ItemStatus = 'reserved' | 'approved' | 'rejected' | 'expired' | 'canceled'
 
 export type Program = {
   id: string
   release: Release
+  title?: string
   sponsor: string
   status: ProgramStatus
+  reserveFloor?: string
   startHeight: string
   issueEndHeight: string
+  issueBlocks?: string
   periodBlocks: string
   maxHoldBlocks: string
   period: string
+  closedHeight?: string
+  closedPeriod?: string
+  pruned?: boolean
   activeReservations: string
   balance: Ledger
-  policies: Record<Lane, Policy>
+  policies: Record<PolicyLane, Policy>
+  policyList?: LanePolicy[]
+}
+
+export function programPolicies(program: Program): LanePolicy[] {
+  if (program.policyList) return program.policyList
+  if (program.release === '3') return Object.entries(program.policies).map(([lane, policy]) => ({ ...policy, lane }))
+  return LANES.map((lane) => ({ ...program.policies[lane], lane }))
+}
+
+export function findPolicy(program: Program, lane: PolicyLane): Policy | undefined {
+  if (program.policyList) return program.policyList.find((policy) => policy.lane === lane)
+  if (program.release === '3') return Object.hasOwn(program.policies, lane) ? program.policies[lane] : undefined
+  return isLane(lane) ? program.policies[lane] : undefined
+}
+
+export function canOpenProgram(program: Program) {
+  const policies = programPolicies(program)
+  return program.status === 'draft' && policies.length > 0 && policies.every((policy) => policy.registered)
 }
 
 export type Reservation = {
   id: string
-  lane: Lane
+  lane: PolicyLane
   recipient: string
   amount: string
   status: ItemStatus
   period: string
   deadline: string
+  memo?: string
   canExpire: boolean
   paid: boolean
 }
@@ -89,9 +145,34 @@ export type Claim = Pick<Reservation, 'recipient' | 'amount' | 'paid'>
 export type PolicyDetails = {
   submitter: string
   reviewers: string[]
+  kind?: PolicyKind
+  challengeBlocks?: string
+  guardians?: string[]
+}
+export type ProgramRoles = Partial<Record<PolicyLane, PolicyDetails>>
+
+export type ItemDetails = {
+  evidence: string
+  votes: string[]
+  voters?: string[]
+  challengeEnd?: string
+  vetoedBy?: string
+  vetoReason?: string
+  settled?: boolean
 }
 
-export type ItemDetails = { evidence: string; votes: string[] }
+export const SPEND_CONSTRAINTS = ['item_cap', 'period_cap', 'shared_balance', 'reserve_floor'] as const
+export type SpendConstraint = (typeof SPEND_CONSTRAINTS)[number]
+export type SpendCheckResult = {
+  allowed: boolean
+  amount: string
+  maxAllowed: string
+  shortfall: string
+  bindingConstraint: SpendConstraint | ''
+  itemRoom: string
+  periodRoom: string
+  poolRoom: string
+}
 export const ITEM_FILTERS = [
   'all',
   'pending',
@@ -108,17 +189,18 @@ export type Workspace = {
   height: string
   program: Program
   refund: Claim | null
-  activity: Record<Lane, ActivityPage>
+  activity: Record<PolicyLane, ActivityPage>
 }
 
-export type ProgramSummary = Pick<Program, 'id' | 'release' | 'status' | 'sponsor' | 'balance'>
+export type ProgramSummary = Pick<Program, 'id' | 'release' | 'title' | 'status' | 'sponsor' | 'balance' | 'pruned'>
 export type Directory = { programs: ProgramSummary[]; next: string | null }
 export type Cursor = { height: number; index: number }
 export type WalletPrograms = { ids: string[]; next: Cursor | null }
-export type PeriodUsage = Record<Lane, string>
+export type LaneUsage = { lane: PolicyLane; used: string; periodCap: string }
+export type PeriodUsage = Record<Lane, string> | LaneUsage[]
 export type HistoryEvent = {
   type: string
-  lane?: Lane | 'refund'
+  lane?: PolicyLane
   item?: string
   amount?: string
   period?: string
@@ -130,6 +212,25 @@ export type HistoryPage = {
   transactions: HistoryTransaction[]
   next: Cursor | null
   indexedHeight: number
+}
+
+export type ProofAttribute = { key: string; value: string }
+export type ProofEvent = { type: string; pkg_path?: string; attrs: ProofAttribute[] }
+export type ProofTransfer = {
+  amount: string
+  denom: string
+  sender?: string
+  recipient?: string
+  source: 'bank' | 'ledger'
+}
+export type ProofDetails = {
+  hash: string
+  height: string
+  status: 'success' | 'error'
+  error?: string
+  events: ProofEvent[]
+  transfers: ProofTransfer[]
+  rawRpcUrl: string
 }
 
 export const AMOUNT_STATES = {
@@ -148,6 +249,7 @@ export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
   expired: 'Expired',
+  canceled: 'Canceled',
 }
 
 export const DEMO = {
@@ -162,26 +264,42 @@ export const DEMO = {
     paid: '0',
   },
   maintenance: '600000',
+  maintenanceItemCap: '600000',
+  maintenancePeriodCap: '800000',
   reimbursements: '300000',
   reimbursementItemCap: '300000',
   reimbursementPeriodCap: '500000',
   fundingTx: 'c8820dd5b37a303036d3bfdbb5de58695059d8f991c51177f95200ad39381c39',
   maintenanceHoldTx: '7d0105a0ee7ae30fd00bd0f81b2626a0c2c0e337c617ef0c5f6f1653ba26e829',
   reserveTx: '4334e8a7ede6d75dc4bebe05075755fa27a171d95375aac83cd17b35347d6626',
+  firstVoteTx: '348a5253b169cdd4f85f72af53b61f806334485d22fa746d0091b61be18aabee',
+  quorumTx: '94cacd4b4ba151149f80d8e0e849c69324283e499b097b13e877104a5b8c394d',
+  expenseDecisionTx: 'c0757c4392c6292ab6370ed0668e50c8cc38e68d497c18a14d2564097200558d',
+  expensePayoutTx: '686c6ecc39747b81e07feffe3574432d0ab210250faefb0246cce97ba704b5d5',
+  refundTx: '625265f51906ae01267e0e93c4d24afee25c8b0a0ae61a989743572b7601dd3d',
   payoutTx: '86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f',
 } as const
 
-export type DemoExpense = '200000' | '100000'
-
-export function spendingCheckURL(amount: DemoExpense) {
+export function spendingCheckURL(amount: string, lane: Lane = 'reimbursements', protect = false) {
   const { program, release, block } = DEMO
-  return `/?${new URLSearchParams({ program, release, block, amount })}#live`
+  const params = new URLSearchParams({ program, release, block, amount })
+  if (lane !== 'reimbursements') params.set('lane', lane)
+  if (protect) params.set('reserve', '1')
+  return `/?${params}#live`
 }
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
 export function formatAmount(value: string) {
   return numberFormat.format(BigInt(value))
+}
+
+export function formatGnot(value: string) {
+  const signed = BigInt(value)
+  const amount = signed < 0n ? -signed : signed
+  const whole = numberFormat.format(amount / 1_000_000n)
+  const fraction = (amount % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '').padEnd(2, '0')
+  return `${signed < 0n ? '−' : ''}${whole}.${fraction} GNOT`
 }
 
 export function percentageOf(part: string, total: string) {
@@ -203,7 +321,7 @@ export function isNonNegativeInt64(value: unknown): value is string {
 }
 
 export function isRelease(value: unknown): value is Release {
-  return value === '1' || value === '2'
+  return RELEASES.some((release) => release === value)
 }
 
 export function isRealmPath(value: string) {
@@ -218,6 +336,19 @@ export function isLane(value: unknown): value is Lane {
   return value === 'maintenance' || value === 'reimbursements'
 }
 
+export function isPolicyLane(value: unknown): value is PolicyLane {
+  return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(value) &&
+    value !== 'refund' && value !== 'period' && value !== 'check'
+}
+
+export function isPolicyRealmPath(value: string) {
+  const version = /^v(?:0|[1-9][0-9]*)$/
+  const segments = value.slice('gno.land/r/'.length).split('/')
+  return value.length <= 256 && value.startsWith('gno.land/r/') && segments.length >= 2 &&
+    segments.every((part) => /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(part)) &&
+    version.test(segments.at(-1)!) && !version.test(segments.at(-2)!)
+}
+
 export function isItemFilter(value: string): value is ItemFilter {
   return ITEM_FILTERS.some((filter) => filter === value)
 }
@@ -228,7 +359,7 @@ export function programURL(
   item?: Pick<Reservation, 'lane' | 'id'>,
 ) {
   const params = new URLSearchParams({ program })
-  if (release === '2') params.set('release', release)
+  if (release !== '1') params.set('release', release)
   if (item) {
     params.set('lane', item.lane)
     params.set('item', item.id)

@@ -1,0 +1,124 @@
+'use client'
+
+import { useState, type ReactNode } from 'react'
+import { Icon, Status } from '@/components/ui'
+import { formatAmount, formatGnot, transactionLink, type ProofDetails } from '@/lib/budget'
+import { Address, Dialog } from './dialog'
+import { useTreasuryRead } from './read'
+import { EmptyState, Skeleton } from './states'
+
+export function ProofLink({ hash, onInspect, children, className }: {
+  hash: string
+  onInspect: (hash: string) => void
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <a
+      href={transactionLink(hash)}
+      className={className}
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        if (
+          event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+        ) return
+        event.preventDefault()
+        onInspect(hash)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
+const nativeEventLabels: Record<string, string> = {
+  '/bank.TransferEvent': 'Bank transfer',
+  '/tm.StorageDepositEvent': 'Storage deposit',
+}
+
+export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => void }) {
+  const [retry, setRetry] = useState(0)
+  const { data, error, loading } = useTreasuryRead<ProofDetails>(`view=proof&hash=${hash}`, retry)
+
+  return (
+    <Dialog title="On-chain transaction receipt" className="proof-drawer" onClose={onClose}>
+      <p className="dialog-intro">Decoded from Onyx testnet RPC</p>
+      <div className="proof-header">
+        <p className="label-mono">Transaction hash</p>
+        <Address key={hash} address={hash} copyLabel="Copy transaction hash" />
+        {data && (
+          <div className="proof-metadata">
+            <span className="mono">Block {formatAmount(data.height)}</span>
+            <Status tone={data.status === 'success' ? 'green' : 'red'}>
+              {data.status === 'success' ? 'Success' : 'Rejected'}
+            </Status>
+          </div>
+        )}
+      </div>
+      <a
+        className="button button-outline"
+        href={data?.rawRpcUrl ?? transactionLink(hash)}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Open raw Onyx RPC JSON <Icon name="external" size={15} />
+      </a>
+      {loading && !data && <Skeleton label="Reading Onyx transaction…" />}
+      {error && (
+        <div className="form-error" role="alert">
+          <p>{error}</p>
+          <button className="quiet-link" type="button" onClick={() => setRetry((n) => n + 1)}>
+            Retry receipt <Icon name="refresh" size={15} />
+          </button>
+        </div>
+      )}
+      {data?.error && <p className="form-error" role="alert">{data.error}</p>}
+      {data && data.transfers.length > 0 && (
+        <section className="proof-transfers" aria-label="Bank and ledger transfers">
+          {data.transfers.map((transfer, index) => (
+            <div className="proof-transfer" key={index}>
+              <span className="candy-tile candy-green"><Icon name="bank" /></span>
+              <div>
+                <p className="label-mono">{transfer.source === 'bank' ? 'Bank transfer' : 'Ledger transfer event'}</p>
+                <strong>
+                  {formatAmount(transfer.amount)} {transfer.denom}
+                  {transfer.denom === 'ugnot' && ` (${formatGnot(transfer.amount)})`}
+                </strong>
+                {transfer.sender && <p>From <code>{transfer.sender}</code></p>}
+                {transfer.recipient && <p>To <code>{transfer.recipient}</code></p>}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+      {data && (
+        <section className="proof-events" aria-labelledby="decoded-events">
+          <h3 id="decoded-events">Decoded events</h3>
+          {data.events.length === 0 ? (
+            <EmptyState icon="receipt" title="Onyx returned no events for this transaction." />
+          ) : (
+            <ol className="proof-timeline">
+              {data.events.map((event, index) => (
+                <li key={index}>
+                  <strong>{nativeEventLabels[event.type] ?? event.type}</strong>
+                  {event.pkg_path && <p className="mono muted">{event.pkg_path}</p>}
+                  {event.attrs.length > 0 && (
+                    <dl>
+                      {event.attrs.map(({ key, value }, attrIndex) => (
+                        <div key={attrIndex}>
+                          <dt>{key.replaceAll('_', ' ')}</dt>
+                          <dd className="mono">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+    </Dialog>
+  )
+}
