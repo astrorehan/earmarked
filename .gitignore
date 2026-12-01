@@ -6,3 +6,5 @@ next-env.d.ts
 playwright-report/
 test-results/
 hackathon/
+.env*
+
