@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { formatAmount, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
@@ -26,28 +27,40 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const onChain = program.release === '3' && program.status === 'active' && policy?.registered === true
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
+  const route = useSearchParams().toString()
+  const context = `${program.release}:${program.id}:${revision}:${route}`
   const request = useMemo(() => onChain && valid && lane ? {
     query: new URLSearchParams({ view: 'check', release: '3', program: program.id, lane, amount }).toString(),
-    lane, available, protectedPool, revision,
-  } : null, [onChain, valid, lane, program.id, amount, available, protectedPool, revision])
+    lane, available, protectedPool, context,
+  } : null, [onChain, valid, lane, program.id, amount, available, protectedPool, context])
   const [read, setRead] = useState<{
-    request: NonNullable<typeof request>
+    context: string
+    request?: NonNullable<typeof request>
     result?: { lane: string; amount: string; check: SpendCheck }
     error?: string
   }>()
+  const requestToken = useRef(0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const token = ++requestToken.current
+    setRead((previous) => {
+      if (!onChain || previous?.context !== context) return undefined
+      if (request || !previous.request) return previous
+      return previous.result ? { context, result: previous.result } : undefined
+    })
     if (!request) return
     const controller = new AbortController()
+    const isCurrent = () => !controller.signal.aborted && requestToken.current === token
     const timer = window.setTimeout(async () => {
       try {
         const data = await readTreasury<SpendCheckResult>(request.query, controller.signal)
-        if (controller.signal.aborted) return
+        if (!isCurrent()) return
         const check = onChainSpendView(data, request.protectedPool, request.available)
-        setRead({ request, result: { lane: request.lane, amount: data.amount, check } })
+        setRead({ context, request, result: { lane: request.lane, amount: data.amount, check } })
       } catch (error) {
-        if (controller.signal.aborted) return
+        if (!isCurrent()) return
         setRead((previous) => ({
+          context,
           request,
           result: previous?.result,
           error: error instanceof Error ? error.message : 'Spending limits could not be checked on Onyx.',
@@ -58,10 +71,10 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [request])
+  }, [request, context, onChain])
 
   if (!policy) return null
-  const result = onChain ? read?.result : undefined
+  const result = onChain && read?.context === context ? read.result : undefined
   const error = read?.request === request ? read?.error : undefined
   const updating = request !== null && read?.request !== request
   const check = onChain

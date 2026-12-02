@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { programPolicies, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
 
 export async function readTreasury<T>(query: string, signal?: AbortSignal): Promise<T> {
@@ -25,16 +25,22 @@ function useTreasuryRequest<T>(
     data?: T
     error?: string
   }>()
+  const requestToken = useRef(0)
 
   useEffect(() => {
-    if (query === null) return
+    const token = ++requestToken.current
+    if (query === null) {
+      setState(undefined)
+      return
+    }
     const controller = new AbortController()
+    const isCurrent = () => !controller.signal.aborted && requestToken.current === token
     read(query, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setState({ query, revision, data })
+        if (isCurrent()) setState({ query, revision, data })
       },
       (error: Error) => {
-        if (!controller.signal.aborted) setState({ query, revision, error: error.message })
+        if (isCurrent()) setState({ query, revision, error: error.message })
       },
     )
     return () => controller.abort()

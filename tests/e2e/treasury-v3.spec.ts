@@ -80,6 +80,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
     activity: { emergency: { items: [proposal], next: null } },
   }
   const checks: string[] = []
+  const closedPath = '/treasury?program=9&release=3'
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
     switch (query.get('view')) {
@@ -87,6 +88,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
         expect(query.get('release')).toBe('3')
         expect(query.get('program')).toBe('9')
         expect(query.get('lane')).toBe('emergency')
+        expect(route.request().headers().referer).not.toBe(new URL(closedPath, route.request().url()).href)
         checks.push(query.get('amount')!)
         await route.fulfill({ json: {
           allowed: false, amount: query.get('amount'), itemRoom: '300', periodRoom: '400', poolRoom: '80',
@@ -168,10 +170,11 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   workspace.program.activeReservations = '0'
   workspace.program.balance = { funded: '500', available: '0', reserved: '0', claimable: '0', paid: '500' }
   workspace.activity.emergency.items = [{ ...proposal, status: 'approved', paid: true }]
-  const count = checks.length
-  await page.goto('/treasury?program=9&release=3')
+  await page.goto(closedPath)
   await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
-  expect(checks).toHaveLength(count)
+  await expect(check.locator('.spend-limits dd')).toHaveText(['300 ugnot', '400 ugnot', '0 ugnot'])
+  await expect(check.locator('.spend-result')).toHaveCount(1)
+  await expect(check.getByText('Short by 199,920 ugnot')).toHaveCount(0)
   await page.evaluate((address) => {
     const { adena } = window as unknown as { adena: { address: string } }
     adena.address = address
@@ -223,6 +226,17 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
   const checks: string[] = []
   let releaseHeldCheck = () => {}
   const holdCheck = new Promise<void>((resolve) => { releaseHeldCheck = resolve })
+  const staleAmounts = ['160000', '180000']
+  let releaseStaleChecks = () => {}
+  const holdStaleChecks = new Promise<void>((resolve) => { releaseStaleChecks = resolve })
+  await page.addInitScript((staleAmounts) => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      const ignoreAbort = typeof input === 'string' && input.startsWith('/api/treasury?view=check&') &&
+        staleAmounts.some((amount) => input.endsWith(`&amount=${amount}`))
+      return fetch(input, ignoreAbort ? { ...init, signal: undefined } : init)
+    }
+  }, staleAmounts)
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
     const current = query.get('release') === '2' ? settled : workspace
@@ -235,6 +249,11 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
         const allowed = BigInt(amount) <= BigInt(maxAllowed)
         checks.push(`${lane}:${amount}`)
         if (lane === 'reimbursements' && amount === '150000') await holdCheck
+        if (staleAmounts.includes(amount)) await holdStaleChecks
+        if (amount === '180000') {
+          await route.fulfill({ status: 500, json: { error: 'The old spending check failed.' } })
+          break
+        }
         await route.fulfill({ json: {
           amount, allowed, maxAllowed, shortfall: allowed ? '0' : String(BigInt(amount) - BigInt(maxAllowed)),
           itemRoom: emergency ? '250000' : '300000', periodRoom: emergency ? '400000' : '200000', poolRoom: maxAllowed,
@@ -298,6 +317,28 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
   }
   await expect(check.getByText('Short by 50,000 ugnot')).toBeVisible()
   await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
+  try {
+    for (const staleAmount of staleAmounts) {
+      await amount.fill(staleAmount)
+      await expect.poll(() => checks).toContain(`reimbursements:${staleAmount}`)
+    }
+    await amount.fill('190000')
+    const verdict = check.getByText('Short by 90,000 ugnot')
+    await expect(verdict).toBeVisible()
+    const responses = staleAmounts.map((amount) => page.waitForResponse((response) =>
+      response.url().includes('view=check&') && response.url().endsWith(`&amount=${amount}`),
+    ))
+    releaseStaleChecks()
+    for (const response of await Promise.all(responses)) expect(await response.finished()).toBeNull()
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
+    await expect(verdict).toBeVisible()
+    await expect(check.getByText('Updating on Onyx…')).toHaveCount(0)
+    await expect(check.getByRole('alert')).toHaveCount(0)
+  } finally {
+    releaseStaleChecks()
+  }
   await check.getByLabel('Spending lane').selectOption('emergency')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(meters).toHaveCount(3)
@@ -313,6 +354,8 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
   const picker = page.getByRole('dialog', { name: 'Switch program' })
   await picker.getByRole('button', { name: /Settled showcase.*Program #1 · v2/ }).click()
   await expect(tour.getByText('One fund, two committees')).toBeVisible()
+  await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
+  await expect(check.locator('.spend-limits dd')).toHaveText(['300,000 ugnot', '200,000 ugnot', '0 ugnot'])
   await page.getByRole('button', { name: 'Program #1 · v2', exact: true }).click()
   await picker.getByRole('button', { name: 'Demo program', exact: true }).click()
   await expect(page).toHaveURL('/treasury?program=1&release=3')
