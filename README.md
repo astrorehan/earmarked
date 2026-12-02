@@ -117,6 +117,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+`npm run typecheck` generates the ignored Next.js route types before running `tsc --noEmit`, so the check is self-contained on a clean checkout.
+
 Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury?mode=sandbox](http://localhost:3000/treasury?mode=sandbox).
 
 ---
