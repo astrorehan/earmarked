@@ -19,6 +19,55 @@ const proposalNonce = '73'.repeat(32)
 const proposalDigest = createHash('sha256').update(Buffer.from(proposalNonce, 'hex')).update(proposalReceipt.buffer).digest('hex')
 const proposalEvidence = createHash('sha256').update(`shared-budget/v1\n9\nemergency\n7\n${proposalDigest}\n`).digest('hex')
 
+test('an implicit program URL opens the current release while an explicit archive release stays authoritative', async ({ page }) => {
+  const releases: string[] = []
+  const workspace = (release: '1' | '3'): Workspace => ({
+    height: '101', refund: null,
+    program: {
+      id: '1', release, title: release === '3' ? 'Current treasury' : 'Archived treasury', sponsor,
+      status: 'active', reserveFloor: '0', period: '0', startHeight: '100', issueEndHeight: '1900',
+      periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '0',
+      balance: { funded: '1000000', available: '1000000', reserved: '0', claimable: '0', paid: '0' },
+      policies: release === '3' ? {} : {
+        maintenance: { path: realms('1').maintenance, periodCap: '1000000', itemCap: '1000000', registered: true, used: '0' },
+        reimbursements: { path: realms('1').reimbursements, periodCap: '1000000', itemCap: '1000000', registered: true, used: '0' },
+      },
+      policyList: release === '3' ? [] : undefined,
+    },
+    activity: {},
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const release = query.get('release')
+    if (!query.get('view')) {
+      releases.push(release ?? '')
+      await route.fulfill({ json: workspace(release === '1' ? '1' : '3') })
+      return
+    }
+    if (query.get('view') === 'directory') {
+      await route.fulfill({ json: { programs: [workspace(release === '1' ? '1' : '3').program], next: null } })
+      return
+    }
+    if (query.get('view') === 'policy') {
+      await route.fulfill({ json: { submitter: '', reviewers: [] } })
+      return
+    }
+    await route.fulfill({ json: {} })
+  })
+
+  await page.goto('/treasury?program=1')
+  await expect(page.getByText('Current treasury')).toBeVisible()
+  expect(releases).toContain('3')
+  await page.getByRole('button', { name: 'Program #1 · v3', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Switch program' })
+  await expect(picker.getByLabel('Treasury version')).toHaveValue('3')
+  await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText('v3 · Current')
+  await page.goto('/treasury?program=1&release=1')
+  await expect(page).toHaveURL('/treasury?program=1&release=1')
+  await expect(page.getByText('Archived treasury')).toBeVisible()
+  expect(releases).toContain('1')
+})
+
 test('v3 uses the on-chain spending verdict and exposes optimistic and pruning actions at the right times', async ({ page }) => {
   const workspace: Workspace = {
     height: '101', refund: null,

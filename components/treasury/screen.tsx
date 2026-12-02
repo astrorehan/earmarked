@@ -95,7 +95,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const router = useRouter()
   const params = useSearchParams()
   const id = params.get('program') ?? DEMO.program
-  const version = params.get('release') ?? (params.has('program') ? '1' : CURRENT_RELEASE)
+  const version = params.get('release') ?? CURRENT_RELEASE
   const release = isRelease(version) ? version : CURRENT_RELEASE
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
