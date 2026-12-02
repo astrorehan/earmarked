@@ -4,6 +4,8 @@ Shared Budget is a composable, DAO-ready multi-policy treasury protocol for Gno.
 
 > **Live on Onyx (`onyx-1`):** All 7 **`v4`** packages (`budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `optimistic/v4`, `custom_policy/v1`, `dao_sponsor/v1`) and all 5 **`v3`** packages are deployed, GPAS-activated (`live`), and seeded with live showcase transactions, 4-realm `PruneClosed` refunds (`-40,068 bytes` / `4.01 GNOT`), and a live DAO-sponsored realm program (`treasury/v4:3`) in [ONYX.md](ONYX.md).
 
+The current checkout represents the `v4` contract tree. The deployed `v3` source is pinned to immutable commit [`689b283921a6b97e5ecd91707ed7fa0cb568e794`](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794). Verify the historical v3 snapshot and current v4 manifest together with `node scripts/verify-release-hashes.mjs`.
+
 ---
 
 ## Package Dependency Graph (`v4`)

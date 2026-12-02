@@ -2,6 +2,8 @@
 
 Verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 
+The current checkout represents the `v4` contract tree. The `v3` deployment source is pinned to the immutable [v3 activation commit](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794), so its hashes are verified against that historical snapshot rather than the current files. Run `node scripts/verify-release-hashes.mjs` from the repository root to check both release manifests.
+
 ## Current v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
 
 `v4` upgrades the entire protocol stack: deployment-derived realm paths (zero hardcoded namespaces), DAO/realm composability via `OpenFromBanker`/`FundFromBanker` (`banker.IsCanonical`), open third-party funding, multi-denom & `p/nt/grc20/v0` token custody, timelocked governance (`QueueReserveFloor`/`QueuePolicyCaps`), 2-step sponsor transfers, draft hygiene (`RemovePolicy`/`CancelDraft`), true multi-lane reuse across the same policy realm (`PolicyLaneKey`), configurable M-of-N quorum (2–7 reviewers) + `RotateCoordinator` + `ResolveDeadlock`, optimistic self-proposal blocking + 2-block settlement buffer + `RotateProposer`, 100% `p/nt/avl/v0` storage & `PruneClosed` across all four realms, paginated `Render("")`, and `@username` display via `r/sys/users`. [Onyx gnoweb Directory (`treasury/v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Public Web App](https://shared-budget-onyx.vercel.app)
@@ -130,16 +132,18 @@ After both programs, `treasury/v3.GetTreasuryBalance()` returns `(700000 int64, 
 
 ### v3 Source verification (LF SHA-256)
 
+These hashes are for the deployed v3 source snapshot at commit [`689b283921a6b97e5ecd91707ed7fa0cb568e794`](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794).
+
 | Source | SHA-256 |
 | --- | --- |
-| [contracts/budget/budget.gno](../contracts/budget/budget.gno) | `5324a9c158b297c86da2bdec61235ffdc4f6ee881ef04554f0506fffa699c054` |
-| [contracts/budget/presentation.gno](../contracts/budget/presentation.gno) | `7d155cb77c5ff98870bf789cd024da5ebcc630cae4f4d81cd2f2e457945db202` |
-| [contracts/treasury/treasury.gno](../contracts/treasury/treasury.gno) | `09e35a48b9555bda73755b60b2df053945066368c358e603d419bf7a765659ef` |
-| [contracts/treasury/views.gno](../contracts/treasury/views.gno) | `5ffaf16e4b96a047a07fb07fabcc9ad69231b33bdd6cc7c3509c64c934a2affe` |
-| [contracts/treasury/render.gno](../contracts/treasury/render.gno) | `ff763432c4ff182f545258bbb9fecd3170c5dd74011f0649d475b26c7f9ba897` |
-| [contracts/maintenance/maintenance.gno](../contracts/maintenance/maintenance.gno) | `1070109e3cf1c3ca5b6a97d3d5217d9b2a2bd2185c8577936151e4fa389d0a5e` |
-| [contracts/reimbursements/reimbursements.gno](../contracts/reimbursements/reimbursements.gno) | `f0f9c0fe5801e8daa51d1ebff03499260f30d28fdd66817c045279cd6e8d926a` |
-| [contracts/optimistic/optimistic.gno](../contracts/optimistic/optimistic.gno) | `5ce805d6cc12bfe42df451b185391c45d6341951ed14d30c731180060c1ec4d3` |
+| [contracts/budget/budget.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/budget/budget.gno) | `5324a9c158b297c86da2bdec61235ffdc4f6ee881ef04554f0506fffa699c054` |
+| [contracts/budget/presentation.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/budget/presentation.gno) | `7d155cb77c5ff98870bf789cd024da5ebcc630cae4f4d81cd2f2e457945db202` |
+| [contracts/treasury/treasury.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/treasury/treasury.gno) | `09e35a48b9555bda73755b60b2df053945066368c358e603d419bf7a765659ef` |
+| [contracts/treasury/views.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/treasury/views.gno) | `5ffaf16e4b96a047a07fb07fabcc9ad69231b33bdd6cc7c3509c64c934a2affe` |
+| [contracts/treasury/render.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/treasury/render.gno) | `ff763432c4ff182f545258bbb9fecd3170c5dd74011f0649d475b26c7f9ba897` |
+| [contracts/maintenance/maintenance.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/maintenance/maintenance.gno) | `1070109e3cf1c3ca5b6a97d3d5217d9b2a2bd2185c8577936151e4fa389d0a5e` |
+| [contracts/reimbursements/reimbursements.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/reimbursements/reimbursements.gno) | `f0f9c0fe5801e8daa51d1ebff03499260f30d28fdd66817c045279cd6e8d926a` |
+| [contracts/optimistic/optimistic.gno](https://github.com/astrorehan/shared-budget/blob/689b283921a6b97e5ecd91707ed7fa0cb568e794/contracts/optimistic/optimistic.gno) | `5ce805d6cc12bfe42df451b185391c45d6341951ed14d30c731180060c1ec4d3` |
 
 ## v2 archive
 
