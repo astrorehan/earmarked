@@ -2,6 +2,8 @@
 
 **A composable, DAO-ready multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once (in native `ugnot`, bank denoms, or GRC20 tokens) and plug in up to 8 independent approval lanes—each with its own governance paradigm, spending caps, and protected emergency reserve floor ("Dana Darurat")—competing atomically over the same pool.
 
+[Watch the 1:44 captioned demo (WebM)](docs/demo/earmarked.webm) · [Read the timecoded transcript](docs/demo/transcript.md)
+
 [Inspect live active v3 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Try the 1-minute spending check (no wallet)](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Launch interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) · [Onyx gnoweb (`treasury/v4` live)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [DAO-sponsored Program #3 (`v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:3)
 
 ---
