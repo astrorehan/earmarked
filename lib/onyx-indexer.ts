@@ -146,7 +146,12 @@ export async function getWalletPrograms(
   address: string,
   cursor?: Cursor,
 ): Promise<WalletPrograms> {
-  const treasury = realms(release).treasury
+  const { treasury, maintenance, reimbursements, optimistic } = realms(release)
+  const rotations = [
+    { path: maintenance, type: 'ReviewerRotated', roles: ['reviewer'] },
+    { path: reimbursements, type: 'RolesRotated', roles: ['clerk', 'finance'] },
+    ...(optimistic ? [{ path: optimistic, type: 'GuardianRotated', roles: ['guardian'] }] : []),
+  ]
   const { items, next } = await indexedTransactions(
     release,
     {
@@ -157,6 +162,7 @@ export async function getWalletPrograms(
           ...withEvent(treasury, 'PolicyRegistered'),
           messages: { value: { MsgCall: { func: { eq: 'Configure' }, args: { eq: address } } } },
         },
+        ...rotations.flatMap(({ path, type, roles }) => roles.map((role) => withEvent(path, type, role, address))),
       ],
     },
     cursor,
@@ -165,10 +171,12 @@ export async function getWalletPrograms(
   const ids = new Set<string>()
   for (const tx of items) {
     for (const event of tx.response?.events ?? []) {
-      if (event.pkg_path !== treasury) continue
       const attrs = attributes(event)
       if (!isPositiveInt64(attrs.program)) continue
-      const matches =
+      const rotation = rotations.some(({ path, type, roles }) =>
+        event.pkg_path === path && event.type === type && roles.some((role) => attrs[role] === address),
+      )
+      const treasuryEvent = event.pkg_path === treasury && (
         (event.type === 'ProgramCreated' && attrs.sponsor === address) ||
         (event.type === 'Reserved' && attrs.recipient === address) ||
         (event.type === 'PolicyRegistered' &&
@@ -179,7 +187,8 @@ export async function getWalletPrograms(
               value.args?.[0] === attrs.program &&
               value.args.slice(1).includes(address),
           ))
-      if (matches) ids.add(attrs.program)
+      )
+      if (rotation || treasuryEvent) ids.add(attrs.program)
     }
   }
   return { ids: [...ids], next }

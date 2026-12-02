@@ -3,18 +3,16 @@ package treasury
 
 import (
 	"chain"
-	"chain/banker"
 	"chain/runtime"
 	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
 	"gno.land/p/nt/avl/v0"
 )
 
 const (
-	packagePath             = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3"
 	maxScheduleBlocks int64 = 2147483647
 	maxPolicies             = 8
 
@@ -38,6 +36,7 @@ type policy struct {
 	itemCap        int64
 	canBreachFloor bool
 	registered     bool
+	pendingCaps    capChange
 	lastItemID     int64
 	usage          *avl.Tree
 	items          *avl.Tree
@@ -59,55 +58,70 @@ type reservation struct {
 }
 
 type program struct {
-	id           int64
-	sponsor      address
-	title        string
-	status       string
-	reserveFloor int64
-	periodBlocks int64
-	issueBlocks  int64
-	maxHold      int64
-	start        int64
-	issueEnd     int64
-	closedHeight int64
-	closedPeriod int64
-	pruned       bool
-	policies     []*policy
-	ledger       budget.Ledger
-	activeCount  int64
-	refund       claim
+	id                int64
+	sponsor           address
+	pendingSponsor    address
+	title             string
+	asset             string
+	status            string
+	reserveFloor      int64
+	govDelay          int64
+	pendingFloor      int64
+	pendingFloorETA   int64
+	periodBlocks      int64
+	issueBlocks       int64
+	maxHold           int64
+	start             int64
+	issueEnd          int64
+	issueClosedHeight int64
+	closedHeight      int64
+	closedPeriod      int64
+	pruned            bool
+	policies          []*policy
+	ledger            budget.Ledger
+	activeCount       int64
+	refund            claim
 }
 
 var (
+	realmPath       = unsafe.CurrentRealm().PkgPath()
 	programs        = avl.NewTree()
 	latestProgramID int64
-	outstanding     int64
 )
 
-func CreateProgram(cur realm, title string, reserveFloor, periodBlocks, issueBlocks, maxHold int64) int64 {
-	sponsor := userCaller(cur, false)
+func CreateProgram(cur realm, title, asset string, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay int64) int64 {
+	sponsor := callerAddress(cur)
 	budget.RequireMemo(title)
 	requireFloor(reserveFloor)
+	if asset == "" {
+		asset = budget.Denom
+	}
+	budget.RequireAsset(asset)
+	if isTokenAsset(asset) {
+		tokenForAsset(asset)
+	}
 	if periodBlocks <= 0 || issueBlocks <= 0 || maxHold <= 0 {
 		panic("program durations must be positive")
 	}
 	if periodBlocks > maxScheduleBlocks || issueBlocks > maxScheduleBlocks || maxHold > maxScheduleBlocks {
 		panic("program durations cannot exceed 2147483647 blocks")
 	}
-	runtime.AssertOriginCall()
+	if govDelay < 0 || govDelay > maxScheduleBlocks {
+		panic("governance delay must be 0 to 2147483647 blocks")
+	}
 	id := budget.Add(latestProgramID, 1)
 	programs.Set(numericKey(id), &program{
-		id: id, sponsor: sponsor, title: title, status: Draft, reserveFloor: reserveFloor,
-		periodBlocks: periodBlocks, issueBlocks: issueBlocks, maxHold: maxHold,
+		id: id, sponsor: sponsor, title: title, asset: asset, status: Draft, reserveFloor: reserveFloor,
+		periodBlocks: periodBlocks, issueBlocks: issueBlocks, maxHold: maxHold, govDelay: govDelay,
 	})
 	latestProgramID = id
 	chain.Emit("ProgramCreated", "program", number(id), "sponsor", string(sponsor),
-		"title", title, "reserve_floor", number(reserveFloor))
+		"title", title, "reserve_floor", number(reserveFloor), "asset", asset, "gov_delay", number(govDelay))
 	return id
 }
 
 func AddPolicy(cur realm, programID int64, lane, policyPath string, periodCap, itemCap int64, canBreachFloor bool) {
-	p := sponsorProgram(programID, userCaller(cur, false))
+	p := sponsorProgram(programID, callerAddress(cur))
 	if p.status != Draft {
 		panic("policies can only be added to a draft")
 	}
@@ -115,19 +129,11 @@ func AddPolicy(cur realm, programID int64, lane, policyPath string, periodCap, i
 		panic("a program can have at most 8 policies")
 	}
 	budget.RequireLaneName(lane)
-	requirePolicyPath(policyPath)
-	if itemCap <= 0 || itemCap > periodCap {
-		panic("policy caps require 0 < item cap <= period cap")
+	requirePolicyPath(policyPath, cur.PkgPath())
+	requireCaps(periodCap, itemCap)
+	if p.findRule(lane) != nil {
+		panic("policy lane already added")
 	}
-	for _, rule := range p.policies {
-		if lane == rule.lane {
-			panic("policy lane already added")
-		}
-		if policyPath == rule.path {
-			panic("policies must use distinct realm paths")
-		}
-	}
-	runtime.AssertOriginCall()
 	addr := chain.PackageAddress(policyPath)
 	p.policies = append(p.policies, &policy{
 		lane: lane, path: policyPath, addr: addr, periodCap: periodCap, itemCap: itemCap,
@@ -138,8 +144,38 @@ func AddPolicy(cur realm, programID int64, lane, policyPath string, periodCap, i
 		"can_breach_floor", strconv.FormatBool(canBreachFloor))
 }
 
+func RemovePolicy(cur realm, programID int64, lane string) {
+	p := sponsorProgram(programID, callerAddress(cur))
+	if p.status != Draft {
+		panic("policies can only be removed from a draft")
+	}
+	for i, rule := range p.policies {
+		if rule.lane == lane {
+			copy(p.policies[i:], p.policies[i+1:])
+			last := len(p.policies) - 1
+			p.policies[last] = nil
+			p.policies = p.policies[:last]
+			chain.Emit("PolicyRemoved", "program", number(programID), "lane", lane)
+			return
+		}
+	}
+	panic("unknown policy lane")
+}
+
+func CancelDraft(cur realm, programID int64) {
+	p := sponsorProgram(programID, callerAddress(cur))
+	if p.status != Draft {
+		panic("only a draft can be canceled")
+	}
+	p.policies = nil
+	p.pendingSponsor = ""
+	p.status = Canceled
+	chain.Emit("DraftCanceled", "program", number(programID))
+}
+
 func RegisterPolicy(cur realm, programID int64, lane string) {
 	requireTreasury(cur)
+	requireNoSend()
 	p := mustProgram(programID)
 	rule := p.rule(lane)
 	caller := cur.Previous()
@@ -153,56 +189,10 @@ func RegisterPolicy(cur realm, programID int64, lane string) {
 	chain.Emit("PolicyRegistered", "program", number(programID), "lane", lane, "path", rule.path)
 }
 
-func Open(cur realm, programID int64) {
-	sponsor := userCaller(cur, true)
-	p := sponsorProgram(programID, sponsor)
-	if p.status != Draft || len(p.policies) == 0 {
-		panic("opening requires a draft with at least one policy")
-	}
-	for _, rule := range p.policies {
-		if !rule.registered {
-			panic("all policies must be registered before opening")
-		}
-	}
-	amount := fundingAmount()
-	runtime.AssertOriginCall()
-	p.start = runtime.ChainHeight()
-	p.issueEnd = budget.Add(p.start, p.issueBlocks)
-	p.credit(amount)
-	p.status = Active
-	chain.Emit("ProgramOpened", "program", number(programID), "sponsor", string(sponsor),
-		"amount", number(amount), "start", number(p.start), "issue_end", number(p.issueEnd))
-}
-
-func Fund(cur realm, programID int64) {
-	sponsor := userCaller(cur, true)
-	p := sponsorProgram(programID, sponsor)
-	if p.statusAt(runtime.ChainHeight()) != Active {
-		panic("program is not accepting funds")
-	}
-	amount := fundingAmount()
-	runtime.AssertOriginCall()
-	p.credit(amount)
-	chain.Emit("ProgramFunded", "program", number(programID), "sponsor", string(sponsor), "amount", number(amount))
-}
-
-func UpdateReserveFloor(cur realm, programID, newFloor int64) {
-	p := sponsorProgram(programID, userCaller(cur, false))
-	if p.statusAt(runtime.ChainHeight()) != Active {
-		panic("reserve floor can only be updated while active")
-	}
-	requireFloor(newFloor)
-	runtime.AssertOriginCall()
-	oldFloor := p.reserveFloor
-	p.reserveFloor = newFloor
-	chain.Emit("ReserveFloorUpdated", "program", number(programID), "old_floor", number(oldFloor), "reserve_floor", number(newFloor))
-}
-
-// Reserve assigns the next item ID in the caller's lane and returns it with the remaining available balance.
-func Reserve(cur realm, programID int64, recipient address, amount, deadline int64, memo string) (int64, int64) {
-	requireTreasury(cur)
+// Reserve assigns the next item ID in the lane and returns it with the remaining available balance.
+func Reserve(cur realm, programID int64, lane string, recipient address, amount, deadline int64, memo string) (int64, int64) {
 	p := mustProgram(programID)
-	rule := p.policyCaller(cur)
+	rule := p.policyCaller(cur, lane)
 	height := runtime.ChainHeight()
 	if p.statusAt(height) != Active {
 		panic("program is not accepting reservations")
@@ -243,10 +233,9 @@ func Reserve(cur realm, programID int64, recipient address, amount, deadline int
 	return id, p.ledger.Available
 }
 
-func Approve(cur realm, programID, itemID int64) {
-	requireTreasury(cur)
+func Approve(cur realm, programID int64, lane string, itemID int64) {
 	p := mustProgram(programID)
-	rule := p.policyCaller(cur)
+	rule := p.policyCaller(cur, lane)
 	item := rule.pendingBeforeDeadline(itemID)
 	p.ledger = p.ledger.Approve(item.payment.amount)
 	p.activeCount = budget.Subtract(p.activeCount, 1)
@@ -254,17 +243,15 @@ func Approve(cur realm, programID, itemID int64) {
 	emitItem("Approved", programID, rule.lane, item)
 }
 
-func Reject(cur realm, programID, itemID int64) {
-	requireTreasury(cur)
+func Reject(cur realm, programID int64, lane string, itemID int64) {
 	p := mustProgram(programID)
-	rule := p.policyCaller(cur)
+	rule := p.policyCaller(cur, lane)
 	p.release(rule, rule.pendingBeforeDeadline(itemID), Rejected, "Rejected")
 }
 
-func Cancel(cur realm, programID, itemID int64) {
-	requireTreasury(cur)
+func Cancel(cur realm, programID int64, lane string, itemID int64) {
 	p := mustProgram(programID)
-	rule := p.policyCaller(cur)
+	rule := p.policyCaller(cur, lane)
 	p.release(rule, rule.pendingBeforeDeadline(itemID), Canceled, "Canceled")
 }
 
@@ -281,13 +268,15 @@ func Expire(cur realm, programID int64, lane string, itemID int64) {
 }
 
 func CloseIssuance(cur realm, programID int64) {
-	sponsor := userCaller(cur, false)
+	sponsor := callerAddress(cur)
 	p := sponsorProgram(programID, sponsor)
-	if p.statusAt(runtime.ChainHeight()) != Active {
+	height := runtime.ChainHeight()
+	if p.statusAt(height) != Active {
 		panic("issuance is not active")
 	}
-	runtime.AssertOriginCall()
+	p.issueClosedHeight = height
 	p.status = IssuanceClosed
+	p.clearPendingGovernance()
 	chain.Emit("IssuanceClosed", "program", number(programID), "sponsor", string(sponsor))
 }
 
@@ -309,17 +298,17 @@ func FinalizeClose(cur realm, programID int64) {
 	}
 	p.ledger = p.ledger.RefundAvailable()
 	p.closedPeriod = p.periodAt(height)
+	p.issueClosedHeight = p.issuanceCutoff()
 	p.closedHeight = height
 	p.status = Closed
+	p.clearPendingGovernance()
 	chain.Emit("ProgramClosed", "program", number(programID), "actor", string(cur.Previous().Address()),
 		"refund", number(amount), "closed_height", number(height), "closed_period", number(p.closedPeriod))
 }
 
 // Withdraw pays an approved claim. Use lane "refund" and item ID 0 for the sponsor refund.
 func Withdraw(cur realm, programID int64, lane string, itemID int64) {
-	requireTreasury(cur)
-	requireNoSend()
-	caller := cur.Previous().Address()
+	caller := callerAddress(cur)
 	p := mustProgram(programID)
 	payment := p.findClaim(lane, itemID)
 	if payment == nil || payment.recipient != caller {
@@ -329,20 +318,18 @@ func Withdraw(cur realm, programID int64, lane string, itemID int64) {
 		panic("claim already paid")
 	}
 	p.ledger = p.ledger.Pay(payment.amount)
-	outstanding = budget.Subtract(outstanding, payment.amount)
+	setOutstanding(p.asset, budget.Subtract(assetOutstanding(p.asset), payment.amount))
 	payment.paid = true
-	coins := chain.Coins{chain.NewCoin(budget.Denom, payment.amount)}
-	banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(cur.Address(), payment.recipient, coins)
+	p.pay(cur, payment)
 	chain.Emit("Withdrawn", "program", number(programID), "lane", lane, "item", number(itemID),
 		"recipient", string(caller), "amount", number(payment.amount))
 }
 
 func PruneClosed(cur realm, programID int64) int64 {
-	p := sponsorProgram(programID, userCaller(cur, false))
+	p := sponsorProgram(programID, callerAddress(cur))
 	if !p.canPrune() {
 		panic("pruning requires an unpruned closed program with no unpaid claims or pending reservations")
 	}
-	runtime.AssertOriginCall()
 	count := int64(0)
 	for _, rule := range p.policies {
 		count = budget.Add(count, int64(rule.items.Size()))
@@ -364,9 +351,9 @@ func requireFloor(floor int64) {
 	}
 }
 
-func requirePolicyPath(path string) {
+func requirePolicyPath(path, self string) {
 	const prefix = "gno.land/r/"
-	if len(path) > 256 || !strings.HasPrefix(path, prefix) || path == packagePath {
+	if len(path) > 256 || !strings.HasPrefix(path, prefix) || path == self {
 		panic("expected a versioned policy realm path")
 	}
 	parts := strings.Split(path[len(prefix):], "/")
@@ -416,11 +403,6 @@ func validPathSegment(part string) bool {
 	return !separator
 }
 
-func (p *program) credit(amount int64) {
-	p.ledger = p.ledger.Fund(amount)
-	outstanding = budget.Add(outstanding, amount)
-}
-
 func (p *program) release(rule *policy, item *reservation, status, event string) {
 	amount := item.payment.amount
 	p.ledger = p.ledger.Release(amount)
@@ -445,13 +427,23 @@ func (p *program) statusAt(height int64) string {
 
 func (p *program) periodAt(height int64) int64 {
 	switch p.status {
-	case Draft:
+	case Draft, Canceled:
 		return 0
 	case Closed:
 		return p.closedPeriod
 	default:
+		if cutoff := p.issuanceCutoff(); height > cutoff {
+			height = cutoff
+		}
 		return budget.PeriodAt(height, p.start, p.periodBlocks)
 	}
+}
+
+func (p *program) issuanceCutoff() int64 {
+	if p.status == IssuanceClosed || p.status == Closed {
+		return p.issueClosedHeight
+	}
+	return p.issueEnd
 }
 
 func (p *program) evaluate(rule *policy, period, amount int64) budget.SpendCheck {
@@ -476,18 +468,18 @@ func (p *program) rule(lane string) *policy {
 	return rule
 }
 
-func (p *program) policyCaller(cur realm) *policy {
+func (p *program) policyCaller(cur realm, lane string) *policy {
+	requireTreasury(cur)
+	requireNoSend()
+	rule := p.rule(lane)
 	caller := cur.Previous()
-	path, addr := caller.PkgPath(), caller.Address()
-	for _, rule := range p.policies {
-		if rule.matches(path, addr) {
-			if !rule.registered {
-				panic("policy is not registered")
-			}
-			return rule
-		}
+	if !rule.matches(caller.PkgPath(), caller.Address()) {
+		panic("caller is not the pinned policy for this lane")
 	}
-	panic("caller is not a pinned policy realm")
+	if !rule.registered {
+		panic("policy is not registered")
+	}
+	return rule
 }
 
 func (rule *policy) matches(path string, addr address) bool {
@@ -564,16 +556,8 @@ func sponsorProgram(id int64, caller address) *program {
 	return p
 }
 
-func fundingAmount() int64 {
-	coins := unsafe.OriginSend()
-	if len(coins) != 1 || coins[0].Denom != budget.Denom || coins[0].Amount <= 0 {
-		panic("attach a positive amount of ugnot")
-	}
-	return coins[0].Amount
-}
-
 func requireTreasury(cur realm) {
-	if !cur.IsCurrent() || cur.PkgPath() != packagePath {
+	if !cur.IsCurrent() || cur.PkgPath() != realmPath {
 		panic("invalid treasury context")
 	}
 }
@@ -584,16 +568,10 @@ func requireNoSend() {
 	}
 }
 
-func userCaller(cur realm, payable bool) address {
+func callerAddress(cur realm) address {
 	requireTreasury(cur)
-	caller := cur.Previous()
-	if !caller.IsUserCall() {
-		panic("direct treasury call required")
-	}
-	if !payable {
-		requireNoSend()
-	}
-	return caller.Address()
+	requireNoSend()
+	return cur.Previous().Address()
 }
 
 func emitItem(event string, programID int64, lane string, item *reservation) {

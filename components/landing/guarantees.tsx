@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, PolicyTile, type IconName } from '@/components/ui'
-import { DEMO, explorerPath, realms } from '@/lib/budget'
+import { explorerPath, formatAmount, realms, transactionLink } from '@/lib/budget'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, RESERVE_FLOOR_PROOF_URL } from './live-program'
 
 const ADVANCE_MS = 6200
 
@@ -18,93 +19,78 @@ const POINTS: GuaranteePoint[] = [
   {
     id: 'shared-cap',
     icon: 'shieldKey',
-    title: 'One balance, zero overspend',
-    body: 'Maintenance and Reimbursements draw from the same available pool. Even if an expense fits its lane cap, Treasury rejects it when shared funds are gone.',
+    title: 'One balance, protected reserve floor',
+    body: 'Every lane draws from the shared balance under its own caps. The Dana Darurat floor protects 100,000 ugnot in live Program #1, and only priority lanes such as Emergency can draw from it.',
     visual: (
-      <div className="trust-stack">
-        <div className="trust-approval-row">
-          <PolicyTile lane="maintenance" />
-          <span className="trust-approval-copy">
-            <strong>Maintenance #1</strong>
-            <small>600,000 ugnot · 2 of 3 votes</small>
-          </span>
-          <span className="trust-action-pill candy-green">Reserved</span>
-        </div>
-        <div className="trust-approval-row">
-          <PolicyTile lane="reimbursements" />
-          <span className="trust-approval-copy">
-            <strong>Expense #1</strong>
-            <small>300,000 ugnot · Finance officer</small>
-          </span>
-          <span className="trust-action-pill candy-amber">Reserved</span>
-        </div>
-        <div className="trust-approval-row is-blocked">
-          <span className="candy-tile candy-red">
-            <Icon name="alert" size={17} />
-          </span>
-          <span className="trust-approval-copy">
-            <strong>Proposed expense · 200,000 ugnot</strong>
-            <small className="mono">shared balance exceeded</small>
-          </span>
-          <span className="trust-blocked-tag mono">Onyx simulation</span>
-        </div>
+      <div className="trust-card-surface trust-ledger-card">
+        <p className="label-mono">Onyx v3 Program #{LIVE_PROGRAM.id} · Dana Darurat</p>
+        <dl className="trust-dl">
+          <div>
+            <dt>Free to reserve</dt>
+            <dd className="mono">{formatAmount(LIVE_FREE_BALANCE)} ugnot</dd>
+          </div>
+          <div>
+            <dt>Protected floor</dt>
+            <dd className="mono">{formatAmount(LIVE_PROGRAM.reserveFloor)} ugnot</dd>
+          </div>
+          <div className="trust-dl-total">
+            <dt>Available balance</dt>
+            <dd className="mono">{formatAmount(LIVE_PROGRAM.balance.available)} ugnot</dd>
+          </div>
+        </dl>
+        <a className="trust-match-banner" href={RESERVE_FLOOR_PROOF_URL}>
+          Verify the reserve floor on Onyx <Icon name="external" size={14} />
+        </a>
       </div>
     ),
   },
   {
-    id: 'expiry',
-    icon: 'refresh',
-    title: 'Expiry and refunds built in',
-    body: 'From the deadline block, anyone can call Expire to release a pending hold. After issuance closes and all holds resolve, finalization creates a refund claim that the sponsor can withdraw.',
+    id: 'approval-rules',
+    icon: 'users',
+    title: 'Distinct approvals and early release',
+    body: 'Maintenance uses quorum, Reimbursements uses dual control, and either Guardian can veto an Emergency proposal during its challenge window. A 1–1 reviewer split releases a milestone hold as soon as quorum becomes impossible.',
     visual: (
-      <div className="trust-card-surface">
-        <ol className="mini-timeline">
-          <li className="mini-step">
-            <span className="mini-step-line" aria-hidden />
-            <span className="mini-step-dot candy-green">
-              <Icon name="tick" size={14} strokeWidth={2.4} />
-            </span>
-            <span className="mini-step-body">
-              <strong>Reserved 100,000 ugnot</strong>
-              <small className="mono">Milestone #2 · Hold window active</small>
-            </span>
-          </li>
-          <li className="mini-step">
-            <span className="mini-step-line" aria-hidden />
-            <span className="mini-step-dot candy-amber">
-              <Icon name="clock" size={14} strokeWidth={2.1} />
-            </span>
-            <span className="mini-step-body">
-              <strong>Observer releases the overdue hold</strong>
-              <small className="mono">Block 1,468,693 · Expire</small>
-            </span>
-          </li>
-          <li className="mini-step">
-            <span className="mini-step-dot candy-green">
-              <Icon name="tick" size={14} strokeWidth={2.4} />
-            </span>
-            <span className="mini-step-body">
-              <strong>Sponsor withdraws the refund</strong>
-              <small className="mono">100,000 ugnot · Block 1,468,695</small>
-            </span>
-          </li>
-        </ol>
+      <div className="trust-stack">
+        <a className="trust-approval-row" href={transactionLink('a4650a5a519b4a9444fe66f03525df7b303895de3fd2dc1c1b16ebf78d1720e4')}>
+          <PolicyTile lane="maintenance" />
+          <span className="trust-approval-copy">
+            <strong>Maintenance quorum</strong>
+            <small>1–1 split with no eligible third reviewer</small>
+          </span>
+          <span className="trust-action-pill candy-violet">Released <Icon name="external" size={12} /></span>
+        </a>
+        <a className="trust-approval-row" href={transactionLink('a934280a4d1829e4bbc4b70a02035f6034c69405efea638297b4303b75e9e0e0')}>
+          <PolicyTile lane="reimbursements" />
+          <span className="trust-approval-copy">
+            <strong>Reimbursements dual control</strong>
+            <small>Finance officer approves the clerk’s expense</small>
+          </span>
+          <span className="trust-action-pill candy-amber">Approved <Icon name="external" size={12} /></span>
+        </a>
+        <a className="trust-approval-row" href={transactionLink('c78bb482a04bd6247165e167bab32c41ceee060296508a36cebed1c090a3bbcb')}>
+          <PolicyTile lane="emergency" kind="optimistic" />
+          <span className="trust-approval-copy">
+            <strong>Emergency challenge</strong>
+            <small>Guardian veto releases the reservation</small>
+          </span>
+          <span className="trust-action-pill candy-teal">Vetoed <Icon name="external" size={12} /></span>
+        </a>
       </div>
     ),
   },
   {
     id: 'evidence',
     icon: 'fileCheck',
-    title: 'Votes reference the submitted evidence',
-    body: 'Reviewers can check the file and nonce privately. Each Vote or Decide call must supply the commitment recorded for that item.',
+    title: 'Private evidence, public commitments',
+    body: 'The browser hashes the file and a nonce locally. Reviewer votes and finance decisions must match the SHA-256 commitment bound to the program, lane, and item.',
     visual: (
       <div className="trust-card-surface trust-evidence-card">
-        <p className="label-mono">Commitment · shared-budget/v1</p>
+        <p className="label-mono">SHA-256 commitment · v3 Program #{LIVE_PROGRAM.id}</p>
         <div className="trust-hash-box mono">
-          <span>program=1 · lane=maintenance · item=1</span>
-          <code>b260d4489a2c90e3b0dab275bbe18d268ec24ceb5b9e7a314d3a7f720e6a29bd</code>
+          <span>Maintenance · Milestone #1</span>
+          <code>7bceb4c383b2c13439169bd340204e4a84fcb1ea808a18cf2b297ed7aee71b72</code>
         </div>
-        <a className="trust-match-banner" href={explorerPath(realms(DEMO.release).maintenance, `${DEMO.program}/1`)}>
+        <a className="trust-match-banner" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
           View the recorded commitment on Onyx <Icon name="external" size={14} />
         </a>
       </div>
@@ -113,29 +99,28 @@ const POINTS: GuaranteePoint[] = [
   {
     id: 'conservation',
     icon: 'lock',
-    title: 'Isolated ledgers, direct payouts',
-    body: 'Every program maintains funded = available + reserved + claimable + paid. Approved recipients keep their withdrawal rights even after the program closes.',
+    title: 'Isolated ledgers, reclaimed deposits',
+    body: 'Each program tracks its funds independently. Once it closes and every claim is paid, the sponsor can call PruneClosed to reclaim the storage deposit while the final ledger stays on-chain.',
     visual: (
       <div className="trust-card-surface trust-ledger-card">
-        <p className="label-mono">Program #1 · Settled invariant</p>
+        <p className="label-mono">Onyx v3 Program #2 · PruneClosed</p>
         <dl className="trust-dl">
           <div>
-            <dt>Maintenance payout</dt>
-            <dd className="mono">600,000 ugnot</dd>
-          </div>
-          <div>
-            <dt>Reimbursement payout</dt>
-            <dd className="mono">300,000 ugnot</dd>
-          </div>
-          <div>
-            <dt>Sponsor refund</dt>
-            <dd className="mono">100,000 ugnot</dd>
-          </div>
-          <div className="trust-dl-total">
-            <dt>Total conserved</dt>
+            <dt>Final ledger retained</dt>
             <dd className="mono">1,000,000 ugnot</dd>
           </div>
+          <div>
+            <dt>Storage change</dt>
+            <dd className="mono">-23,216 B</dd>
+          </div>
+          <div className="trust-dl-total">
+            <dt>Deposit refunded</dt>
+            <dd className="mono">2.32 GNOT</dd>
+          </div>
         </dl>
+        <a className="trust-match-banner" href={transactionLink('0012baadaa51ed465e24c53600bc367e83c608ea98cc57f389fe85469ba2715e')}>
+          Verify the PruneClosed receipt <Icon name="external" size={14} />
+        </a>
       </div>
     ),
   },
@@ -161,7 +146,7 @@ export function GuaranteesSection() {
         <div className="guarantees-copy">
           <div className="section-heading">
             <p className="label-mono">/ Guarantees</p>
-            <h2 className="text-title">Enforced by realms, not by promise.</h2>
+            <h2 className="text-title">What the contracts enforce.</h2>
           </div>
 
           <ul className="guarantees-list">
@@ -199,14 +184,6 @@ export function GuaranteesSection() {
         <div className="guarantees-stage dark-surface">
           <div className="guarantees-dots" aria-hidden />
           <div className="guarantees-glow" aria-hidden />
-          <div className="guarantees-stage-bar mono">
-            <span>
-              / 0{active + 1} — {point.title}
-            </span>
-            <span>
-              {active + 1} / {POINTS.length}
-            </span>
-          </div>
           <div className="guarantees-stage-body">
             <div key={point.id} className="guarantees-stage-enter">
               <div className="guarantees-stage-tilt">{point.visual}</div>

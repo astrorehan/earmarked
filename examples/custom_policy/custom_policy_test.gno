@@ -4,8 +4,8 @@ import (
 	"chain"
 	"testing"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
+	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
 )
 
 func TestMicroGrantCreatesAClaim(cur realm, t *testing.T) {
@@ -14,16 +14,29 @@ func TestMicroGrantCreatesAClaim(cur realm, t *testing.T) {
 	recipient := chain.PackageAddress("recipient")
 	testing.SetOriginCaller(sponsor)
 	testing.SetHeight(100)
-	programID := treasury.CreateProgram(cross(cur), "Community grants", 5000, 20, 20, 5)
-	treasury.AddPolicy(cross(cur), programID, "micro-grants", packagePath, 100000, 25000, false)
+	programID := treasury.CreateProgram(cross(cur), "Community grants", "", 5000, 20, 20, 5, 0)
+	treasury.AddPolicy(cross(cur), programID, "micro-grants", realmPath, 100000, 25000, false)
+	treasury.AddPolicy(cross(cur), programID, "materials", realmPath, 100000, 25000, false)
 	Configure(cross(cur), programID, "micro-grants", approver)
+	Configure(cross(cur), programID, "materials", sponsor)
 	testing.SetOriginSend(chain.Coins{{Denom: budget.Denom, Amount: 50000}})
 	treasury.Open(cross(cur), programID)
 	testing.SetOriginSend(nil)
 	testing.SetOriginCaller(approver)
-	id := ApproveGrant(cross(cur), programID, recipient, 20000, "Seed packets")
+	if err := revive(func() { ApproveGrant(cross(cur), programID, "micro-grants", approver, 1, "") }); err != "approver cannot award their own grant" {
+		t.Fatalf("self-grant outcome: %v", err)
+	}
+	if err := revive(func() { ApproveGrant(cross(cur), programID, "materials", recipient, 1, "") }); err != "only the configured micro-grant approver can award grants" {
+		t.Fatalf("lane authorization outcome: %v", err)
+	}
+	id := ApproveGrant(cross(cur), programID, "micro-grants", recipient, 20000, "Seed packets")
 	claim := treasury.GetClaim(programID, "micro-grants", id)
 	if id != 1 || !claim.Exists || claim.Recipient != recipient || claim.Amount != 20000 || claim.Paid {
 		t.Fatalf("unexpected grant claim: %+v", claim)
+	}
+	testing.SetOriginCaller(sponsor)
+	other := ApproveGrant(cross(cur), programID, "materials", recipient, 5000, "Tools")
+	if other != 1 || treasury.GetClaim(programID, "materials", other).Amount != 5000 {
+		t.Fatal("each pinned lane should allocate its own claim sequence")
 	}
 }

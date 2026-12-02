@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
 import { BrandImage, Icon } from '@/components/ui'
+import { LIVE_PROGRAM_URL } from './live-program'
 
 const METEORS = [
   { left: '8%', delay: '0.2s', duration: '4.6s' },
@@ -72,16 +73,19 @@ export function FinalCta() {
               <span className="cta-coin cta-coin-amber">
                 <Icon name="receipt" size={16} />
               </span>
+              <span className="cta-coin cta-coin-teal">
+                <Icon name="flash" size={16} />
+              </span>
             </span>
           </div>
 
-          <h2 className="text-title">Open the shared treasury.</h2>
+          <h2 className="text-title">Open the v3 treasury.</h2>
           <p>
-            Inspect Program 1’s full Onyx ledger, verify its evidence commitments, or connect Adena
-            to launch a funded program of your own.
+            Inspect the live program’s three spending policies and protected reserve on Onyx.
+            Connect Adena to fund a treasury with your own mix of policies.
           </p>
-          <Link href="/treasury" className="button button-large button-pill final-cta-button">
-            Open the app <Icon name="arrow" />
+          <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button">
+            Inspect live Program #1 <Icon name="arrow" />
           </Link>
         </div>
       </div>

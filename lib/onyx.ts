@@ -62,7 +62,26 @@ export class OnyxError extends Error {
   }
 }
 
-async function queryOnyx(path: string, input: string) {
+class RuntimeScopeError extends OnyxError {}
+
+const inFlightQueries = new Map<string, Promise<string>>()
+const realmsWithoutScopedRuntime = new Set<string>()
+
+async function queryOnyx(path: string, input: string, fresh = false) {
+  const key = JSON.stringify([path, input])
+  if (fresh) {
+    const previous = inFlightQueries.get(key)
+    if (previous) await previous.catch(() => undefined)
+  }
+  const pending = inFlightQueries.get(key)
+  if (pending) return pending
+
+  const request = fetchOnyx(path, input).finally(() => inFlightQueries.delete(key))
+  inFlightQueries.set(key, request)
+  return request
+}
+
+async function fetchOnyx(path: string, input: string) {
   const url = new URL('/abci_query', RPC_URL)
   url.searchParams.set('path', JSON.stringify(path))
   url.searchParams.set('data', `0x${Buffer.from(input, 'utf8').toString('hex')}`)
@@ -71,18 +90,23 @@ async function queryOnyx(path: string, input: string) {
   const body = await response.json()
   const query = body.result?.response
   const reply = query?.ResponseBase
-  if (reply?.Error?.value?.includes('not found') || reply?.Error?.['@type'] === '/vm.InvalidPkgPathError') {
+  const error = reply?.Error
+  const detail = typeof error?.value === 'string' ? error.value : ''
+  if (detail.includes('not found') || error?.['@type'] === '/vm.InvalidPkgPathError') {
     throw new OnyxError('This record could not be found on Onyx.', 404)
   }
-  if (reply?.Error?.value?.includes('program is not accepting reservations')) {
+  if (detail.includes('program is not accepting reservations')) {
     throw new OnyxError('This program is closed to new reservations or the policy needs setup.', 409)
   }
-  if (reply?.Error || !reply?.Data) throw new OnyxError('Onyx could not load this record.')
+  if (detail.includes('name runtime not declared')) {
+    throw new RuntimeScopeError('Onyx did not expose the chain runtime in this realm.')
+  }
+  if (error || !reply?.Data) throw new OnyxError('Onyx could not load this record.')
   return Buffer.from(reply.Data, 'base64').toString('utf8')
 }
 
-async function evaluate(realm: string, expression: string): Promise<Value[]> {
-  const data = await queryOnyx('vm/qeval_json', `${realm}.${expression}`)
+async function evaluate(realm: string, expression: string, fresh = false): Promise<Value[]> {
+  const data = await queryOnyx('vm/qeval_json', `${realm}.${expression}`, fresh)
   const decoded = JSON.parse(data)
   if (!Array.isArray(decoded.results)) throw new OnyxError('Onyx returned an unexpected response.')
   return decoded.results
@@ -277,21 +301,19 @@ function activityPage(value: Value, offset: number, release: Release): ActivityP
 }
 
 export async function getWorkspace(release: Release, id: string): Promise<Workspace> {
+  const treasury = realms(release).treasury
   if (release === '3') {
-    const [[summary, refund, reservations], height] = await Promise.all([
-      evaluate(
-        realms(release).treasury,
-        `func() (ProgramView, ClaimView, [][]ReservationView) {
-          program := GetProgram(${id})
-          pages := make([][]ReservationView, 0, len(program.Policies))
-          for _, policy := range program.Policies {
-            pages = append(pages, ListReservations(${id}, policy.Lane, 0, ${PAGE_SIZE + 1}))
-          }
-          return program, GetClaim(${id}, "refund", 0), pages
-        }()`,
-      ),
-      getChainHeight().catch(() => '0'),
-    ])
+    const { values: [summary, refund, reservations], height } = await evaluateWithHeight(
+      treasury, 3,
+      (height) => `func() (ProgramView, ClaimView, [][]ReservationView, int64) {
+        program := GetProgram(${id})
+        pages := make([][]ReservationView, 0, len(program.Policies))
+        for _, policy := range program.Policies {
+          pages = append(pages, ListReservations(${id}, policy.Lane, 0, ${PAGE_SIZE + 1}))
+        }
+        return program, GetClaim(${id}, "refund", 0), pages, ${height}
+      }()`,
+    )
     const decoded = v3Program(summary)
     const pages = sliceValues(reservations)
     return {
@@ -303,13 +325,14 @@ export async function getWorkspace(release: Release, id: string): Promise<Worksp
       ])),
     }
   }
-  const [[summary, refund, maintenance, reimbursements], height] = await Promise.all([
-    evaluate(
-      realms(release).treasury,
-      `func() (ProgramView, ClaimView, []ReservationView, []ReservationView) { return GetProgram(${id}), GetClaim(${id}, "refund", 0), ListReservations(${id}, "maintenance", 0, ${PAGE_SIZE + 1}), ListReservations(${id}, "reimbursements", 0, ${PAGE_SIZE + 1}) }()`,
-    ),
-    getChainHeight().catch(() => '0'),
-  ])
+  const { values: [summary, refund, maintenance, reimbursements], height } = await evaluateWithHeight(
+    treasury, 4,
+    (height) => `func() (ProgramView, ClaimView, []ReservationView, []ReservationView, int64) {
+      return GetProgram(${id}), GetClaim(${id}, "refund", 0),
+        ListReservations(${id}, "maintenance", 0, ${PAGE_SIZE + 1}),
+        ListReservations(${id}, "reimbursements", 0, ${PAGE_SIZE + 1}), ${height}
+    }()`,
+  )
   return {
     height,
     program: program(summary, release),
@@ -321,15 +344,58 @@ export async function getWorkspace(release: Release, id: string): Promise<Worksp
   }
 }
 
-async function getChainHeight() {
-  const response = await fetch(new URL('/status', RPC_URL), {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(5_000),
-  })
-  if (!response.ok) return '0'
-  const body = await response.json()
-  const height = String(body.result?.sync_info?.latest_block_height ?? '')
+function decodeHeight(value: Value | undefined) {
+  const height = value ? number(value) : '0'
   return isPositiveInt64(height) ? height : '0'
+}
+
+async function getChainHeight(fresh = false) {
+  const runtimeHeight = await evaluate('chain/runtime', 'ChainHeight()', fresh)
+    .then(([value]) => decodeHeight(value))
+    .catch(() => '0')
+  if (runtimeHeight !== '0') return runtimeHeight
+
+  try {
+    const response = await fetch(new URL('/status', RPC_URL), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!response.ok) return '0'
+    const body = await response.json()
+    const height = String(body.result?.sync_info?.latest_block_height ?? '')
+    return isPositiveInt64(height) ? height : '0'
+  } catch {
+    return '0'
+  }
+}
+
+async function evaluateWithHeight(
+  realm: string,
+  heightIndex: number,
+  expression: (height: string) => string,
+) {
+  if (!realmsWithoutScopedRuntime.has(realm)) {
+    try {
+      const values = await evaluate(realm, expression('runtime.ChainHeight()'))
+      const height = decodeHeight(values[heightIndex])
+      if (height !== '0') return { values, height }
+    } catch (error) {
+      if (!(error instanceof RuntimeScopeError)) throw error
+      realmsWithoutScopedRuntime.add(realm)
+    }
+  }
+
+  // Onyx evaluates realm expressions outside the file scope where runtime is imported.
+  // Read the VM height on both sides of the state query and retry if a block advanced.
+  let height = await getChainHeight()
+  for (let attempt = 1; ; attempt++) {
+    const values = await evaluate(realm, expression(height))
+    if (height === '0') return { values, height }
+    const after = await getChainHeight(true)
+    if (height === after) return { values, height }
+    if (after === '0' || attempt === 3) return { values, height: '0' }
+    height = after
+  }
 }
 
 const filters = {
@@ -358,56 +424,89 @@ export async function getActivity(
     const index = reviewers.indexOf(address)
     if (index < 0) return { items: [], next: null }
 
-    const pending = await getActivity(release, id, lane, offset, 'pending')
-    const items = pending.items.filter((item) => item.recipient !== address)
-    if (items.length === 0) return { ...pending, items }
-
-    const decisions = items.map(({ id: item }) =>
-      lane === 'maintenance'
-        ? `GetMilestone(${id}, ${item}).Votes[${index}]`
-        : `GetExpense(${id}, ${item}).Decision`,
-    )
-    const [decisionList] = await evaluate(policy.path, `[]string{${decisions.join(', ')}}`)
-    const votes = sliceValues(decisionList).map(string)
-    return { ...pending, items: items.filter((_, i) => votes[i] === '') }
+    return collectReviewPage(release, id, lane, offset, address, async (items) => {
+      const decisions = items.map(({ id: item }) =>
+        lane === 'maintenance'
+          ? `GetMilestone(${id}, ${item}).Votes[${index}]`
+          : `GetExpense(${id}, ${item}).Decision`,
+      )
+      const [decisionList] = await evaluate(policy.path, `[]string{${decisions.join(', ')}}`)
+      return sliceValues(decisionList).map((vote) => string(vote) === '')
+    })
   }
   if (filter !== 'all') {
-    const condition =
-      filter === 'mine'
-        ? `r.Status == "approved" && !r.Paid && string(r.Recipient) == ${JSON.stringify(address)}`
-        : filter === 'closed' && release === '3'
-          ? `${filters.closed} || r.Status == "canceled"`
-          : filters[filter]
-    const [page, next] = await evaluate(
-      treasury,
-      `func() ([]ReservationView, int64) {
-      rows := []ReservationView{}
-      cursor := int64(${offset})
-      for i := 0; i < 5; i++ {
-        batch := ListReservations(${id}, "${lane}", int(cursor), 20)
-        for _, r := range batch {
-          if ${condition} {
-            if len(rows) == ${PAGE_SIZE} { return rows, cursor }
-            rows = append(rows, r)
-          }
-          cursor++
-        }
-        if len(batch) < 20 { return rows, -1 }
-      }
-      return rows, cursor
-    }()`,
-    )
-    const cursor = Number(number(next))
-    return {
-      items: sliceValues(page).map((row) => reservation(row, release)),
-      next: cursor < 0 ? null : cursor,
-    }
+    const { items, next } = await scanFilteredActivity(release, id, lane, offset, filter, address)
+    return { items, next }
   }
   const [page] = await evaluate(
     treasury,
     `ListReservations(${id}, "${lane}", ${offset}, ${PAGE_SIZE + 1})`,
   )
   return activityPage(page, offset, release)
+}
+
+async function scanFilteredActivity(
+  release: Release, id: string, lane: PolicyLane, offset: number,
+  filter: Exclude<ItemFilter, 'all' | 'review'>, address?: string,
+) {
+  const condition =
+    filter === 'mine'
+      ? `r.Status == "approved" && !r.Paid && string(r.Recipient) == ${JSON.stringify(address ?? '')}`
+      : filter === 'closed' && release === '3'
+        ? `${filters.closed} || r.Status == "canceled"`
+        : filters[filter]
+  const [page, next, positions] = await evaluate(
+    realms(release).treasury,
+    `func() ([]ReservationView, int64, []int64) {
+      rows := []ReservationView{}
+      positions := []int64{}
+      cursor := int64(${offset})
+      for i := 0; i < 25; i++ {
+        batch := ListReservations(${id}, "${lane}", int(cursor), 20)
+        for _, r := range batch {
+          if ${condition} {
+            if len(rows) == ${PAGE_SIZE} { return rows, cursor, positions }
+            rows = append(rows, r)
+            positions = append(positions, cursor)
+          }
+          cursor++
+        }
+        if len(batch) < 20 { return rows, -1, positions }
+      }
+      return rows, cursor, positions
+    }()`,
+  )
+  const cursor = Number(number(next))
+  return {
+    items: sliceValues(page).map((row) => reservation(row, release)),
+    next: cursor < 0 ? null : cursor,
+    positions: sliceValues(positions).map((position) => Number(number(position))),
+  }
+}
+
+async function collectReviewPage(
+  release: Release, id: string, lane: PolicyLane, offset: number, reviewer: string | undefined,
+  check: (items: Reservation[]) => Promise<boolean[]>,
+): Promise<ActivityPage> {
+  const items: Reservation[] = []
+  let next: number | null = offset
+  for (let page = 0; page < 5 && next !== null; page++) {
+    const pending = await scanFilteredActivity(release, id, lane, next, 'pending')
+    const candidates = pending.items
+      .map((item, index) => ({ item, position: pending.positions[index] }))
+      .filter(({ item }) => item.recipient !== reviewer)
+    if (candidates.length > 0) {
+      const eligible = await check(candidates.map(({ item }) => item))
+      for (const [index, { item, position }] of candidates.entries()) {
+        if (!eligible[index]) continue
+        if (items.length === PAGE_SIZE) return { items, next: position }
+        items.push(item)
+      }
+    }
+    next = pending.next
+    if (items.length === PAGE_SIZE) break
+  }
+  return { items, next }
 }
 
 export async function getProgram(release: Release, id: string) {
@@ -856,20 +955,23 @@ async function getV3ReviewQueue(
   const index = (roles.guardians ?? roles.reviewers).indexOf(address)
   if (index < 0) return { items: [], next: null }
 
-  const pending = await getActivity('3', id, lane, offset, 'pending')
-  const items = pending.items.filter((item) => kind === 'optimistic' || item.recipient !== address)
-  if (items.length === 0) return { ...pending, items }
-
-  const height = kind === 'optimistic' ? await getChainHeight() : undefined
-  if (height === '0') throw new OnyxError('Onyx could not confirm the current block height.')
-  const conditions = items.map(({ id: item }) => {
-    const view = `${v3ItemViews[kind]}(${id}, ${item})`
-    if (kind === 'optimistic') return `${view}.ChallengeEnd > ${height}`
-    if (kind === 'reimbursements') return `${view}.Decision == ""`
-    const unvoted = [0, 1, 2].map((seat) => `string(m.Voters[${seat}]) != ${JSON.stringify(address)}`)
-    return `func() bool { m := ${view}; return m.Votes[${index}] == "" && ${unvoted.join(' && ')} }()`
+  return collectReviewPage('3', id, lane, offset, kind === 'optimistic' ? undefined : address, async (items) => {
+    const conditions = items.map(({ id: item }) => {
+      const view = `${v3ItemViews[kind]}(${id}, ${item})`
+      if (kind === 'optimistic') return `${view}.ChallengeEnd > height`
+      if (kind === 'reimbursements') return `${view}.Decision == ""`
+      const unvoted = [0, 1, 2].map((seat) => `string(m.Voters[${seat}]) != ${JSON.stringify(address)}`)
+      return `func() bool { m := ${view}; return m.Votes[${index}] == "" && ${unvoted.join(' && ')} }()`
+    })
+    const matches = `[]bool{${conditions.join(', ')}}`
+    if (kind === 'optimistic') {
+      const { values: [eligible], height } = await evaluateWithHeight(path, 1, (source) =>
+        `func() ([]bool, int64) { height := int64(${source}); return ${matches}, height }()`,
+      )
+      if (height === '0') throw new OnyxError('Onyx could not confirm the current block height.')
+      return sliceValues(eligible).map(boolean)
+    }
+    const [eligible] = await evaluate(path, matches)
+    return sliceValues(eligible).map(boolean)
   })
-  const [eligible] = await evaluate(path, `[]bool{${conditions.join(', ')}}`)
-  const matches = sliceValues(eligible).map(boolean)
-  return { ...pending, items: items.filter((_, index) => matches[index]) }
 }

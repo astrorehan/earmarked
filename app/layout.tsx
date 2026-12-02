@@ -7,10 +7,10 @@ import './dialog.css'
 
 export const metadata: Metadata = {
   title: {
-    default: 'Shared Budget · One treasury, two ways to spend',
+    default: 'Shared Budget · Composable multi-policy treasury on Gno.land',
     template: '%s · Shared Budget',
   },
-  description: 'Fund open-source maintenance and reimbursements from one treasury on Gno.land.',
+  description: 'Compose Quorum, Dual-Control, and Optimistic Challenge-Veto policies in one treasury with a protected emergency reserve on Gno.land Onyx.',
   icons: { icon: '/brand/shared-budget.svg', apple: '/brand/shared-budget.png' },
 }
 

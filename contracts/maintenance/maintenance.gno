@@ -1,4 +1,4 @@
-// Package maintenance requires two independent reviewers to resolve a milestone.
+// Package maintenance resolves milestones with a configurable reviewer quorum.
 package maintenance
 
 import (
@@ -8,90 +8,104 @@ import (
 	"strconv"
 	"strings"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
 	"gno.land/p/moul/txlink/v0"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3"
+	"gno.land/p/nt/avl/v0"
+	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
 )
-
-const packagePath = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/maintenance/v3"
 
 type Roles struct {
 	Lane        string
 	Coordinator address
-	Reviewers   [3]address
+	Reviewers   []address
+	Quorum      int
 }
 
 type milestone struct {
 	digest string
-	votes  [3]string
-	voters [3]address
+	votes  []string
+	voters []address
 }
 
-type program struct {
+type laneConfig struct {
 	roles      Roles
-	milestones map[int64]*milestone
+	milestones *avl.Tree
 }
 
 type MilestoneView struct {
 	Evidence    string
-	Votes       [3]string
-	Voters      [3]address
+	Votes       []string
+	Voters      []address
 	Reservation treasury.ReservationView
+	Pruned      bool
 }
 
-var programs = make(map[int64]*program)
+var (
+	realmPath = unsafe.CurrentRealm().PkgPath()
+	lanes     = avl.NewTree()
+)
 
-func Configure(cur realm, programID int64, lane string, coordinator, r1, r2, r3 address) {
-	caller := userCaller(cur)
-	config := treasury.GetProgram(programID)
-	if config.Sponsor != caller {
+func PolicyPath() string {
+	return realmPath
+}
+
+func Configure(cur realm, programID int64, lane string, coordinator address, reviewersCSV string, quorum int) {
+	if callerAddress(cur) != treasury.GetProgram(programID).Sponsor {
 		panic("only the program sponsor can configure maintenance")
 	}
-	if config.Status != treasury.Draft || programs[programID] != nil {
-		panic("maintenance configuration requires an unconfigured draft")
+	parts := strings.SplitN(reviewersCSV, ",", 8)
+	if len(parts) < 2 || len(parts) > 7 || quorum < 2 || quorum > len(parts) {
+		panic("maintenance requires 2 to 7 reviewers and a quorum of 2 to the reviewer count")
 	}
-	roles := Roles{Lane: lane, Coordinator: coordinator, Reviewers: [3]address{r1, r2, r3}}
+	reviewers := make([]address, len(parts))
+	for i, part := range parts {
+		reviewers[i] = address(strings.TrimSpace(part))
+	}
+	roles := Roles{Lane: lane, Coordinator: coordinator, Reviewers: reviewers, Quorum: quorum}
 	requireRoles(roles)
-	runtime.AssertOriginCall()
 	treasury.RegisterPolicy(cross(cur), programID, lane)
-	programs[programID] = &program{roles: roles, milestones: make(map[int64]*milestone)}
-	chain.Emit("MaintenanceConfigured", "program", number(programID), "lane", lane, "coordinator", string(coordinator))
+	lanes.Set(budget.PolicyLaneKey(programID, lane), &laneConfig{roles: roles, milestones: avl.NewTree()})
+	chain.Emit("MaintenanceConfigured", "program", number(programID), "lane", lane,
+		"coordinator", string(coordinator), "quorum", strconv.Itoa(quorum))
 }
 
-func SubmitMilestone(cur realm, programID int64, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func SubmitMilestone(cur realm, programID int64, lane string, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.roles.Coordinator {
 		panic("only the maintenance coordinator can submit")
+	}
+	item := &milestone{votes: make([]string, len(p.roles.Reviewers)), voters: make([]address, len(p.roles.Reviewers))}
+	if item.deadlocked(p.roles, recipient) {
+		panic("milestone recipient leaves too few eligible reviewers for quorum")
 	}
 	budget.RequireDigest(proofDigest)
 	budget.RequirePositive(holdBlocks)
 	deadline := budget.Add(runtime.ChainHeight(), holdBlocks)
-	runtime.AssertOriginCall()
-	itemID, available := treasury.Reserve(cross(cur), programID, recipient, amount, deadline, memo)
-	lane := p.roles.Lane
+	itemID, available := treasury.Reserve(cross(cur), programID, lane, recipient, amount, deadline, memo)
 	evidence := budget.EvidenceCommitment(programID, lane, itemID, proofDigest)
-	p.milestones[itemID] = &milestone{digest: evidence}
+	item.digest = evidence
+	p.milestones.Set(number(itemID), item)
 	chain.Emit("MilestoneSubmitted", "program", number(programID), "lane", lane, "item", number(itemID),
 		"actor", string(caller), "evidence", evidence)
 	return itemID, available
 }
 
-func Vote(cur realm, programID, itemID int64, evidence string, approve bool) string {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func Vote(cur realm, programID int64, lane string, itemID int64, evidence string, approve bool) string {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	index := p.reviewerIndex(caller)
 	item := p.mustMilestone(itemID)
-	lane := p.roles.Lane
-	reservation := treasury.GetReservation(programID, lane, itemID)
-	if caller == reservation.Recipient {
-		panic("recipient cannot review their own milestone")
-	}
-	if reservation.Status != treasury.Reserved || reservation.ExpiredAtHeight {
-		panic("milestone is no longer open for review")
-	}
+	reservation := openReservation(programID, lane, itemID)
 	if item.digest != evidence {
 		panic("milestone evidence does not match")
+	}
+	if item.deadlocked(p.roles, reservation.Recipient) {
+		releaseDeadlock(cur, programID, lane, itemID)
+		return treasury.Rejected
+	}
+	if caller == reservation.Recipient {
+		panic("recipient cannot review their own milestone")
 	}
 	if item.voted(caller) {
 		panic("reviewer already voted")
@@ -99,7 +113,6 @@ func Vote(cur realm, programID, itemID int64, evidence string, approve bool) str
 	if item.votes[index] != "" {
 		panic("reviewer seat already voted on this milestone")
 	}
-	runtime.AssertOriginCall()
 	vote := treasury.Rejected
 	if approve {
 		vote = treasury.Approved
@@ -109,96 +122,158 @@ func Vote(cur realm, programID, itemID int64, evidence string, approve bool) str
 		"reviewer", string(caller), "decision", vote, "evidence", evidence)
 	approvals, rejections, remaining := item.tally(p.roles.Reviewers, reservation.Recipient)
 	switch {
-	case approvals >= 2:
-		treasury.Approve(cross(cur), programID, itemID)
+	case approvals >= p.roles.Quorum:
+		treasury.Approve(cross(cur), programID, lane, itemID)
 		return treasury.Approved
-	case rejections >= 2:
-		treasury.Reject(cross(cur), programID, itemID)
+	case rejections >= p.roles.Quorum:
+		treasury.Reject(cross(cur), programID, lane, itemID)
 		return treasury.Rejected
-	case approvals+remaining < 2 && rejections+remaining < 2:
-		treasury.Reject(cross(cur), programID, itemID)
-		chain.Emit("MilestoneDeadlocked", "program", number(programID), "lane", lane, "item", number(itemID))
+	case approvals+remaining < p.roles.Quorum && rejections+remaining < p.roles.Quorum:
+		releaseDeadlock(cur, programID, lane, itemID)
 		return treasury.Rejected
 	}
 	return treasury.Reserved
 }
 
-func CancelMilestone(cur realm, programID, itemID int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+// ResolveDeadlock releases an open milestone when neither decision can reach quorum.
+func ResolveDeadlock(cur realm, programID int64, lane string, itemID int64) {
+	callerAddress(cur)
+	p := mustLane(programID, lane)
+	item := p.mustMilestone(itemID)
+	if !item.deadlocked(p.roles, openReservation(programID, lane, itemID).Recipient) {
+		panic("milestone can still reach quorum")
+	}
+	releaseDeadlock(cur, programID, lane, itemID)
+}
+
+func releaseDeadlock(cur realm, programID int64, lane string, itemID int64) {
+	treasury.Reject(cross(cur), programID, lane, itemID)
+	chain.Emit("MilestoneDeadlocked", "program", number(programID), "lane", lane, "item", number(itemID))
+}
+
+func openReservation(programID int64, lane string, itemID int64) treasury.ReservationView {
+	reservation := treasury.GetReservation(programID, lane, itemID)
+	if reservation.Status != treasury.Reserved || reservation.ExpiredAtHeight {
+		panic("milestone is no longer open for review")
+	}
+	return reservation
+}
+
+func CancelMilestone(cur realm, programID int64, lane string, itemID int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.roles.Coordinator {
 		panic("only the maintenance coordinator can cancel")
 	}
-	if p.mustMilestone(itemID).votes != [3]string{} {
+	if p.mustMilestone(itemID).hasVotes() {
 		panic("milestone can only be canceled before a vote")
 	}
-	runtime.AssertOriginCall()
-	treasury.Cancel(cross(cur), programID, itemID)
+	treasury.Cancel(cross(cur), programID, lane, itemID)
 }
 
-func RotateReviewer(cur realm, programID int64, index int, newReviewer address) {
-	caller := userCaller(cur)
+func RotateReviewer(cur realm, programID int64, lane string, index int, newReviewer address) {
+	caller := callerAddress(cur)
 	if treasury.GetProgram(programID).Sponsor != caller {
 		panic("only the program sponsor can rotate reviewers")
 	}
-	p := mustProgram(programID)
+	p := mustLane(programID, lane)
 	if index < 0 || index >= len(p.roles.Reviewers) {
-		panic("reviewer index must be 0 to 2")
+		panic("reviewer index is out of range")
 	}
-	roles := p.roles
+	roles := GetRoles(programID, lane)
 	old := roles.Reviewers[index]
 	roles.Reviewers[index] = newReviewer
 	requireRoles(roles)
-	runtime.AssertOriginCall()
 	p.roles = roles
 	chain.Emit("ReviewerRotated", "program", number(programID), "lane", roles.Lane,
 		"index", strconv.Itoa(index), "old_reviewer", string(old), "reviewer", string(newReviewer))
 }
 
-func GetRoles(programID int64) Roles {
-	return mustProgram(programID).roles
+func RotateCoordinator(cur realm, programID int64, lane string, newCoordinator address) {
+	if callerAddress(cur) != treasury.GetProgram(programID).Sponsor {
+		panic("only the program sponsor can rotate the coordinator")
+	}
+	p := mustLane(programID, lane)
+	roles := p.roles
+	roles.Coordinator = newCoordinator
+	requireRoles(roles)
+	p.roles.Coordinator = newCoordinator
+	chain.Emit("CoordinatorRotated", "program", number(programID), "lane", lane, "coordinator", string(newCoordinator))
 }
 
-func GetMilestone(programID, itemID int64) MilestoneView {
-	p := mustProgram(programID)
+func PruneClosed(cur realm, programID int64, lane string) int64 {
+	caller := callerAddress(cur)
+	program := treasury.GetProgram(programID)
+	if caller != program.Sponsor {
+		panic("only the program sponsor can prune maintenance")
+	}
+	p := mustLane(programID, lane)
+	if program.Status != treasury.Closed || program.Balance.Claimable != 0 ||
+		program.ActiveReservations != 0 || p.milestones == nil {
+		panic("pruning requires an unpruned closed lane with no unpaid claims or pending reservations")
+	}
+	count := int64(p.milestones.Size())
+	p.milestones = nil
+	chain.Emit("MaintenancePruned", "program", number(programID), "lane", lane, "items", number(count))
+	return count
+}
+
+func GetRoles(programID int64, lane string) Roles {
+	roles := mustLane(programID, lane).roles
+	roles.Reviewers = append([]address(nil), roles.Reviewers...)
+	return roles
+}
+
+func GetMilestone(programID int64, lane string, itemID int64) MilestoneView {
+	p := mustLane(programID, lane)
+	if p.milestones == nil || treasury.GetProgram(programID).Pruned {
+		return MilestoneView{Pruned: true}
+	}
 	item := p.mustMilestone(itemID)
-	return MilestoneView{Evidence: item.digest, Votes: item.votes, Voters: item.voters,
-		Reservation: treasury.GetReservation(programID, p.roles.Lane, itemID)}
+	return MilestoneView{Evidence: item.digest, Votes: append([]string(nil), item.votes...),
+		Voters: append([]address(nil), item.voters...), Reservation: treasury.GetReservation(programID, lane, itemID)}
 }
 
 func Render(path string) string {
-	id, itemID := budget.ParsePolicyViewPath(path)
-	p := programs[id]
-	if p == nil {
-		return "# Maintenance\n\nOpen a configured program with `:programID` or a milestone with `:programID/itemID`."
+	program, names, itemID := treasury.PolicyRenderRoute(path, realmPath)
+	if len(names) == 0 {
+		return "# Maintenance\n\nOpen a configured lane with `:programID/lane` or a milestone with `:programID/lane/itemID`."
 	}
-	program := treasury.GetProgram(id)
-	tx := txlink.Realm(packagePath)
-	args := []string{"programID", number(id)}
+	if len(names) > 1 {
+		return "# Maintenance lanes\n\n" + budget.PolicyLaneLinks(realmPath, program.ID, names)
+	}
+	id, lane := program.ID, names[0]
+	p := mustLane(id, lane)
+	tx := txlink.Realm(realmPath)
+	args := []string{"programID", number(id), "lane", lane}
 	if itemID == 0 {
 		var page strings.Builder
 		page.WriteString("# Maintenance · Program " + number(id) + "\n\n**Lane** " + budget.MarkdownText(p.roles.Lane) +
-			" · **Quorum** two eligible reviewers\n\n| Role | Address |\n| --- | --- |\n| Coordinator | " + string(p.roles.Coordinator) + " |\n")
+			" · **Quorum** " + strconv.Itoa(p.roles.Quorum) + " of " + strconv.Itoa(len(p.roles.Reviewers)) + " reviewers\n\n| Role | Address |\n| --- | --- |\n| Coordinator | " + string(p.roles.Coordinator) + " |\n")
 		for i, reviewer := range p.roles.Reviewers {
 			page.WriteString("| Reviewer " + strconv.Itoa(i+1) + " | " + string(reviewer) + " |\n")
 		}
-		page.WriteString("\n[Rotate a reviewer](" + tx.Call("RotateReviewer", args...) + ")")
+		page.WriteString("\n[Rotate a reviewer](" + tx.Call("RotateReviewer", args...) + ") · [Rotate coordinator](" +
+			tx.Call("RotateCoordinator", args...) + ")")
 		if program.Status == treasury.Active {
 			page.WriteString(" · [Submit a milestone](" + tx.Call("SubmitMilestone", args...) + ")")
 		}
+		if program.Status == treasury.Closed && program.Balance.Claimable == 0 && p.milestones != nil {
+			page.WriteString("\n[Prune milestones](" + tx.Call("PruneClosed", args...) + ")")
+		}
 		return page.String() + "\n"
 	}
-	if program.Pruned {
-		return "# Maintenance\n\nThe treasury pruned this program's reservation records."
+	if program.Pruned || p.milestones == nil {
+		return "# Maintenance\n\nMilestone records were pruned."
 	}
-	item := p.milestones[itemID]
+	item := p.milestone(itemID)
 	if item == nil {
 		return "# Maintenance\n\nMilestone not found."
 	}
-	m := GetMilestone(id, itemID)
+	m := GetMilestone(id, lane, itemID)
 	var page strings.Builder
 	page.WriteString("# Milestone " + number(itemID) + "\n\n**Status** " + m.Reservation.Status +
-		" · **Amount** " + budget.FormatUGNOT(m.Reservation.Amount) +
+		" · **Amount** " + budget.MarkdownText(program.FormatAmount(m.Reservation.Amount)) +
 		"\n\n**Memo** " + budget.MarkdownText(m.Reservation.Memo) +
 		"\n\n**Evidence** `" + m.Evidence + "`\n\n| Reviewer seat | Current address | Vote | Signed by |\n| --- | --- | --- | --- |\n")
 	for i, reviewer := range p.roles.Reviewers {
@@ -215,7 +290,11 @@ func Render(path string) string {
 	}
 	if m.Reservation.Status == treasury.Reserved && !m.Reservation.ExpiredAtHeight {
 		args = append(args, "itemID", number(itemID))
-		if m.Votes == [3]string{} {
+		if item.deadlocked(p.roles, m.Reservation.Recipient) {
+			page.WriteString("\n[Resolve deadlock](" + tx.Call("ResolveDeadlock", args...) + ")\n")
+			return page.String()
+		}
+		if !item.hasVotes() {
 			page.WriteString("\n[Cancel milestone](" + tx.Call("CancelMilestone", args...) + ")\n")
 		}
 		args = append(args, "evidence", m.Evidence)
@@ -240,6 +319,15 @@ func requireRoles(roles Roles) {
 	}
 }
 
+func (item *milestone) hasVotes() bool {
+	for _, vote := range item.votes {
+		if vote != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (item *milestone) voted(caller address) bool {
 	for _, voter := range item.voters {
 		if voter == caller {
@@ -250,7 +338,7 @@ func (item *milestone) voted(caller address) bool {
 }
 
 // Votes belong to their signer and occupy a seat even if its reviewer changes.
-func (item *milestone) tally(reviewers [3]address, recipient address) (approvals, rejections, remaining int) {
+func (item *milestone) tally(reviewers []address, recipient address) (approvals, rejections, remaining int) {
 	for i, vote := range item.votes {
 		switch vote {
 		case treasury.Approved:
@@ -266,23 +354,36 @@ func (item *milestone) tally(reviewers [3]address, recipient address) (approvals
 	return
 }
 
-func mustProgram(id int64) *program {
-	p := programs[id]
+func (item *milestone) deadlocked(roles Roles, recipient address) bool {
+	approvals, rejections, remaining := item.tally(roles.Reviewers, recipient)
+	return approvals+remaining < roles.Quorum && rejections+remaining < roles.Quorum
+}
+
+func mustLane(programID int64, lane string) *laneConfig {
+	p, _ := lanes.Get(budget.PolicyLaneKey(programID, lane)).(*laneConfig)
 	if p == nil {
-		panic("maintenance is not configured for this program")
+		panic("maintenance lane is not configured")
 	}
 	return p
 }
 
-func (p *program) mustMilestone(itemID int64) *milestone {
-	item := p.milestones[itemID]
+func (p *laneConfig) milestone(itemID int64) *milestone {
+	if p.milestones == nil {
+		return nil
+	}
+	item, _ := p.milestones.Get(number(itemID)).(*milestone)
+	return item
+}
+
+func (p *laneConfig) mustMilestone(itemID int64) *milestone {
+	item := p.milestone(itemID)
 	if item == nil {
 		panic("milestone not found")
 	}
 	return item
 }
 
-func (p *program) reviewerIndex(caller address) int {
+func (p *laneConfig) reviewerIndex(caller address) int {
 	for i, reviewer := range p.roles.Reviewers {
 		if reviewer == caller {
 			return i
@@ -291,9 +392,9 @@ func (p *program) reviewerIndex(caller address) int {
 	panic("only a registered maintenance reviewer can vote")
 }
 
-func userCaller(cur realm) address {
-	if !cur.IsCurrent() || cur.PkgPath() != packagePath || !cur.Previous().IsUserCall() {
-		panic("direct maintenance call required")
+func callerAddress(cur realm) address {
+	if !cur.IsCurrent() || cur.PkgPath() != realmPath {
+		panic("invalid maintenance context")
 	}
 	if len(unsafe.OriginSend()) != 0 {
 		panic("unexpected attached coins")

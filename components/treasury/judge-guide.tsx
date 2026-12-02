@@ -3,54 +3,84 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Icon } from '@/components/ui'
-import { DEMO, spendingCheckURL } from '@/lib/budget'
+import { DEMO, formatGnot, programURL, spendingCheckURL, V3_DEMO, type Release } from '@/lib/budget'
 import { ProofLink } from './proof-drawer'
 
 const dismissalKey = 'shared-budget-onyx-tour-dismissed'
 
-const steps = [
+const settledSteps = [
   {
     title: 'One fund, two committees',
     body: 'Available funds can be reserved. Reserved funds are held for a decision. Claimable funds can be withdrawn. Paid funds have left the treasury.',
-    section: ['See the balance', '#balance-title'],
+    links: [['See the balance', '#balance-title']],
     proofs: [[DEMO.fundingTx, 'Inspect the funding receipt']],
   },
   {
     title: 'Reservations protect the shared balance',
     body: 'Both lanes held 900,000 of 1,000,000 ugnot. A further 200,000 ugnot expense fit its policy caps, but the Onyx simulation hit the shared balance limit.',
-    section: ['Try the recorded spending check', spendingCheckURL('200000')],
+    links: [['Try the recorded spending check', spendingCheckURL('200000')]],
     proofs: [[DEMO.maintenanceHoldTx, 'Inspect the milestone hold'], [DEMO.reserveTx, 'Inspect the expense hold']],
   },
   {
     title: 'Each policy has its own approval rule',
     body: 'Maintenance needed two of three eligible reviewers. Reimbursements needed the finance officer, who cannot receive an expense.',
-    section: ['See the spending policies', '#policies-title'],
+    links: [['See the spending policies', '#policies-title']],
     proofs: [[DEMO.firstVoteTx, 'Inspect the first vote'], [DEMO.quorumTx, 'Inspect the quorum vote'], [DEMO.expenseDecisionTx, 'Inspect the finance decision']],
   },
   {
     title: 'Every ugnot is accounted for',
     body: 'The recipients withdrew 600,000 and 300,000 ugnot. The sponsor withdrew the 100,000 ugnot refund. Funded equals available plus reserved, claimable, and paid.',
-    section: ['See the program activity', '#activity'],
+    links: [['See the program activity', '#activity']],
     proofs: [[DEMO.payoutTx, 'Inspect the milestone payout'], [DEMO.expensePayoutTx, 'Inspect the expense payout'], [DEMO.refundTx, 'Inspect the sponsor refund']],
   },
 ] as const
 
-export function JudgeGuide({ onInspect }: { onInspect: (hash: string) => void }) {
+const liveSteps = [
+  {
+    title: 'One fund with a protected reserve floor',
+    body: `${V3_DEMO.title} was funded with 1.00 GNOT. The ${formatGnot(V3_DEMO.reserveFloor)} reserve floor protects Dana Darurat for the Emergency lane.`,
+    links: [['See the protected reserve', '#balance-title']],
+    proofs: [[V3_DEMO.openTx, 'Inspect the funding receipt']],
+  },
+  {
+    title: 'Competing lanes in real time',
+    body: 'Maintenance is holding 500,000 ugnot while it awaits a second reviewer vote. Reimbursements approved and paid a 300,000 ugnot expense from the same fund.',
+    links: [['See the reservations', '#activity']],
+    proofs: [[V3_DEMO.milestoneHoldTx, 'Inspect the milestone hold'], [V3_DEMO.firstVoteTx, 'Inspect the first vote']],
+  },
+  {
+    title: 'Test on-chain CheckSpend',
+    body: 'Enter 150,000 ugnot in the spending check. The reserve floor blocks Reimbursements at that amount. Switch to Emergency to see an allowed result.',
+    links: [['Try the live spending check', '#live-spending-check']],
+    proofs: [],
+  },
+  {
+    title: 'Full lifecycle proof and storage refund',
+    body: 'Verify the 300,000 ugnot payout, then open Program #2 to trace a reviewer deadlock, a guardian veto, settlement, and the storage refund after pruning.',
+    links: [['Open v3 Program #2', programURL(V3_DEMO.release, V3_DEMO.program2)], ['Try the lifecycle in Sandbox', '/treasury?mode=sandbox']],
+    proofs: [[V3_DEMO.expensePayoutTx, 'Inspect the expense payout'], [V3_DEMO.pruneTx, 'Inspect pruning and the storage refund']],
+  },
+] as const
+
+export function JudgeGuide({ release, onInspect }: { release: Release; onInspect: (hash: string) => void }) {
+  const live = release === '3'
+  const key = live ? `${dismissalKey}-v3` : dismissalKey
+  const steps = live ? liveSteps : settledSteps
   const [visible, setVisible] = useState(false)
   const [step, setStep] = useState(0)
 
   useEffect(() => {
     try {
-      setVisible(localStorage.getItem(dismissalKey) !== 'true')
+      setVisible(localStorage.getItem(key) !== 'true')
     } catch {
       setVisible(true)
     }
-  }, [])
+  }, [key])
 
   function dismiss() {
     setVisible(false)
     try {
-      localStorage.setItem(dismissalKey, 'true')
+      localStorage.setItem(key, 'true')
     } catch {
       // The tour stays dismissed in this tab when storage is unavailable.
     }
@@ -63,7 +93,7 @@ export function JudgeGuide({ onInspect }: { onInspect: (hash: string) => void })
       <div className="judge-guide-top">
         <div>
           <span className="candy-tile candy-green"><Icon name="layers" size={17} /></span>
-          <span className="label-mono">Settled showcase · step {step + 1} of {steps.length}</span>
+          <span className="label-mono">{live ? 'Live v3 showcase' : 'Settled showcase'} · step {step + 1} of {steps.length}</span>
         </div>
         <button className="quiet-link" type="button" onClick={dismiss}>
           Skip tour <Icon name="close" size={15} />
@@ -75,7 +105,9 @@ export function JudgeGuide({ onInspect }: { onInspect: (hash: string) => void })
       </div>
       <div className="judge-guide-footer">
         <div className="judge-guide-links">
-          <Link className="quiet-link" href={current.section[1]}>{current.section[0]} <Icon name="arrow" size={15} /></Link>
+          {current.links.map(([label, href]) => (
+            <Link className="quiet-link" key={href} href={href}>{label} <Icon name="arrow" size={15} /></Link>
+          ))}
           {current.proofs.map(([hash, label]) => (
             <ProofLink className="quiet-link" key={hash} hash={hash} onInspect={onInspect}>
               <Icon name="receipt" size={16} /> {label}

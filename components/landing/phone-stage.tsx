@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
-import { Amount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { AMOUNT_STATES, DEMO, formatAmount, LANES, percentageOf, POLICIES, programURL } from '@/lib/budget'
+import { CURRENT_RELEASE, formatAmount, percentageOf, policyInfo } from '@/lib/budget'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const PHONE_WIDTH = 433
 const PHONE_HEIGHT = 882
@@ -19,8 +19,22 @@ const HEIGHT_PCT = (SCREEN_HEIGHT / PHONE_HEIGHT) * 100
 const RADIUS_H = (SCREEN_RADIUS / SCREEN_WIDTH) * 100
 const RADIUS_V = (SCREEN_RADIUS / SCREEN_HEIGHT) * 100
 
-const amountStates = Object.keys(AMOUNT_STATES) as (keyof typeof AMOUNT_STATES)[]
-const demoURL = programURL(DEMO.release, DEMO.program)
+const availableAmounts = [
+  { state: 'available', label: 'Free balance', amount: LIVE_FREE_BALANCE },
+  { state: 'reserve-floor', label: 'Protected floor', amount: LIVE_PROGRAM.reserveFloor },
+]
+
+const allocation = [
+  ...availableAmounts,
+  { state: 'reserved', amount: LIVE_PROGRAM.balance.reserved },
+  { state: 'paid', amount: LIVE_PROGRAM.balance.paid },
+]
+
+const policyRows = [
+  { lane: 'maintenance', kind: 'maintenance', rule: '2-of-3 quorum', value: formatAmount(LIVE_PROGRAM.balance.reserved), status: 'ugnot held' },
+  { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance officer', value: formatAmount(LIVE_PROGRAM.balance.paid), status: 'ugnot paid' },
+  { lane: 'emergency', kind: 'optimistic', rule: 'Challenge-veto', value: 'Priority', status: 'Floor access' },
+] as const
 
 type FanCardData = {
   key: string
@@ -32,22 +46,20 @@ type FanCardData = {
   rot: number
   top: number
   side: 'left' | 'right'
-  href?: string
   icon: ReactNode
 }
 
 const FAN_CARDS: FanCardData[] = [
   {
     key: 'funded',
-    title: 'Program #1',
+    title: `Program #${LIVE_PROGRAM.id}`,
     sub: 'Sponsor deposit',
-    value: '1,000,000',
-    meta: 'Block 1,468,589',
+    value: formatAmount(LIVE_PROGRAM.balance.funded),
+    meta: 'ugnot funded',
     x: -348,
     rot: 2.2,
     top: 86,
     side: 'left',
-    href: demoURL,
     icon: (
       <span className="fan-badge fan-badge-emerald">
         <BrandImage brand="shared-budget" size={24} />
@@ -57,40 +69,37 @@ const FAN_CARDS: FanCardData[] = [
   {
     key: 'maintenance',
     title: 'Maintenance',
-    sub: '2 of 3 votes',
-    value: formatAmount(DEMO.maintenance),
-    meta: 'ugnot reserved',
+    sub: '2-of-3 quorum',
+    value: formatAmount(LIVE_PROGRAM.balance.reserved),
+    meta: 'ugnot held',
     x: -406,
     rot: -5.5,
     top: 224,
     side: 'left',
-    href: programURL(DEMO.release, DEMO.program, { lane: 'maintenance', id: '1' }),
     icon: <PolicyTile lane="maintenance" />,
   },
   {
     key: 'reimbursements',
     title: 'Reimbursements',
     sub: 'Finance officer',
-    value: formatAmount(DEMO.reimbursements),
-    meta: 'ugnot reserved',
+    value: formatAmount(LIVE_PROGRAM.balance.paid),
+    meta: 'ugnot paid',
     x: -336,
     rot: 1.4,
     top: 372,
     side: 'left',
-    href: programURL(DEMO.release, DEMO.program, { lane: 'reimbursements', id: '1' }),
     icon: <PolicyTile lane="reimbursements" />,
   },
   {
     key: 'available',
     title: 'Available',
     sub: 'Shared balance',
-    value: formatAmount(DEMO.balance.available),
-    meta: 'ugnot left',
+    value: formatAmount(LIVE_PROGRAM.balance.available),
+    meta: 'ugnot available',
     x: 350,
     rot: 2,
     top: 74,
     side: 'right',
-    href: demoURL,
     icon: (
       <span className="fan-badge fan-badge-paper">
         <BrandImage brand="gno-land" size={22} />
@@ -98,38 +107,32 @@ const FAN_CARDS: FanCardData[] = [
     ),
   },
   {
-    key: 'evidence',
-    title: 'Evidence hash',
-    sub: 'SHA-256 bound',
-    value: 'Recorded',
-    meta: 'Off-chain proof',
+    key: 'reserve',
+    title: 'Protected floor',
+    sub: 'Dana Darurat',
+    value: formatAmount(LIVE_PROGRAM.reserveFloor),
+    meta: 'ugnot protected',
     x: 398,
     rot: -2.4,
     top: 214,
     side: 'right',
-    href: programURL(DEMO.release, DEMO.program, { lane: 'maintenance', id: '1' }),
     icon: (
-      <span className="candy-tile candy-green">
-        <Icon name="shieldKey" size={17} />
+      <span className="candy-tile candy-teal">
+        <Icon name="lock" size={17} />
       </span>
     ),
   },
   {
-    key: 'refund',
-    title: 'Refund',
-    sub: 'Unused balance',
-    value: '100,000',
-    meta: 'Sponsor withdrew',
+    key: 'emergency',
+    title: 'Emergency',
+    sub: 'Challenge-veto',
+    value: 'Priority',
+    meta: 'Floor access',
     x: 336,
     rot: 4.5,
     top: 360,
     side: 'right',
-    href: demoURL,
-    icon: (
-      <span className="candy-tile candy-ink">
-        <Icon name="check" size={17} />
-      </span>
-    ),
+    icon: <PolicyTile lane="emergency" kind="optimistic" />,
   },
 ]
 
@@ -143,18 +146,19 @@ function PhoneScreen() {
         </span>
         <span className="phone-live-chip">
           <span className="amount-dot dot-green" />
-          Onyx · v{DEMO.release}
+          Onyx · v{CURRENT_RELEASE}
         </span>
       </div>
 
       <div className="phone-card">
+        <strong className="phone-program-name">{LIVE_PROGRAM.title}</strong>
         <div className="phone-card-head">
-          <span className="phone-kicker">Available to reserve</span>
-          <span className="phone-program-tag mono">Program #{DEMO.program}</span>
+          <span className="phone-kicker">Available balance</span>
+          <span className="phone-program-tag mono">Program #{LIVE_PROGRAM.id}</span>
         </div>
 
         <div className="phone-balance-row">
-          <strong className="phone-amount mono">{formatAmount(DEMO.balance.available)}</strong>
+          <strong className="phone-amount mono">{formatAmount(LIVE_PROGRAM.balance.available)}</strong>
           <span className="phone-unit">
             <BrandImage brand="gno-land" size={12} />
             ugnot
@@ -163,26 +167,27 @@ function PhoneScreen() {
 
         <div className="phone-subrow">
           <span>Total funded</span>
-          <span className="mono">{formatAmount(DEMO.balance.funded)} ugnot</span>
+          <span className="mono">{formatAmount(LIVE_PROGRAM.balance.funded)} ugnot</span>
         </div>
 
         <div className="phone-bar" aria-hidden>
-          {amountStates.map((state) => {
-            const share = percentageOf(DEMO.balance[state], DEMO.balance.funded)
-            return share > 0 ? (
-              <span key={state} className={`allocation-${state}`} style={{ flexGrow: share }} />
-            ) : null
-          })}
+          {allocation.map(({ state, amount }) => (
+            <span
+              key={state}
+              className={`allocation-${state}`}
+              style={{ flexGrow: percentageOf(amount, LIVE_PROGRAM.balance.funded) }}
+            />
+          ))}
         </div>
 
         <div className="phone-legend">
-          {amountStates.map((state) => (
+          {availableAmounts.map(({ state, label, amount }) => (
             <div key={state} className={`allocation-${state}`}>
               <span className="phone-legend-key">
-                <span className="amount-dot" />
-                {AMOUNT_STATES[state].label}
+                <span className="amount-dot" aria-hidden />
+                {label}
               </span>
-              <span className="mono">{formatAmount(DEMO.balance[state])}</span>
+              <span className="mono">{formatAmount(amount)}</span>
             </div>
           ))}
         </div>
@@ -190,28 +195,28 @@ function PhoneScreen() {
 
       <div className="phone-section-bar">
         <span className="phone-kicker">/ Policies</span>
-        <span className="phone-live-text">2 active holds</span>
+        <span className="phone-live-text">3 lanes</span>
       </div>
 
       <div className="phone-policy-stack">
-        {LANES.map((lane) => (
+        {policyRows.map(({ lane, kind, rule, value, status }) => (
           <div key={lane} className="phone-policy-item" data-lane={lane}>
-            <PolicyTile lane={lane} />
+            <PolicyTile lane={lane} kind={kind} />
             <span className="phone-policy-copy">
-              <strong>{POLICIES[lane].title}</strong>
-              <small>{POLICIES[lane].rule}</small>
+              <strong>{policyInfo(lane, kind).title}</strong>
+              <small>{rule}</small>
             </span>
             <span className="phone-policy-amount mono">
-              <Amount value={DEMO[lane]} />
-              <small>ugnot</small>
+              {value}
+              <small>{status}</small>
             </span>
           </div>
         ))}
       </div>
 
       <div className="phone-cta-bar">
-        <Icon name="wallet" size={13} />
-        <span>Explore Program #{DEMO.program}</span>
+        <span>Inspect live Program #{LIVE_PROGRAM.id}</span>
+        <Icon name="arrow" size={13} />
       </div>
     </div>
   )
@@ -302,8 +307,20 @@ export function HeroStage() {
       <div className="hero-aura" aria-hidden />
 
       {FAN_CARDS.map((card, i) => {
-        const inner = (
-          <>
+        const style = {
+          top: `${card.top}px`,
+          '--fan-x': `${card.x}px`,
+          '--fan-rot': `${card.rot}deg`,
+          animationDelay: `${0.32 + i * 0.08}s`,
+        } as CSSProperties
+
+        return (
+          <Link
+            key={card.key}
+            href={LIVE_PROGRAM_URL}
+            className={`fan-card fan-card-${card.side}`}
+            style={style}
+          >
             {card.icon}
             <span className="fan-card-meta">
               <strong>{card.title}</strong>
@@ -313,37 +330,14 @@ export function HeroStage() {
               <strong>{card.value}</strong>
               <small>{card.meta}</small>
             </span>
-          </>
-        )
-
-        const style = {
-          top: `${card.top}px`,
-          '--fan-x': `${card.x}px`,
-          '--fan-rot': `${card.rot}deg`,
-          animationDelay: `${0.32 + i * 0.08}s`,
-        } as CSSProperties
-
-        return card.href ? (
-          <Link
-            key={card.key}
-            href={card.href}
-            className={`fan-card fan-card-${card.side}`}
-            style={style}
-            aria-label={`${card.title}: ${card.value} ${card.meta}`}
-          >
-            {inner}
           </Link>
-        ) : (
-          <div key={card.key} className={`fan-card fan-card-${card.side}`} style={style}>
-            {inner}
-          </div>
         )
       })}
 
       <Link
-        href={demoURL}
+        href={LIVE_PROGRAM_URL}
         className="hero-phone-anchor"
-        aria-label={`Explore Program ${DEMO.program} in the treasury`}
+        aria-label={`Inspect live Program #${LIVE_PROGRAM.id}, ${LIVE_PROGRAM.title}`}
       >
         <div className="hero-phone-rise">
           <PhoneFrame>

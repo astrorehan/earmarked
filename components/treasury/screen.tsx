@@ -7,7 +7,7 @@ import { LedgerOverview, PolicyRow } from '@/components/budget-card'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { addPolicy, createProgram, fundProgram, type Action } from '@/lib/actions'
+import { addPolicy, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
 import {
   canOpenProgram,
   CHAIN_ID,
@@ -28,13 +28,14 @@ import {
   realms,
   STATUS_LABELS,
   transactionLink,
+  V3_DEMO,
   type PolicyLane,
   type ProgramRoles,
   type Release,
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
-import { adena, readWallet, type Receipt, type WalletAccount } from '@/lib/wallet'
+import { adena, readWallet, signBatch, type Receipt, type WalletAccount } from '@/lib/wallet'
 import { Activity } from './activity'
 import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
@@ -50,7 +51,7 @@ import { useReceipts } from './transactions'
 
 type Overlay =
   | { type: 'select' }
-  | { type: 'wallet'; after?: Action; address?: string }
+  | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string }
   | { type: 'program' | 'refund' | 'period'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
   | { type: 'action'; action: Action; account: WalletAccount }
@@ -198,6 +199,25 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const canFund =
     program && sponsor && (program.status === 'active' || canOpenProgram(program))
   const canAdd = sponsor && program?.release === '3' && program.status === 'draft' && policies.length < MAX_POLICIES
+  const canQuickAdd = canAdd && policies.length < 3
+  const pendingDraftTransaction = canQuickAdd && receipts.some((receipt) =>
+    receipt.release === '3' && receipt.program === program?.id && receipt.method === 'AddPolicy' && receipt.status === 'submitted',
+  )
+  const quickAddStatus = pendingDraftTransaction
+    ? 'Waiting for Onyx confirmation.'
+    : canQuickAdd && loading ? 'Refreshing draft policies…' : undefined
+
+  async function quickAddPolicies() {
+    if (!canQuickAdd || quickAddStatus || !program || !account) return
+    if (account.chainId !== CHAIN_ID) {
+      setOverlay({ type: 'wallet', returnToProgram: programKey })
+      return
+    }
+    const calls = standardPoliciesBatch(program)
+    if (!calls.length) throw new Error('The standard policy lanes and realms are already in use.')
+    completeAction(await signBatch(calls, account.address))
+  }
+
   const policyToConfigure =
     sponsor && program?.status === 'draft'
       ? policies.find((policy) => !policy.registered)?.lane
@@ -300,8 +320,10 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
           </div>
         </div>
 
-        {!account && id === DEMO.program && release === DEMO.release && validId && (
-          <JudgeGuide onInspect={inspect} />
+        {!account && validId && (
+          (release === V3_DEMO.release && id === V3_DEMO.program) || (release === DEMO.release && id === DEMO.program)
+        ) && (
+          <JudgeGuide key={release} release={release} onInspect={inspect} />
         )}
         <div className="workspace-grid">
           <section
@@ -323,15 +345,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 <p>{emptyError}</p>
               </div>
             ) : program ? (
-              <>
-                <LedgerOverview balance={program.balance} />
-                {program.reserveFloor !== undefined && (
-                  <p className="reserve-floor-chip">
-                    <Icon name="shield" size={16} /> Protected reserve floor
-                    <span className="mono">{formatAmount(program.reserveFloor)} ugnot</span>
-                  </p>
-                )}
-              </>
+              <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} />
             ) : (
               <Skeleton label="Reading program balance…" variant="ledger" />
             )}
@@ -504,13 +518,15 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
         <WalletDialog
           account={account}
           onAccount={updateAccount}
-          onClose={() => setOverlay(undefined)}
+          onClose={() => setOverlay(visibleOverlay.returnToProgram === programKey ? { type: 'program', key: programKey } : undefined)}
           onReady={(next) => {
             if (
               visibleOverlay.after &&
               (!visibleOverlay.address || visibleOverlay.address === next.address)
             ) {
               setOverlay({ type: 'action', action: visibleOverlay.after, account: next })
+            } else if (visibleOverlay.returnToProgram === programKey) {
+              setOverlay({ type: 'program', key: programKey })
             } else setOverlay(undefined)
           }}
         />
@@ -524,7 +540,12 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
         />
       )}
       {visibleOverlay?.type === 'program' && context && (
-        <ProgramDialog {...context} onPolicy={openPolicy} />
+        <ProgramDialog
+          {...context}
+          onPolicy={openPolicy}
+          onQuickAddPolicies={canQuickAdd ? quickAddPolicies : undefined}
+          quickAddStatus={quickAddStatus}
+        />
       )}
       {visibleOverlay?.type === 'period' && program && (
         <PeriodDialog program={program} onClose={closeDialog} />

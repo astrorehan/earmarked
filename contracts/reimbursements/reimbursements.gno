@@ -7,12 +7,11 @@ import (
 	"chain/runtime/unsafe"
 	"strconv"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
 	"gno.land/p/moul/txlink/v0"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3"
+	"gno.land/p/nt/avl/v0"
+	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
 )
-
-const packagePath = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v3"
 
 type Roles struct {
 	Lane           string
@@ -25,42 +24,42 @@ type expense struct {
 	decision string
 }
 
-type program struct {
+type laneConfig struct {
 	roles    Roles
-	expenses map[int64]*expense
+	expenses *avl.Tree
 }
 
 type ExpenseView struct {
+	Pruned      bool
 	Evidence    string
 	Decision    string
 	Reservation treasury.ReservationView
 }
 
-var programs = make(map[int64]*program)
+var (
+	realmPath = unsafe.CurrentRealm().PkgPath()
+	lanes     = avl.NewTree()
+)
 
 func Configure(cur realm, programID int64, lane string, clerk, financeOfficer address) {
-	caller := userCaller(cur)
+	caller := callerAddress(cur)
 	config := treasury.GetProgram(programID)
 	if config.Sponsor != caller {
 		panic("only the program sponsor can configure reimbursements")
 	}
-	if config.Status != treasury.Draft || programs[programID] != nil {
-		panic("reimbursements configuration requires an unconfigured draft")
-	}
 	requireRoles(clerk, financeOfficer)
-	runtime.AssertOriginCall()
 	treasury.RegisterPolicy(cross(cur), programID, lane)
-	programs[programID] = &program{
+	lanes.Set(budget.PolicyLaneKey(programID, lane), &laneConfig{
 		roles:    Roles{Lane: lane, Clerk: clerk, FinanceOfficer: financeOfficer},
-		expenses: make(map[int64]*expense),
-	}
+		expenses: avl.NewTree(),
+	})
 	chain.Emit("ReimbursementsConfigured", "program", number(programID), "lane", lane,
 		"clerk", string(clerk), "finance", string(financeOfficer))
 }
 
-func SubmitExpense(cur realm, programID int64, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func SubmitExpense(cur realm, programID int64, lane string, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.roles.Clerk {
 		panic("only the expense clerk can submit")
 	}
@@ -70,19 +69,17 @@ func SubmitExpense(cur realm, programID int64, recipient address, amount, holdBl
 	budget.RequireDigest(proofDigest)
 	budget.RequirePositive(holdBlocks)
 	deadline := budget.Add(runtime.ChainHeight(), holdBlocks)
-	runtime.AssertOriginCall()
-	itemID, available := treasury.Reserve(cross(cur), programID, recipient, amount, deadline, memo)
-	lane := p.roles.Lane
+	itemID, available := treasury.Reserve(cross(cur), programID, lane, recipient, amount, deadline, memo)
 	evidence := budget.EvidenceCommitment(programID, lane, itemID, proofDigest)
-	p.expenses[itemID] = &expense{digest: evidence}
+	p.expenses.Set(number(itemID), &expense{digest: evidence})
 	chain.Emit("ExpenseSubmitted", "program", number(programID), "lane", lane, "item", number(itemID),
 		"actor", string(caller), "evidence", evidence)
 	return itemID, available
 }
 
-func Decide(cur realm, programID, itemID int64, evidence string, approve bool) string {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func Decide(cur realm, programID int64, lane string, itemID int64, evidence string, approve bool) string {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.roles.FinanceOfficer {
 		panic("only the finance officer can decide")
 	}
@@ -96,12 +93,11 @@ func Decide(cur realm, programID, itemID int64, evidence string, approve bool) s
 	if caller == treasury.GetReservation(programID, p.roles.Lane, itemID).Recipient {
 		panic("finance officer cannot be the recipient")
 	}
-	runtime.AssertOriginCall()
 	if approve {
-		treasury.Approve(cross(cur), programID, itemID)
+		treasury.Approve(cross(cur), programID, lane, itemID)
 		item.decision = treasury.Approved
 	} else {
-		treasury.Reject(cross(cur), programID, itemID)
+		treasury.Reject(cross(cur), programID, lane, itemID)
 		item.decision = treasury.Rejected
 	}
 	chain.Emit("ExpenseDecided", "program", number(programID), "lane", p.roles.Lane, "item", number(itemID),
@@ -109,52 +105,73 @@ func Decide(cur realm, programID, itemID int64, evidence string, approve bool) s
 	return item.decision
 }
 
-func CancelExpense(cur realm, programID, itemID int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func CancelExpense(cur realm, programID int64, lane string, itemID int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.roles.Clerk {
 		panic("only the expense clerk can cancel")
 	}
 	if p.mustExpense(itemID).decision != "" {
 		panic("expense already decided")
 	}
-	runtime.AssertOriginCall()
-	treasury.Cancel(cross(cur), programID, itemID)
+	treasury.Cancel(cross(cur), programID, lane, itemID)
 }
 
-func RotateRoles(cur realm, programID int64, clerk, financeOfficer address) {
-	caller := userCaller(cur)
+func RotateRoles(cur realm, programID int64, lane string, clerk, financeOfficer address) {
+	caller := callerAddress(cur)
 	if treasury.GetProgram(programID).Sponsor != caller {
 		panic("only the program sponsor can rotate reimbursement roles")
 	}
 	requireRoles(clerk, financeOfficer)
-	p := mustProgram(programID)
-	runtime.AssertOriginCall()
+	p := mustLane(programID, lane)
 	p.roles.Clerk, p.roles.FinanceOfficer = clerk, financeOfficer
 	chain.Emit("RolesRotated", "program", number(programID), "lane", p.roles.Lane,
 		"clerk", string(clerk), "finance", string(financeOfficer))
 }
 
-func GetRoles(programID int64) Roles {
-	return mustProgram(programID).roles
+func GetRoles(programID int64, lane string) Roles {
+	return mustLane(programID, lane).roles
 }
 
-func GetExpense(programID, itemID int64) ExpenseView {
-	p := mustProgram(programID)
+func PruneClosed(cur realm, programID int64, lane string) int64 {
+	caller := callerAddress(cur)
+	program := treasury.GetProgram(programID)
+	if caller != program.Sponsor {
+		panic("only the program sponsor can prune reimbursements")
+	}
+	p := mustLane(programID, lane)
+	if program.Status != treasury.Closed || program.Balance.Claimable != 0 ||
+		program.ActiveReservations != 0 || p.expenses == nil {
+		panic("pruning requires an unpruned closed lane with no unpaid claims or pending reservations")
+	}
+	count := int64(p.expenses.Size())
+	p.expenses = nil
+	chain.Emit("ReimbursementsPruned", "program", number(programID), "lane", lane, "items", number(count))
+	return count
+}
+
+func GetExpense(programID int64, lane string, itemID int64) ExpenseView {
+	p := mustLane(programID, lane)
+	if p.expenses == nil || treasury.GetProgram(programID).Pruned {
+		return ExpenseView{Pruned: true}
+	}
 	item := p.mustExpense(itemID)
 	return ExpenseView{Evidence: item.digest, Decision: item.decision,
-		Reservation: treasury.GetReservation(programID, p.roles.Lane, itemID)}
+		Reservation: treasury.GetReservation(programID, lane, itemID)}
 }
 
 func Render(path string) string {
-	id, itemID := budget.ParsePolicyViewPath(path)
-	p := programs[id]
-	if p == nil {
-		return "# Reimbursements\n\nOpen a configured program with `:programID` or an expense with `:programID/itemID`."
+	program, names, itemID := treasury.PolicyRenderRoute(path, realmPath)
+	if len(names) == 0 {
+		return "# Reimbursements\n\nOpen a configured lane with `:programID/lane` or a expense with `:programID/lane/itemID`."
 	}
-	program := treasury.GetProgram(id)
-	tx := txlink.Realm(packagePath)
-	args := []string{"programID", number(id)}
+	if len(names) > 1 {
+		return "# Reimbursements lanes\n\n" + budget.PolicyLaneLinks(realmPath, program.ID, names)
+	}
+	id, lane := program.ID, names[0]
+	p := mustLane(id, lane)
+	tx := txlink.Realm(realmPath)
+	args := []string{"programID", number(id), "lane", lane}
 	if itemID == 0 {
 		page := "# Reimbursements · Program " + number(id) + "\n\n**Lane** " + budget.MarkdownText(p.roles.Lane) +
 			"\n\n| Role | Address |\n| --- | --- |\n| Expense clerk | " + string(p.roles.Clerk) +
@@ -163,18 +180,21 @@ func Render(path string) string {
 		if program.Status == treasury.Active {
 			page += " · [Submit an expense](" + tx.Call("SubmitExpense", args...) + ")"
 		}
+		if program.Status == treasury.Closed && program.Balance.Claimable == 0 && p.expenses != nil {
+			page += " · [Prune expenses](" + tx.Call("PruneClosed", args...) + ")"
+		}
 		return page + "\n"
 	}
-	if program.Pruned {
-		return "# Reimbursements\n\nThe treasury pruned this program's reservation records."
+	if program.Pruned || p.expenses == nil {
+		return "# Reimbursements\n\nExpense records were pruned."
 	}
-	if p.expenses[itemID] == nil {
+	if p.expense(itemID) == nil {
 		return "# Reimbursements\n\nExpense not found."
 	}
-	expense := GetExpense(id, itemID)
+	expense := GetExpense(id, lane, itemID)
 	reservation := expense.Reservation
 	page := "# Expense " + number(itemID) + "\n\n**Status** " + reservation.Status +
-		" · **Amount** " + budget.FormatUGNOT(reservation.Amount) +
+		" · **Amount** " + budget.MarkdownText(program.FormatAmount(reservation.Amount)) +
 		"\n\n**Memo** " + budget.MarkdownText(reservation.Memo) + "\n\n**Evidence** `" + expense.Evidence + "`\n"
 	if reservation.Status != treasury.Reserved || reservation.ExpiredAtHeight {
 		return page
@@ -197,25 +217,33 @@ func requireRoles(clerk, financeOfficer address) {
 	}
 }
 
-func mustProgram(id int64) *program {
-	p := programs[id]
+func mustLane(programID int64, lane string) *laneConfig {
+	p, _ := lanes.Get(budget.PolicyLaneKey(programID, lane)).(*laneConfig)
 	if p == nil {
-		panic("reimbursements is not configured for this program")
+		panic("reimbursements lane is not configured")
 	}
 	return p
 }
 
-func (p *program) mustExpense(itemID int64) *expense {
-	item := p.expenses[itemID]
+func (p *laneConfig) expense(itemID int64) *expense {
+	if p.expenses == nil {
+		return nil
+	}
+	item, _ := p.expenses.Get(number(itemID)).(*expense)
+	return item
+}
+
+func (p *laneConfig) mustExpense(itemID int64) *expense {
+	item := p.expense(itemID)
 	if item == nil {
 		panic("expense not found")
 	}
 	return item
 }
 
-func userCaller(cur realm) address {
-	if !cur.IsCurrent() || cur.PkgPath() != packagePath || !cur.Previous().IsUserCall() {
-		panic("direct reimbursements call required")
+func callerAddress(cur realm) address {
+	if !cur.IsCurrent() || cur.PkgPath() != realmPath {
+		panic("invalid reimbursements context")
 	}
 	if len(unsafe.OriginSend()) != 0 {
 		panic("unexpected attached coins")

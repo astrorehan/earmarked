@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   addPolicy, cancelItem, configurePolicy, createProgram, decideItem, pruneClosed, readFields,
-  rotateGuardian, rotateReviewer, rotateRoles, settleProposal, submitItem, updateReserveFloor,
-  vetoProposal, type Action,
+  rotateGuardian, rotateReviewer, rotateRoles, settleProposal, standardPoliciesBatch, submitItem,
+  updateReserveFloor, vetoProposal, V3_POLICY_PRESETS, type Action,
 } from '../lib/actions'
 import {
-  CHAIN_ID, CURRENT_RELEASE, DEMO, isPolicyLane, isPolicyRealmPath, isRealmPath, programURL,
-  realms, RELEASES, RPC_URL, STATUS_LABELS, type Program, type Reservation,
+  CHAIN_ID, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
+  MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, RPC_URL, STATUS_LABELS, transactionLink,
+  V3_DEMO, type Program, type Reservation, type SpendCheckResult,
 } from '../lib/budget'
 import { evidenceCommitment, generateNonce, proofDigest } from '../lib/evidence'
 import { needsConfirmation, reconcileReceipt, restoreReceipts } from '../lib/receipts'
-import { gnokeyCommand, signCall, type Receipt } from '../lib/wallet'
+import { onChainSpendView } from '../lib/spending'
+import { gnokeyCommand, signBatch, signCall, type Call, type Receipt } from '../lib/wallet'
 
 test('proof digest uses nonce bytes and commitment binds the original program, lane and item', async () => {
   const nonce = generateNonce()
@@ -131,6 +134,7 @@ const program: Program = {
   activeReservations: '1', balance: { funded: '1000', available: '500', reserved: '500', claimable: '0', paid: '0' },
   policies: Object.fromEntries(policies.map((policy) => [policy.lane, policy])), policyList: policies,
 }
+const draft: Program = { ...program, status: 'draft', policies: {}, policyList: [] }
 const proposal: Reservation = {
   id: '6', lane: 'emergency', recipient: clerk, amount: '230', period: '0', deadline: '40', memo: 'Pump repair',
   status: 'reserved', canExpire: false, paid: false,
@@ -162,6 +166,72 @@ test('v3 is selectable with explicit dynamic lane links and the showcase uses v2
   assert.match(paths.optimistic, /\/optimistic\/v3$/)
 })
 
+test('v3 demo links point to the verified Program 1 and Program 2 receipts', () => {
+  const { program, release, title, reserveFloor, program2, ...receipts } = V3_DEMO
+  assert.deepEqual([program, release, title, reserveFloor, program2], ['1', '3', 'Gno Core Q4 Shared Grant', '100000', '2'])
+  assert.deepEqual(Object.keys(receipts), [
+    'openTx', 'milestoneHoldTx', 'firstVoteTx', 'expenseHoldTx', 'expenseDecisionTx',
+    'expensePayoutTx', 'deadlockTx', 'vetoTx', 'settleTx', 'pruneTx',
+  ])
+  const docs = readFileSync(new URL('../docs/ONYX.md', import.meta.url), 'utf8')
+  const blocks = [
+    '1,552,724', '1,552,725', '1,552,726', '1,552,727', '1,552,728',
+    '1,552,729', '1,552,759', '1,552,761', '1,552,767', '1,552,772',
+  ]
+  for (const [index, hash] of Object.values(receipts).entries()) {
+    assert.match(hash, /^[a-f0-9]{64}$/)
+    assert.ok(docs.includes(`[${blocks[index]}](${transactionLink(hash)})`))
+  }
+  assert.equal(new Set(Object.values(receipts)).size, 10)
+})
+
+test('block durations use the Onyx estimate and switch to readable units', () => {
+  assert.equal(formatBlocksDuration('0'), '~0 sec')
+  assert.equal(formatBlocksDuration('10'), '~25 sec')
+  assert.equal(formatBlocksDuration('24'), '~1 min')
+  assert.equal(formatBlocksDuration('300'), '~13 min')
+  assert.equal(formatBlocksDuration('3000'), '~2.1 hours')
+  assert.equal(formatBlocksDuration('300000'), '~8.7 days')
+  assert.equal(formatBlocksDuration(''), '')
+})
+
+test('GNOT inputs convert to ugnot exactly and reject malformed decimal amounts', () => {
+  assert.equal(parseGnotToUgnot('0'), '0')
+  assert.equal(parseGnotToUgnot('0.000000'), '0')
+  assert.equal(parseGnotToUgnot('0.000001'), '1')
+  assert.equal(parseGnotToUgnot('0.5'), '500000')
+  assert.equal(parseGnotToUgnot(' 1.25 '), '1250000')
+  assert.equal(parseGnotToUgnot('02.000001'), '2000001')
+  assert.equal(parseGnotToUgnot('9223372036854.775807'), '9223372036854775807')
+  for (const invalid of ['', '.5', '1.', '+1', '-0', '-1.25', '1,000', '1e2', '1 2', '0.0000001', '1.2.3']) {
+    assert.equal(parseGnotToUgnot(invalid), null, invalid)
+  }
+})
+
+test('on-chain spending shows four protected limits and highlights the exact reported constraint', () => {
+  const result: SpendCheckResult = {
+    allowed: false, amount: '275', maxAllowed: '100', shortfall: '175',
+    bindingConstraint: 'shared_balance', itemRoom: '600', periodRoom: '400', poolRoom: '100',
+  }
+  const shared = onChainSpendView(result, true, '200')
+  assert.deepEqual(shared.limits, [
+    { key: 'item_cap', room: 600n },
+    { key: 'period_cap', room: 400n },
+    { key: 'shared_balance', room: 200n },
+    { key: 'reserve_floor', room: 100n },
+  ])
+  assert.equal(shared.highlight, 'shared_balance')
+  assert.equal(shared.shortfall, 175n)
+  assert.equal(shared.maxAllowed, 100n)
+  const floor = onChainSpendView({ ...result, bindingConstraint: 'reserve_floor' }, true, '200')
+  assert.equal(floor.highlight, 'reserve_floor')
+  const allowed = onChainSpendView({ ...result, allowed: true, bindingConstraint: '', shortfall: '0' }, true, '200')
+  assert.equal(allowed.highlight, 'reserve_floor')
+  assert.equal(allowed.bindingConstraint, null)
+  assert.equal(onChainSpendView(result, true).limits.length, 3)
+  assert.deepEqual(onChainSpendView(result, false, '200').limits.map(({ key }) => key), ['item_cap', 'period_cap', 'shared_balance'])
+})
+
 test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order', () => {
   const schedule = { periodBlocks: '300', issueBlocks: '1800', holdBlocks: '100' }
   const create = createProgram('3')
@@ -175,8 +245,10 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
   assert.deepEqual(prepare(create, { reserveFloor: '0', ...schedule }).args, ['', '0', '300', '1800', '100'])
   assert.throws(() => prepare(create, { reserveFloor: '-1', ...schedule }), /reserve floor/i)
 
-  const draft = { ...program, status: 'draft' as const, policies: {}, policyList: [] }
   const add = addPolicy(draft)
+  const sample = new FormData()
+  for (const field of add.fields!) sample.set(field.name, field.example ?? field.defaultValue ?? '')
+  assert.deepEqual(add.prepare(readFields(sample, add.fields!)).args.slice(3, 5), ['500000', '300000'])
   const settings = { lane: 'emergency', policyPath: paths.optimistic, periodCap: '250', itemCap: '100' }
   const policy = prepare(add, { ...settings, canBreachFloor: 'true' })
   assert.deepEqual(policy, {
@@ -187,6 +259,98 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
   assert.equal(prepare(add, settings).args.at(-1), 'false')
   assert.throws(() => prepare(add, { ...settings, itemCap: '251' }), /item cap/)
   assert.throws(() => prepare(addPolicy(program), settings), /unused lane/)
+})
+
+test('standard policy setup returns the applicable v3 draft calls in preset order', () => {
+  const calls = standardPoliciesBatch(draft)
+  const expected = [
+    ['12', 'maintenance', paths.maintenance, '800000', '600000', 'false'],
+    ['12', 'reimbursements', paths.reimbursements, '500000', '300000', 'false'],
+    ['12', 'emergency', paths.optimistic, '400000', '250000', 'true'],
+  ]
+  assert.deepEqual(calls, expected.map((args) => ({
+    realm: paths.treasury, method: 'AddPolicy', release: '3', program: '12', args,
+  })))
+  assert.deepEqual(V3_POLICY_PRESETS.map(({ id, lane }) => [id, lane]), [
+    ['maintenance', 'maintenance'], ['reimbursements', 'reimbursements'], ['emergency', 'emergency'],
+  ])
+
+  const partial = { ...draft, policyList: policies.slice(0, 2) }
+  assert.deepEqual(standardPoliciesBatch(partial), [calls[2]])
+  assert.deepEqual(standardPoliciesBatch({ ...draft, policyList: policies }), [])
+  assert.deepEqual(standardPoliciesBatch(program), [])
+  assert.deepEqual(standardPoliciesBatch({ ...draft, release: '2' }), [])
+  const custom = Array.from({ length: MAX_POLICIES - 1 }, (_, i) => ({
+    ...policyCap, lane: `custom-${i}`, path: `gno.land/r/team/policy${i}/v1`,
+  }))
+  assert.deepEqual(standardPoliciesBatch({ ...draft, policyList: custom }), [calls[0]])
+})
+
+test('Adena signs an entire batch with one prompt and the sum of each call budget', async (t) => {
+  const response = (data: unknown) => ({ status: 'success', data })
+  const hash = '4d'.repeat(32)
+  const contract = t.mock.fn(async (_tx: unknown, _options: unknown) => response({
+    hash, height: '1552700', deliver_tx: { ResponseBase: { Events: [] } },
+  }))
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original)
+    else Reflect.deleteProperty(globalThis, 'window')
+  })
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      adena: {
+        GetNetwork: async () => response({ chainId: CHAIN_ID }),
+        GetAccount: async () => response({ chainId: CHAIN_ID, address: sponsor }),
+        DoContract: contract,
+      },
+    },
+  })
+  const presets = standardPoliciesBatch(draft)
+  await assert.rejects(signBatch([], sponsor), /at least one action/)
+  await assert.rejects(signBatch(presets, clerk), /wallet account changed/i)
+  assert.equal(contract.mock.callCount(), 0)
+
+  const receipt = await signBatch(presets, sponsor)
+  assert.equal(contract.mock.callCount(), 1)
+  assert.deepEqual(receipt, { hash, release: '3', program: '12', method: 'AddPolicy', status: 'confirmed' })
+  assert.deepEqual(contract.mock.calls[0].arguments, [{
+    messages: presets.map((call) => ({
+      type: '/vm.m_call',
+      value: { caller: sponsor, send: '', max_deposit: '2000000ugnot', pkg_path: call.realm, func: call.method, args: call.args },
+    })),
+    gasFee: 126_000, gasWanted: 108_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+  }, { isVisibleResult: false }])
+
+  const vote: Call = { realm: paths.maintenance, method: 'Vote', args: ['12', '6', proof, 'true'], release: '3', program: '12' }
+  const fund: Call = { realm: paths.treasury, method: 'Fund', args: ['12'], amount: '10', release: '3', program: '12' }
+  await signBatch([vote, fund], sponsor)
+  assert.equal(contract.mock.callCount(), 2)
+  assert.deepEqual(contract.mock.calls[1].arguments[0], {
+    messages: [
+      {
+        type: '/vm.m_call',
+        value: { caller: sponsor, send: '', max_deposit: '500000ugnot', pkg_path: vote.realm, func: vote.method, args: vote.args },
+      },
+      {
+        type: '/vm.m_call',
+        value: { caller: sponsor, send: '10ugnot', max_deposit: '2000000ugnot', pkg_path: fund.realm, func: fund.method, args: fund.args },
+      },
+    ],
+    gasFee: 70_000, gasWanted: 60_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+  })
+})
+
+test('gnokey uses lower gas and deposits for lightweight actions and higher limits for storage', () => {
+  const command = (method: string) => gnokeyCommand({ realm: paths.treasury, method, release: '3', args: [] }, sponsor)
+  for (const method of ['Vote', 'Withdraw', 'Expire', 'Settle', 'CancelMilestone', 'CancelExpense', 'CancelProposal']) {
+    assert.match(command(method), /-gas-fee 28000ugnot -gas-wanted 24000000 -max-deposit 500000ugnot/)
+  }
+  assert.match(command('PruneClosed'), /-gas-fee 35000ugnot -gas-wanted 30000000 -max-deposit 500000ugnot/)
+  for (const method of ['CreateProgram', 'AddPolicy', 'SubmitExpense', 'SubmitMilestone', 'Propose']) {
+    assert.match(command(method), /-gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot/)
+  }
 })
 
 test('v3 Configure and role rotation calls use lane aliases and the contract seat indices', () => {

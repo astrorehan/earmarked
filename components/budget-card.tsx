@@ -31,12 +31,26 @@ export function CoinAmount({ value, className = '' }: { value: string; className
 
 const amountStates = Object.keys(AMOUNT_STATES) as (keyof typeof AMOUNT_STATES)[]
 
-export function LedgerOverview({ balance }: { balance: Ledger }) {
+export function LedgerOverview({ balance, reserveFloor }: { balance: Ledger; reserveFloor?: string }) {
+  const floor = BigInt(reserveFloor ?? '0')
+  const available = BigInt(balance.available)
+  const funded = Number(balance.funded)
+  const allocations: { state: string; label: string; value: string }[] = amountStates.map((state) => ({
+    state, label: AMOUNT_STATES[state].label, value: balance[state],
+  }))
+  if (floor > 0n) {
+    const protectedAmount = available < floor ? available : floor
+    allocations.splice(0, 1,
+      { state: 'available', label: 'Available (free)', value: String(available - protectedAmount) },
+      { state: 'reserve-floor', label: 'Protected reserve floor', value: String(protectedAmount) },
+    )
+  }
+
   return (
     <div className="ledger">
       <dl className="ledger-balances">
         <div className="ledger-available">
-          <dt className="label-mono">Available to reserve</dt>
+          <dt className="label-mono">{floor > 0n ? 'Available balance' : 'Available to reserve'}</dt>
           <dd><CoinAmount value={balance.available} /></dd>
         </div>
         <div className="ledger-funded">
@@ -47,24 +61,27 @@ export function LedgerOverview({ balance }: { balance: Ledger }) {
       <div className="ledger-allocation">
         <p className="label-mono">Treasury allocation</p>
         <div className="allocation-bar" aria-hidden>
-          {amountStates.map((state) => {
-              const share = percentageOf(balance[state], balance.funded)
-              return share > 0 ? (
-                <span key={state} className={`allocation-${state}`} style={{ flexGrow: share }} />
-              ) : null
-            })}
+          {allocations.map(({ state, value }) => {
+            const share = funded > 0 ? (100 * Number(value)) / funded : 0
+            return share > 0 ? (
+              <span key={state} className={`allocation-${state}`} style={{ flexGrow: share }} />
+            ) : null
+          })}
         </div>
-        <dl className="allocation-legend">
-          {amountStates.map((state) => (
+        <dl className="allocation-legend" data-reserve-floor={floor > 0n || undefined}>
+          {allocations.map(({ state, label, value }) => (
             <div key={state} className={`allocation-${state}`} tabIndex={0}>
               <dt>
-                <span className="amount-dot" aria-hidden />
-                {AMOUNT_STATES[state].label}
+                {state === 'reserve-floor' ? <Icon name="shield" size={15} /> : <span className="amount-dot" aria-hidden />}
+                {label}
               </dt>
-              <dd><CoinAmount value={balance[state]} /></dd>
+              <dd><CoinAmount value={value} /></dd>
             </div>
           ))}
         </dl>
+        {floor > available && (
+          <p className="ledger-floor-target muted">Reserve floor target {formatGnot(String(floor))}</p>
+        )}
       </div>
     </div>
   )

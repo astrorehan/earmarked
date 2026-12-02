@@ -89,7 +89,9 @@ test('transaction lookup reports pending and discovers a confirmed v2 program by
   const fetch = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ error: { message: 'not found' } }),
   )
-  assert.deepEqual(await (await request(`view=transaction&hash=${hash}`)).json(), {
+  const pending = await request(`view=transaction&hash=${hash}`)
+  assert.equal(pending.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await pending.json(), {
     status: 'submitted',
     id: null,
   })
@@ -110,7 +112,9 @@ test('transaction lookup reports pending and discovers a confirmed v2 program by
       },
     }),
   )
-  assert.deepEqual(await (await request(`view=transaction&hash=${hash}`)).json(), {
+  const confirmed = await request(`view=transaction&hash=${hash.toUpperCase()}`)
+  assert.equal(confirmed.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await confirmed.json(), {
     status: 'confirmed',
     id: '9',
     release: '2',
@@ -141,6 +145,7 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
   })
   const response = await request(`view=proof&hash=${DEMO.payoutTx.toUpperCase()}`)
   assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=300')
   const result = await response.json()
   assert.equal(result.status, 'success')
   assert.equal(result.hash, DEMO.payoutTx)
@@ -191,9 +196,13 @@ test('proof endpoint validates the hash and reports missing and rejected transac
     error: { message: 'Internal error', data: 'tx not found' },
   }))
   const hash = 'a1'.repeat(32)
-  assert.equal((await request('view=proof&hash=wrong')).status, 400)
+  const invalid = await request('view=proof&hash=wrong')
+  assert.equal(invalid.status, 400)
+  assert.equal(invalid.headers.get('cache-control'), 'no-store')
   assert.equal(fetch.mock.callCount(), 0)
-  assert.equal((await request(`view=proof&hash=${hash}`)).status, 404)
+  const missing = await request(`view=proof&hash=${hash}`)
+  assert.equal(missing.status, 404)
+  assert.equal(missing.headers.get('cache-control'), 'no-store')
   fetch.mock.mockImplementation(async () => Response.json({
     result: {
       height: '1468630',
@@ -202,7 +211,9 @@ test('proof endpoint validates the hash and reports missing and rejected transac
       ] } },
     },
   }))
-  const body = await (await request(`view=proof&hash=${hash}`)).json()
+  const rejected = await request(`view=proof&hash=${hash}`)
+  assert.equal(rejected.headers.get('cache-control'), 'public, max-age=300')
+  const body = await rejected.json()
   assert.equal(body.status, 'error')
   assert.equal(body.error, 'shared balance exceeded')
   assert.deepEqual(body.transfers, [])
@@ -293,7 +304,7 @@ test('wallet directory finds a finance officer from the confirmed policy configu
   assert.deepEqual(await response.json(), { ids: ['9'], next: null })
 })
 
-test('review queue hides items that the assigned reviewer received or already decided', async (t) => {
+test('legacy review queue continues past a page of self-review and previously decided items', async (t) => {
   const reserved = (id: number, recipient: string) =>
     record(
       gnoNumber(id),
@@ -306,28 +317,32 @@ test('review queue hides items that the assigned reviewer received or already de
       gnoNumber(0, '4'),
       gnoNumber(0, '4'),
     )
+  const offsets: number[] = []
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const url = new URL(input)
     const expression = Buffer.from(url.searchParams.get('data')!.slice(2), 'hex').toString()
     if (expression === `${realms('2').treasury}.GetProgram(9)`) return qeval(programRecord())
     if (expression.includes('GetRoles(9)')) return qeval(gnoAddress(clerk), gnoAddress(officer))
     if (expression.includes('ListReservations(9')) {
-      return qeval(
-        list(reserved(1, officer), reserved(2, sponsor), reserved(3, sponsor)),
-        gnoNumber(-1),
-      )
+      const offset = Number(/cursor := int64\((\d+)\)/.exec(expression)?.[1])
+      offsets.push(offset)
+      if (offset === 0) {
+        return qeval(list(reserved(1, officer), reserved(2, sponsor)), gnoNumber(500), list(gnoNumber(0), gnoNumber(20)))
+      }
+      assert.equal(offset, 500)
+      return qeval(list(reserved(3, sponsor)), gnoNumber(-1), list(gnoNumber(512)))
     }
-    assert.match(
-      expression,
-      /\[\]string\{GetExpense\(9, 2\).Decision, GetExpense\(9, 3\).Decision\}/,
-    )
-    return qeval(list(gnoString('approved'), gnoString('')))
+    if (expression === `${customPolicy}.[]string{GetExpense(9, 2).Decision}`) return qeval(list(gnoString('approved')))
+    assert.equal(expression, `${customPolicy}.[]string{GetExpense(9, 3).Decision}`)
+    return qeval(list(gnoString('')))
   })
   const response = await request(
     `view=activity&release=2&program=9&lane=reimbursements&filter=review&address=${officer}`,
   )
   assert.equal(response.status, 200)
-  const { items } = await response.json()
+  const { items, next } = await response.json()
+  assert.deepEqual(offsets, [0, 500])
+  assert.equal(next, null)
   assert.deepEqual(
     items.map((item: { id: string }) => item.id),
     ['3'],
@@ -375,22 +390,26 @@ function rpcInput(input: URL | string) {
 
 test('v3 workspace decodes the complete ProgramView, dynamic reservation pages, ClaimView and memos', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    if (new URL(input).pathname === '/status') {
-      return Response.json({ result: { sync_info: { latest_block_height: '175' } } })
-    }
+    assert.equal(new URL(input).pathname, '/abci_query')
     const { data } = rpcInput(input)
     assert.ok(data.startsWith(`${v3.treasury}.`))
     assert.match(data, /GetProgram\(9\)/)
     assert.match(data, /GetClaim\(9, "refund", 0\)/)
     assert.match(data, /range program\.Policies/)
     assert.match(data, /ListReservations\(9, policy\.Lane, 0, 7\)/)
-    return qeval(v3ProgramRecord(), record(gnoBoolean(true), gnoAddress(sponsor), gnoNumber(800), gnoBoolean(true)),
-      list(list(), list(), list(v3Reservation()), list(v3Reservation({ lane: 'micro-grants', status: 'approved', memo: 'Garden supplies', paid: true }))))
+    assert.match(data, /pages, runtime\.ChainHeight\(\)/)
+    return qeval(
+      v3ProgramRecord(),
+      record(gnoBoolean(true), gnoAddress(sponsor), gnoNumber(800), gnoBoolean(true)),
+      list(list(), list(), list(v3Reservation()), list(v3Reservation({ lane: 'micro-grants', status: 'approved', memo: 'Garden supplies', paid: true }))),
+      gnoNumber(175),
+    )
   })
   const response = await request('release=3&program=9')
   assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
   const result = await response.json()
-  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(fetch.mock.callCount(), 1)
   assert.equal(result.height, '175')
   assert.deepEqual(result.program, {
     id: '9', release: '3', title: 'Operations and relief', sponsor, status: 'closed', reserveFloor: '125',
@@ -408,6 +427,73 @@ test('v3 workspace decodes the complete ProgramView, dynamic reservation pages, 
   })
   assert.equal(result.activity['micro-grants'].items[0].paid, true)
   assert.equal(result.activity['micro-grants'].items[0].memo, 'Garden supplies')
+})
+
+const emptyClaim = () => record(gnoBoolean(false), gnoAddress(''), gnoNumber(0), gnoBoolean(false))
+
+function runtimeScopeError() {
+  return Response.json({ result: { response: { ResponseBase: { Error: { value: 'name runtime not declared' } } } } })
+}
+
+test('legacy workspaces read the chain height from the same query as the program and reservations', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    assert.equal(new URL(input).pathname, '/abci_query')
+    const { data } = rpcInput(input)
+    assert.match(data, /ListReservations\(9, "reimbursements", 0, 7\), runtime\.ChainHeight\(\)/)
+    return qeval(programRecord(), emptyClaim(), list(), list(), gnoNumber(173))
+  })
+  for (const release of ['1', '2']) {
+    const response = await request(`release=${release}&program=9`)
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.equal(result.height, '173')
+    assert.equal(result.program.release, release)
+  }
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('workspace retries when the runtime height changes during a snapshot read', async (t) => {
+  const heights = [175, 176, 176]
+  const snapshots: number[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    assert.equal(new URL(input).pathname, '/abci_query')
+    const { data } = rpcInput(input)
+    if (data === 'chain/runtime.ChainHeight()') {
+      const height = heights.shift()
+      assert.ok(height)
+      return qeval(gnoNumber(height))
+    }
+    if (data.includes('runtime.ChainHeight()')) return runtimeScopeError()
+    const height = Number(/pages, (\d+)/.exec(data)?.[1])
+    snapshots.push(height)
+    return qeval(v3ProgramRecord({ pruned: height === 176 }), emptyClaim(), list(list(), list(), list(), list()), gnoNumber(height))
+  })
+  const response = await request('release=3&program=9')
+  assert.equal(response.status, 200)
+  const workspace = await response.json()
+  assert.deepEqual(snapshots, [175, 176])
+  assert.deepEqual(heights, [])
+  assert.equal(workspace.height, '176')
+  assert.equal(workspace.program.pruned, true)
+})
+
+test('workspace uses status when the embedded and standalone runtime heights are unavailable', async (t) => {
+  let statusCalls = 0
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (new URL(input).pathname === '/status') {
+      statusCalls++
+      return Response.json({ result: { sync_info: { latest_block_height: '180' } } })
+    }
+    const { data } = rpcInput(input)
+    if (data === 'chain/runtime.ChainHeight()') return qeval(gnoNumber(0))
+    if (data.includes('runtime.ChainHeight()')) return qeval(programRecord(), emptyClaim(), list(), list())
+    assert.match(data, /ListReservations\(9, "reimbursements", 0, 7\), 180/)
+    return qeval(programRecord(), emptyClaim(), list(), list(), gnoNumber(180))
+  })
+  const response = await request('release=2&program=9')
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).height, '180')
+  assert.equal(statusCalls, 2)
 })
 
 test('v3 native program directory preserves its before cursor and reports pruned programs', async (t) => {
@@ -517,6 +603,103 @@ test('v3 item and policy reads follow the pinned realm and decode optimistic cha
   })
 })
 
+test('v3 review queue fills across sparse pages and resumes at the first omitted reservation', async (t) => {
+  const offsets: number[] = []
+  const pages = new Map([
+    [0, { ids: [1, 2], positions: [4, 30], next: 500 }],
+    [500, { ids: [3, 4, 5, 6], positions: [502, 503, 505, 507], next: 1000 }],
+    [1000, { ids: [7, 8, 9, 10], positions: [1003, 1008, 1010, 1020], next: -1 }],
+    [1010, { ids: [9, 10], positions: [1010, 1020], next: -1 }],
+  ])
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data === `${v3.treasury}.GetProgram(9)`) return qeval(v3ProgramRecord({ status: 'active' }))
+    if (data.includes('GetRoles(9)')) {
+      return qeval(record(gnoString('repairs'), gnoAddress(sponsor), array(gnoAddress(clerk), gnoAddress(officer), gnoAddress(sponsor))))
+    }
+    if (data.includes('ListReservations(9, "repairs"')) {
+      const offset = Number(/cursor := int64\((\d+)\)/.exec(data)?.[1])
+      offsets.push(offset)
+      assert.match(data, /i < 25; i\+\+/)
+      const page = pages.get(offset)
+      assert.ok(page)
+      return qeval(
+        list(...page.ids.map((id) => v3Reservation({ id, lane: 'repairs', status: 'reserved', recipient: id === 1 ? officer : clerk }))),
+        gnoNumber(page.next),
+        list(...page.positions.map((position) => gnoNumber(position))),
+      )
+    }
+    assert.match(data, /m\.Votes\[1\] == ""/)
+    assert.ok(data.includes(`string(m.Voters[0]) != "${officer}"`))
+    const ids = [...data.matchAll(/GetMilestone\(9, (\d+)\)/g)].map((match) => Number(match[1]))
+    assert.ok(ids.length > 0)
+    assert.ok(!ids.includes(1))
+    return qeval(list(...ids.map((id) => gnoBoolean(id !== 2))))
+  })
+  const review = (offset: number) => request(
+    `view=activity&release=3&program=9&lane=repairs&filter=review&address=${officer}&offset=${offset}`,
+  )
+  const response = await review(0)
+  assert.equal(response.status, 200)
+  const first = await response.json()
+  assert.deepEqual(first.items.map(({ id }: { id: string }) => id), ['3', '4', '5', '6', '7', '8'])
+  assert.equal(first.next, 1010)
+
+  const second = await review(first.next)
+  assert.equal(second.status, 200)
+  const rest = await second.json()
+  assert.deepEqual(rest.items.map(({ id }: { id: string }) => id), ['9', '10'])
+  assert.equal(rest.next, null)
+  assert.deepEqual(offsets, [0, 500, 1000, 1010])
+})
+
+test('review scans at most five pending pages and returns the next unscanned cursor', async (t) => {
+  const offsets: number[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data === `${v3.treasury}.GetProgram(9)`) return qeval(v3ProgramRecord({ status: 'active' }))
+    if (data.includes('GetRoles(9)')) {
+      return qeval(record(gnoString('reimbursements'), gnoAddress(clerk), gnoAddress(officer)))
+    }
+    assert.match(data, /ListReservations\(9, "reimbursements"/)
+    const offset = Number(/cursor := int64\((\d+)\)/.exec(data)?.[1])
+    offsets.push(offset)
+    return qeval(list(), gnoNumber(offset + 500), list())
+  })
+  const response = await request(`view=activity&release=3&program=9&lane=reimbursements&filter=review&address=${officer}`)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { items: [], next: 2500 })
+  assert.deepEqual(offsets, [0, 500, 1000, 1500, 2000])
+})
+
+test('optimistic review uses the runtime height to include only open challenges', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    assert.equal(new URL(input).pathname, '/abci_query')
+    const { data } = rpcInput(input)
+    if (data === `${v3.treasury}.GetProgram(9)`) return qeval(v3ProgramRecord({ status: 'active' }))
+    if (data.includes('GetConfig(9)')) {
+      return qeval(record(gnoString('emergency'), gnoAddress(sponsor), array(gnoAddress(clerk), gnoAddress(officer)), gnoNumber(6)))
+    }
+    if (data.includes('ListReservations(9, "emergency"')) {
+      return qeval(
+        list(v3Reservation({ id: 7, status: 'reserved' }), v3Reservation({ id: 8, status: 'reserved', recipient: officer })),
+        gnoNumber(-1),
+        list(gnoNumber(0), gnoNumber(2)),
+      )
+    }
+    if (data === 'chain/runtime.ChainHeight()') return qeval(gnoNumber(140))
+    if (data.includes('runtime.ChainHeight()')) return runtimeScopeError()
+    assert.match(data, /height := int64\(140\)/)
+    assert.match(data, /GetProposal\(9, 7\).ChallengeEnd > height, GetProposal\(9, 8\).ChallengeEnd > height/)
+    return qeval(list(gnoBoolean(false), gnoBoolean(true)), gnoNumber(140))
+  })
+  const response = await request(`view=activity&release=3&program=9&lane=emergency&filter=review&address=${officer}`)
+  assert.equal(response.status, 200)
+  const page = await response.json()
+  assert.deepEqual(page.items.map(({ id }: { id: string }) => id), ['8'])
+  assert.equal(page.next, null)
+})
+
 test('v3 reads projected maintenance roles, original vote signers and reimbursement decisions', async (t) => {
   const digest = 'ab'.repeat(32)
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
@@ -610,4 +793,92 @@ test('v3 history queries every pinned realm from deployment block and retains dy
     { type: 'CustomGrant', lane: 'micro-grants', item: '2', amount: '50' },
     { type: 'ProgramPruned' },
   ])
+})
+
+test('wallet directory finds each newly assigned role and verifies rotation attributes locally', async (t) => {
+  const rotations = [
+    { path: v3.maintenance, type: 'ReviewerRotated', role: 'reviewer' },
+    { path: v3.reimbursements, type: 'RolesRotated', role: 'clerk' },
+    { path: v3.reimbursements, type: 'RolesRotated', role: 'finance' },
+    { path: v3.optimistic, type: 'GuardianRotated', role: 'guardian' },
+  ]
+  const event = (program: string, pkg_path: string, type: string, fields: Record<string, string>) => ({
+    type, pkg_path, attrs: Object.entries({ program, ...fields }).map(([key, value]) => ({ key, value })),
+  })
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init?: RequestInit) => {
+    const { variables } = JSON.parse(String(init?.body))
+    assert.deepEqual(variables.where._or.slice(3), rotations.map(({ path, type, role }) => ({
+      response: { events: { GnoEvent: {
+        pkg_path: { eq: path }, type: { eq: type }, attrs: { key: { eq: role }, value: { eq: officer } },
+      } } },
+    })))
+    assert.deepEqual(variables.where._and, [{
+      _or: [{ block_height: { lt: 1552800 } }, { block_height: { eq: 1552800 }, index: { lt: 2 } }],
+    }])
+    return Response.json({ data: { latestBlockHeight: 1552801, getTransactions: [{
+      hash: 'a1'.repeat(32), block_height: 1552799, index: 0, response: { events: [
+        ...rotations.map(({ path, type, role }, i) => event(String(i + 21), path, type, { [role]: officer })),
+        event('21', v3.reimbursements, 'RolesRotated', { finance: officer }),
+        event('25', v3.maintenance, 'ReviewerRotated', { reviewer: clerk, old_reviewer: officer }),
+        event('26', customPolicy, 'GuardianRotated', { guardian: officer }),
+        event('0', v3.optimistic, 'GuardianRotated', { guardian: officer }),
+      ] },
+    }] } })
+  })
+  const response = await request(`view=wallet-programs&release=3&address=${officer}&height=1552800&index=2`)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await response.json(), { ids: ['21', '22', '23', '24'], next: null })
+})
+
+test('concurrent identical VM reads share fetches and a failed read can be retried', async (t) => {
+  const pending = Promise.withResolvers<Response>()
+  const fetch = t.mock.method(globalThis, 'fetch', (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data === `${v3.treasury}.LatestProgramID()`) return pending.promise
+    assert.equal(data, `${realms('2').treasury}.LatestProgramID()`)
+    return Promise.resolve(qeval(gnoNumber(7)))
+  })
+  const first = request('view=latest&release=3')
+  const second = request('view=latest&release=3')
+  const independent = request('view=latest&release=2')
+  assert.equal(fetch.mock.callCount(), 2)
+  pending.reject(new Error('network timeout'))
+  const [a, b, c] = await Promise.all([first, second, independent])
+  assert.equal(a.status, 502)
+  assert.equal(b.status, 502)
+  assert.equal(a.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await c.json(), { id: '7' })
+
+  fetch.mock.mockImplementation(async () => qeval(gnoNumber(9)))
+  assert.deepEqual(await (await request('view=latest&release=3')).json(), { id: '9' })
+  assert.deepEqual(await (await request('view=latest&release=3')).json(), { id: '9' })
+  assert.equal(fetch.mock.callCount(), 4)
+})
+
+test('API rejects malformed view parameters before querying Onyx', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected Onyx request'))
+  for (const query of [
+    'release=4',
+    'release=3&program=0',
+    'view=transaction&hash=wrong',
+    'view=balance&address=g1bad',
+    'view=directory&before=0',
+    `view=wallet-programs&address=${officer}&height=1552700`,
+    'view=history&height=1552700&index=-1',
+    'view=period&period=-1',
+    'view=adapter&lane=maintenance&path=unversioned',
+    'view=policy&release=2&lane=emergency',
+    'view=item&lane=maintenance&item=0',
+    'view=activity&lane=maintenance&offset=1000000000',
+    'view=activity&lane=maintenance&filter=unknown',
+    'view=activity&lane=maintenance&filter=mine',
+    'view=activity&lane=maintenance&filter=review&address=g1bad',
+    'view=unknown&lane=maintenance',
+  ]) {
+    const response = await request(query)
+    assert.equal(response.status, 400, query)
+    assert.equal(response.headers.get('cache-control'), 'no-store', query)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
 })

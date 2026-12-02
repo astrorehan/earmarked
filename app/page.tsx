@@ -7,12 +7,13 @@ import { EcosystemFan } from '@/components/landing/ecosystem-fan'
 import { FinalCta } from '@/components/landing/final-cta'
 import { GuaranteesSection } from '@/components/landing/guarantees'
 import { HowItWorks } from '@/components/landing/how-it-works'
+import { RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
 import { OnChainDemo } from '@/components/landing/on-chain-demo'
 import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { CURRENT_RELEASE, DEMO, formatAmount, isLane, isPositiveInt64, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
+import { CURRENT_RELEASE, DEMO, isLane, isPositiveInt64, programURL, spendingCheckURL } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -40,7 +41,7 @@ function Hero() {
         </span>
 
         <BlurInWords
-          lines={['One treasury.', 'Two policies.']}
+          lines={['One treasury.', 'Pluggable policies.']}
           className="text-display hero-title"
         />
       </div>
@@ -49,28 +50,26 @@ function Hero() {
 
       <div className="hero-bottom wrap">
         <p className="hero-description">
-          Can your team cover a new expense while a contributor is waiting for approval?
-          See what’s still available after both teams reserve from the same fund.
+          Fund one pool with a protected emergency reserve floor (Dana Darurat).
+          Independent policy realms govern spending through Quorum, Dual-Control, and Optimistic Challenge-Veto.
         </p>
 
         <div className="hero-actions">
           <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
             Check a 200,000 ugnot expense <Icon name="arrow" />
           </Link>
-          <Link href={programURL(DEMO.release, DEMO.program)} className="button button-large button-outline button-pill">
-            See a finished program (no wallet)
+          <Link href={programURL(CURRENT_RELEASE, '1')} className="button button-large button-outline button-pill">
+            Inspect live v3 program (no wallet)
           </Link>
           <Link href="/treasury?mode=sandbox" className="quiet-link">
             Try the interactive sandbox <Icon name="arrow" size={16} />
           </Link>
         </div>
 
-        <a href={transactionLink(DEMO.reserveTx)} className="hero-proof mono">
+        <a href={RESERVE_FLOOR_PROOF_URL} className="hero-proof mono">
           <span className="amount-dot dot-green" aria-hidden />
-          <span>
-            Block {formatAmount(DEMO.block)}: 900,000 of 1,000,000 ugnot reserved across both lanes
-          </span>
-          <Icon name="arrow" size={14} className="hero-proof-arrow" />
+          <span>See the reserve floor block a 150,000 ugnot expense on Onyx</span>
+          <Icon name="external" size={14} className="hero-proof-arrow" />
         </a>
 
         <div className="hero-ecosystem-strip">
@@ -88,9 +87,12 @@ function Hero() {
             <span className="hero-mini-tile">
               <PolicyTile lane="reimbursements" />
             </span>
+            <span className="hero-mini-tile">
+              <PolicyTile lane="emergency" kind="optimistic" />
+            </span>
           </div>
           <p className="hero-ecosystem-caption">
-            Runs natively on Gno.land Onyx with Adena wallet
+            Gno.land Onyx · Adena wallet · Maintenance, Reimbursements, and Emergency
           </p>
         </div>
       </div>
@@ -102,8 +104,8 @@ function SharedBalance() {
   return (
     <section className="shared-balance" aria-labelledby="shared-balance-title">
       <ScrollStatement
-        lead="Two teams can reserve funds from one shared pool. Maintenance runs on reviewer votes; expenses run on finance sign-off."
-        highlight="Everyone sees what’s left."
+        lead="Pluggable policies share one funded pool. Each lane has its own approval rules, and Dana Darurat sets aside funds for emergencies."
+        highlight="Everyone sees what’s available."
       />
       <div className="wrap">
         <div className="flow-poster">
@@ -115,9 +117,8 @@ function SharedBalance() {
             className="flow-poster-bg"
           />
           <div className="flow-poster-head">
-            <p className="label-mono">/ Two policies, one ledger</p>
             <h2 className="text-title" id="shared-balance-title">
-              Different approval rules, one shared balance.
+              Three paradigms, one shared balance.
             </h2>
           </div>
           <TreasuryDiagram />
@@ -136,12 +137,22 @@ const questions = [
   {
     question: 'Who approves a request?',
     answer:
-      'Maintenance requires two matching votes from its three configured reviewers. Reimbursements requires a decision from the program’s separate finance officer, who cannot approve an expense payable to themselves.',
+      'Maintenance requires a 2-of-3 quorum. Under Reimbursements’ dual control, a clerk submits the expense and a separate finance officer decides. In Optimistic Challenge-Veto, either Guardian can veto during the challenge window. Anyone can settle an unvetoed proposal after the window closes and before the hold expires.',
   },
   {
-    question: 'Can two teams overspend the same treasury?',
+    question: 'What is Dana Darurat?',
     answer:
-      'No. Maintenance and Reimbursements draw from the exact same available balance. Each reservation checks the item cap, the period cap, and the remaining shared balance atomically in one transaction.',
+      'The Protected Reserve Floor sets aside part of the shared balance for priority lanes. In live v3 Program #1, it protects 100,000 ugnot for Emergency. Treasury checks the floor, the shared balance, and each policy’s item and period caps in the same transaction.',
+  },
+  {
+    question: 'What happens when reviewers reach a deadlock?',
+    answer:
+      'If the milestone recipient is also a reviewer, only two reviewers are eligible to vote. A 1–1 split releases the hold immediately because neither side can reach quorum. Anyone can call Expire on a still-pending hold from its deadline block.',
+  },
+  {
+    question: 'Can we rotate roles or add our own policy?',
+    answer:
+      'Sponsors can rotate Maintenance reviewers, Reimbursements clerks and finance officers, and Emergency Guardians. Recorded votes keep their original signers. A sponsor can register up to eight versioned policy realms before opening a program, including custom policies that use the same treasury guardrails.',
   },
   {
     question: 'How are receipts and milestone proofs verified?',
@@ -151,7 +162,12 @@ const questions = [
   {
     question: 'What happens to unused funds?',
     answer:
-      'Rejection releases a reservation. From its deadline block, anyone can call Expire to release a pending hold. Once issuance closes and all holds resolve, anyone can finalize the program. The sponsor then withdraws the remainder.',
+      'Once issuance closes and all holds resolve, anyone can finalize the program. The sponsor can then withdraw the remaining funds.',
+  },
+  {
+    question: 'Can sponsors reclaim storage deposits?',
+    answer:
+      'After a program closes and all claims are paid, the sponsor can call PruneClosed to clear settled records while keeping the final ledger. Onyx v3 Program #2 freed 23,216 bytes and refunded 2.32 GNOT.',
   },
   {
     question: 'Which network is this on?',

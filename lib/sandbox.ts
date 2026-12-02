@@ -74,6 +74,8 @@ export type SandboxState = {
   height: number
   balance: Balance
   status: Exclude<ProgramStatus, 'draft'>
+  reserveFloor: bigint
+  pruned: boolean
   closedPeriod?: number
   usage: Record<SandboxLane, Record<number, bigint>>
   nextId: Record<SandboxLane, number>
@@ -89,6 +91,9 @@ export type SandboxCommand =
   | ({ type: 'veto'; reason: string } & ItemKey)
   | ({ type: 'settle' | 'expire' | 'cancel' | 'withdraw' } & ItemKey)
   | { type: 'advance'; blocks: number }
+  | { type: 'fund'; amount: bigint }
+  | { type: 'updateFloor'; floor: bigint }
+  | { type: 'prune' }
   | { type: 'close' | 'finalize' | 'refund' }
 
 class SandboxRuleError extends Error {}
@@ -97,12 +102,18 @@ function requireRule(condition: unknown, message: string): asserts condition {
   if (!condition) throw new SandboxRuleError(message)
 }
 
+function emptyUsage(): SandboxState['usage'] {
+  return { maintenance: {}, reimbursements: {}, optimistic: {} }
+}
+
 export function createSandbox(): SandboxState {
   return {
     height: SANDBOX_START,
     balance: { funded: 1_000_000n, available: 1_000_000n, reserved: 0n, claimable: 0n, paid: 0n },
     status: 'active',
-    usage: { maintenance: {}, reimbursements: {}, optimistic: {} },
+    reserveFloor: EMERGENCY_RESERVE,
+    pruned: false,
+    usage: emptyUsage(),
     nextId: { maintenance: 1, reimbursements: 1, optimistic: 1 },
     items: [],
     events: [{
@@ -133,7 +144,7 @@ export function checkSandboxSpend(state: SandboxState, lane: SandboxLane, amount
     amount,
     used: state.usage[lane][sandboxPeriod(state)] ?? 0n,
     available: state.balance.available,
-    reserveFloor: EMERGENCY_RESERVE,
+    reserveFloor: state.reserveFloor,
   })
 }
 
@@ -189,7 +200,7 @@ function reserve(state: SandboxState, actor: SandboxRole, command: Extract<Sandb
     paid: false,
   }
   const { balance } = state
-  const breachesFloor = policy.canBreachFloor && balance.available - amount < EMERGENCY_RESERVE
+  const breachesFloor = policy.canBreachFloor && balance.available - amount < state.reserveFloor
   return log({
     ...state,
     balance: { ...balance, available: balance.available - amount, reserved: balance.reserved + amount },
@@ -266,6 +277,24 @@ function transition(state: SandboxState, actor: SandboxRole, command: SandboxCom
   switch (command.type) {
     case 'reserve':
       return reserve(state, actor, command)
+    case 'fund': {
+      const { amount } = command
+      requireRule(actor === 'sponsor', 'Only the sponsor can add funds.')
+      requireRule(state.status === 'active', 'Only an active program can be funded.')
+      requireRule(amount > 0n, 'Enter a positive whole amount in ugnot.')
+      requireRule(amount <= MAX_INT64 - balance.funded, 'This funding would exceed the ledger limit.')
+      return log({
+        ...state,
+        balance: { ...balance, funded: balance.funded + amount, available: balance.available + amount },
+      }, actor, { label: 'Program funded', amount })
+    }
+    case 'updateFloor': {
+      const { floor } = command
+      requireRule(actor === 'sponsor', 'Only the sponsor can update the reserve floor.')
+      requireRule(state.status === 'active', 'Only an active program can update its reserve floor.')
+      requireRule(floor >= 0n, 'The reserve floor must be non-negative.')
+      return log({ ...state, reserveFloor: floor }, actor, { label: 'Reserve floor updated', amount: floor })
+    }
     case 'advance': {
       const height = state.height + command.blocks
       requireRule(Number.isSafeInteger(height) && Number.isInteger(command.blocks) && command.blocks > 0, 'Enter a positive number of blocks.')
@@ -295,6 +324,15 @@ function transition(state: SandboxState, actor: SandboxRole, command: SandboxCom
         balance: { ...balance, claimable: balance.claimable - amount, paid: balance.paid + amount },
       }, actor, { label: 'Sponsor refund withdrawn', amount })
     }
+    case 'prune':
+      requireRule(actor === 'sponsor', 'Only the sponsor can prune a closed program.')
+      requireRule(
+        state.status === 'closed' && balance.claimable === 0n && balance.reserved === 0n && !state.pruned,
+        'Pruning requires a closed, unpruned program with all reservations and claims settled.',
+      )
+      return log({ ...state, items: [], usage: emptyUsage(), pruned: true }, actor, {
+        label: 'Closed program pruned', detail: 'Cleared reservation and period usage records to reclaim storage.',
+      })
   }
 
   const item = state.items.find(({ lane, id }) => lane === command.lane && id === command.id)

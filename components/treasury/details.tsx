@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
@@ -43,7 +43,7 @@ import {
 } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Address, Dialog } from './dialog'
-import { EvidenceBanner } from './evidence'
+import { EvidenceBanner, EvidenceInput } from './evidence'
 import { QuorumStepper } from './quorum'
 import { useTreasuryRead } from './read'
 import { Skeleton } from './states'
@@ -82,7 +82,16 @@ export function ProgramDialog({
   onAction,
   onClose,
   onPolicy,
-}: Context & { onPolicy: (lane: PolicyLane) => void }) {
+  onQuickAddPolicies,
+  quickAddStatus,
+}: Context & {
+  onPolicy: (lane: PolicyLane) => void
+  onQuickAddPolicies?: () => Promise<void>
+  quickAddStatus?: string
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef(false)
   const sponsor = address === program.sponsor
   const v3 = program.release === '3'
   const policies = programPolicies(program)
@@ -90,8 +99,24 @@ export function ProgramDialog({
   const draftReady = canOpenProgram(program)
   const canPrune = v3 && sponsor && program.status === 'closed' && !program.pruned &&
     program.balance.claimable === '0' && program.activeReservations === '0'
+
+  async function quickAddPolicies() {
+    if (!onQuickAddPolicies || pending.current || quickAddStatus) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await onQuickAddPolicies()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The standard policies could not be added.')
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
   return (
-    <Dialog title={program.title || `Program #${program.id}`} onClose={onClose}>
+    <Dialog title={program.title || `Program #${program.id}`} onClose={onClose} busy={busy}>
       <Status tone={program.status === 'active' ? 'green' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
@@ -107,7 +132,7 @@ export function ProgramDialog({
                   <span>Configure {policyInfo(lane).title}</span>
                   {configured ? <Status tone="green">Configured</Status>
                     : sponsor ? (
-                      <button type="button" className="quiet-link" onClick={() => onPolicy(lane)}>
+                      <button type="button" className="quiet-link" disabled={busy} onClick={() => onPolicy(lane)}>
                         Configure <Icon name="arrow" size={15} />
                       </button>
                     ) : <Status tone="amber">Pending</Status>}
@@ -121,11 +146,20 @@ export function ProgramDialog({
             </li>
           </ol>
           {policies.length === 0 && <p className="muted">Add at least one policy before opening the program.</p>}
-          {v3 && sponsor && policies.length < MAX_POLICIES && (
-            <button type="button" className="quiet-link" onClick={() => onAction(addPolicy(program))}>
-              <Icon name="plus" size={15} /> Add a policy
-            </button>
-          )}
+          <div className="dialog-shortcuts">
+            {onQuickAddPolicies && (
+              <button type="button" className="button button-outline button-small" disabled={busy || Boolean(quickAddStatus)} onClick={() => void quickAddPolicies()}>
+                <Icon name="layers" size={16} /> {busy ? 'Waiting for Adena…' : 'Quick-add standard policies (1 tx)'}
+              </button>
+            )}
+            {v3 && sponsor && policies.length < MAX_POLICIES && (
+              <button type="button" className="quiet-link" disabled={busy} onClick={() => onAction(addPolicy(program))}>
+                <Icon name="plus" size={15} /> Add a policy
+              </button>
+            )}
+          </div>
+          {quickAddStatus && <p role="status" className="muted">{quickAddStatus}</p>}
+          {error && <p role="alert" className="form-error">{error}</p>}
         </div>
       )}
       <Facts
@@ -167,6 +201,7 @@ export function ProgramDialog({
         <button
           type="button"
           className="button button-wide"
+          disabled={busy}
           onClick={() => onAction(fundProgram(program))}
         >
           {draftReady ? 'Open and fund program' : 'Add funds'}
@@ -397,7 +432,8 @@ export function ItemDialog({
     )
   }
   const item = data.reservation
-  const pending = item.status === 'reserved' && !item.canExpire && !details.loading && !details.error
+  const openHold = item.status === 'reserved' && !item.canExpire
+  const pending = openHold && !details.loading && !details.error
   const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
   const canReview =
     pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
@@ -449,6 +485,12 @@ export function ItemDialog({
         ]}
       />
       {data.evidence && <EvidenceBanner label="On-chain evidence commitment" value={data.evidence} />}
+      {kind === 'optimistic' && openHold && data.evidence && (
+        <details className="advanced-settings proposal-evidence">
+          <summary>Verify off-chain receipt before vetoing</summary>
+          <EvidenceInput key={data.evidence} context={{ program: program.id, lane, item: item.id, commitment: data.evidence }} />
+        </details>
+      )}
       {details.error && <p role="alert" className="form-error">{details.error}</p>}
       {roles.error && (
         <p role="alert" className="form-error">

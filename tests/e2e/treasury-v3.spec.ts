@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { CHAIN_ID, realms, shortenAddress, type LanePolicy, type Reservation, type Workspace } from '../../lib/budget'
+import { V3_POLICY_PRESETS } from '../../lib/actions'
+import { CHAIN_ID, DEMO, explorerPath, realms, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const guardian = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -12,6 +14,10 @@ const proposal: Reservation = {
   id: '7', lane: 'emergency', period: '2', recipient: guardian, amount: '100', memo: 'Replace the water pump',
   deadline: '140', status: 'reserved', canExpire: false, paid: false,
 }
+const proposalReceipt = { name: 'water-pump.txt', mimeType: 'text/plain', buffer: Buffer.from('Water pump replacement receipt') }
+const proposalNonce = '73'.repeat(32)
+const proposalDigest = createHash('sha256').update(Buffer.from(proposalNonce, 'hex')).update(proposalReceipt.buffer).digest('hex')
+const proposalEvidence = createHash('sha256').update(`shared-budget/v1\n9\nemergency\n7\n${proposalDigest}\n`).digest('hex')
 
 test('v3 uses the on-chain spending verdict and exposes optimistic and pruning actions at the right times', async ({ page }) => {
   const workspace: Workspace = {
@@ -45,7 +51,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
         break
       case 'item':
         await route.fulfill({ json: {
-          evidence: 'ab'.repeat(32), votes: [], challengeEnd: '120', settled: false, reservation: proposal,
+          evidence: proposalEvidence, votes: [], challengeEnd: '120', settled: false, reservation: proposal,
         } })
         break
       case 'directory':
@@ -97,6 +103,13 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await expect(item.getByText(proposal.memo!)).toBeVisible()
   await expect(item.getByText('Challenge ends at block')).toBeVisible()
   await expect(item.getByRole('button', { name: 'Veto proposal' })).toBeVisible()
+  await item.getByText('Verify off-chain receipt before vetoing', { exact: true }).click()
+  await item.getByLabel('Original proof file').setInputFiles(proposalReceipt)
+  await item.getByLabel('Nonce shared by the submitter').fill(proposalNonce)
+  await item.getByRole('button', { name: 'Verify file and nonce' }).click()
+  await expect(item.getByText('Matches the Onyx commitment.')).toBeVisible()
+  await item.getByRole('button', { name: 'Test tampered file mismatch' }).click()
+  await expect(item.getByText(/Tampered file does not match/)).toBeVisible()
   workspace.height = '120'
   await page.reload()
   await expect(item.getByRole('button', { name: 'Settle proposal' })).toBeVisible()
@@ -125,4 +138,204 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await page.getByRole('button', { name: 'Program #9 · v3' }).click()
   const versions = page.getByLabel('Treasury version').locator('option')
   await expect(versions).toHaveText(['v1 · Archive', 'v2 · Archive', 'v3 · Current'])
+})
+
+test('the default v3 tour links its proofs and the live check keeps its verdict while typing', async ({ page }) => {
+  const emptyActivity = { items: [], next: null }
+  const policies: LanePolicy[] = [
+    ...V3_POLICY_PRESETS.map(({ lane, path, periodCap, itemCap, canBreachFloor }) => ({
+      lane, path, periodCap, itemCap, canBreachFloor, registered: true,
+      used: lane === 'maintenance' ? '500000' : lane === 'reimbursements' ? '300000' : '0',
+    })),
+    { lane: 'micro-grants', path: 'gno.land/r/example/micro_grants/v1', periodCap: '500000', itemCap: '100000', registered: true, used: '0' },
+  ]
+  const workspace: Workspace = {
+    height: '101', refund: null,
+    program: {
+      id: V3_DEMO.program, release: V3_DEMO.release, title: V3_DEMO.title, sponsor,
+      status: 'active', reserveFloor: V3_DEMO.reserveFloor, period: '0', startHeight: '100', issueEndHeight: '1900',
+      periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '1',
+      balance: { funded: '1000000', available: '200000', reserved: '500000', claimable: '0', paid: '300000' },
+      policies: Object.fromEntries(policies.map((entry) => [entry.lane, entry])),
+      policyList: policies,
+    },
+    activity: Object.fromEntries(policies.map(({ lane }) => [lane, emptyActivity])),
+  }
+  const settled: Workspace = {
+    height: '101', refund: null,
+    program: {
+      ...workspace.program, id: DEMO.program, release: DEMO.release, title: undefined, status: 'closed',
+      reserveFloor: undefined, activeReservations: '0', policyList: undefined,
+      balance: { funded: '1000000', available: '0', reserved: '0', claimable: '0', paid: '1000000' },
+      policies: Object.fromEntries(policies.slice(0, 2).map((entry) => [entry.lane, { ...entry, path: realms('2')[entry.lane as 'maintenance' | 'reimbursements'] }])),
+    },
+    activity: { maintenance: emptyActivity, reimbursements: emptyActivity },
+  }
+  const checks: string[] = []
+  let releaseHeldCheck = () => {}
+  const holdCheck = new Promise<void>((resolve) => { releaseHeldCheck = resolve })
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const current = query.get('release') === '2' ? settled : workspace
+    switch (query.get('view')) {
+      case 'check': {
+        const amount = query.get('amount')!
+        const lane = query.get('lane')!
+        const emergency = lane === 'emergency'
+        const maxAllowed = emergency ? '200000' : '100000'
+        const allowed = BigInt(amount) <= BigInt(maxAllowed)
+        checks.push(`${lane}:${amount}`)
+        if (lane === 'reimbursements' && amount === '150000') await holdCheck
+        await route.fulfill({ json: {
+          amount, allowed, maxAllowed, shortfall: allowed ? '0' : String(BigInt(amount) - BigInt(maxAllowed)),
+          itemRoom: emergency ? '250000' : '300000', periodRoom: emergency ? '400000' : '200000', poolRoom: maxAllowed,
+          bindingConstraint: allowed ? '' : 'reserve_floor',
+        } })
+        break
+      }
+      case 'policy':
+        await route.fulfill({ json: { submitter: '', reviewers: [] } })
+        break
+      case 'directory':
+        await route.fulfill({ json: { programs: [current.program], next: null } })
+        break
+      default:
+        await route.fulfill({ json: current })
+    }
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('/treasury')
+  const tour = page.getByRole('region', { name: 'Wallet-free guided tour' })
+  const next = tour.getByRole('button', { name: 'Next step' })
+  await expect(tour.getByText('Live v3 showcase · step 1 of 4')).toBeVisible()
+  await expect(tour.getByText(/1.00 GNOT.*0.10 GNOT.*Dana Darurat/)).toBeVisible()
+  await expect(tour.getByRole('link', { name: 'Inspect the funding receipt' })).toHaveAttribute('href', transactionLink(V3_DEMO.openTx))
+  const balance = page.getByRole('region', { name: 'Program balance' })
+  await expect(balance.locator('.allocation-bar > .allocation-available')).toHaveCSS('flex-grow', '10')
+  await expect(balance.locator('.allocation-bar > .allocation-reserve-floor')).toHaveCSS('flex-grow', '10')
+  await expect(balance.locator('.allocation-legend > .allocation-reserve-floor')).toContainText('100,000 ugnot')
+  await next.click()
+  await expect(tour.getByRole('link', { name: 'Inspect the milestone hold' })).toHaveAttribute('href', transactionLink(V3_DEMO.milestoneHoldTx))
+  await expect(tour.getByRole('link', { name: 'Inspect the first vote' })).toHaveAttribute('href', transactionLink(V3_DEMO.firstVoteTx))
+  await next.click()
+  await expect(tour.getByText(/150,000 ugnot/)).toBeVisible()
+  await expect(tour.getByRole('link', { name: 'Try the live spending check' })).toHaveAttribute('href', '#live-spending-check')
+
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const custom = preview.getByRole('region', { name: 'Custom policies' })
+  await expect(custom.getByRole('link', { name: 'View Micro Grants on Onyx' })).toHaveAttribute('href', explorerPath(policies[3].path, '1'))
+  await expect(preview.getByText(/0 actions ready · \d+ guardrails active/)).toBeVisible()
+  await preview.getByLabel('Preview as Role').selectOption('sponsor')
+  await expect(preview.getByText(/1 action ready · \d+ guardrails active/)).toBeVisible()
+
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
+  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+  const meters = check.locator('.spend-limits dt .spend-limit-label')
+  await expect(meters).toHaveText(['Per item', 'Period budget left', 'Shared funds left', 'After reserve floor'])
+  await expect(check.locator('.spend-limits dd')).toHaveText(['300,000 ugnot', '200,000 ugnot', '200,000 ugnot', '100,000 ugnot'])
+  try {
+    await amount.fill('')
+    await amount.pressSequentially('150000', { delay: 20 })
+    await expect.poll(() => checks).toEqual(['reimbursements:200000', 'reimbursements:150000'])
+    await expect(check.getByText('Updating on Onyx…')).toBeVisible()
+    await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+    await expect(check.getByText('0.20 GNOT · 200,000 ugnot')).toBeVisible()
+    await expect(check.getByText('Checking spending limits on Onyx…')).toHaveCount(0)
+  } finally {
+    releaseHeldCheck()
+  }
+  await expect(check.getByText('Short by 50,000 ugnot')).toBeVisible()
+  await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
+  await check.getByLabel('Spending lane').selectOption('emergency')
+  await expect(check.getByText('Fits all three limits')).toBeVisible()
+  await expect(meters).toHaveCount(3)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  await next.click()
+  await expect(tour.getByRole('link', { name: 'Inspect the expense payout' })).toHaveAttribute('href', transactionLink(V3_DEMO.expensePayoutTx))
+  await expect(tour.getByRole('link', { name: 'Inspect pruning and the storage refund' })).toHaveAttribute('href', transactionLink(V3_DEMO.pruneTx))
+  await expect(tour.getByRole('link', { name: 'Open v3 Program #2' })).toHaveAttribute('href', '/treasury?program=2&release=3')
+  await expect(tour.getByRole('link', { name: 'Try the lifecycle in Sandbox' })).toHaveAttribute('href', '/treasury?mode=sandbox')
+  await tour.getByRole('button', { name: 'Finish tour' }).click()
+  await page.getByRole('button', { name: 'Program #1 · v3', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Switch program' })
+  await picker.getByRole('button', { name: /Settled showcase.*Program #1 · v2/ }).click()
+  await expect(tour.getByText('One fund, two committees')).toBeVisible()
+  await page.getByRole('button', { name: 'Program #1 · v2', exact: true }).click()
+  await picker.getByRole('button', { name: 'Demo program', exact: true }).click()
+  await expect(page).toHaveURL('/treasury?program=1&release=3')
+  await expect(tour).toHaveCount(0)
+})
+
+test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {
+  const workspace: Workspace = {
+    height: '101', refund: null, activity: {},
+    program: {
+      id: '10', release: '3', title: 'Draft fund', sponsor, status: 'draft', reserveFloor: '0',
+      period: '0', startHeight: '0', issueEndHeight: '0', periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '0',
+      balance: { funded: '0', available: '0', reserved: '0', claimable: '0', paid: '0' },
+      policies: {}, policyList: [],
+    },
+  }
+  type PolicyMessage = { value: { caller: string; pkg_path: string; func: string; args: string[] } }
+  let signingRequests = 0
+  await page.exposeFunction('addStandardV3', (messages: PolicyMessage[]) => {
+    signingRequests++
+    expect(messages).toHaveLength(3)
+    const added = V3_POLICY_PRESETS.map(({ lane, path, periodCap, itemCap, canBreachFloor }, index) => {
+      expect(messages[index].value).toMatchObject({
+        caller: sponsor, pkg_path: realms('3').treasury, func: 'AddPolicy',
+        args: ['10', lane, path, periodCap, itemCap, String(canBreachFloor)],
+      })
+      return { lane, path, periodCap, itemCap, canBreachFloor, registered: false, used: '0' }
+    })
+    workspace.program.policyList = added
+    workspace.program.policies = Object.fromEntries(added.map((entry) => [entry.lane, entry]))
+  })
+  await page.addInitScript(({ address, chainId }) => {
+    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    const browser = window as unknown as { adena: unknown; addStandardV3: (messages: unknown[]) => Promise<void> }
+    browser.adena = {
+      GetAccount: async () => ({ status: 'success', data: { address, chainId } }),
+      GetNetwork: async () => ({ status: 'success', data: { chainId } }),
+      DoContract: async ({ messages }: { messages: unknown[] }) => {
+        await browser.addStandardV3(messages)
+        return { status: 'success', data: { height: '110' } }
+      },
+    }
+  }, { address: sponsor, chainId: CHAIN_ID })
+  await page.route('**/api/treasury?*', (route) => route.fulfill({ json: workspace }))
+  await page.goto('/treasury?program=10&release=3')
+  await page.getByRole('button', { name: 'New program', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Create a program' })
+  await create.getByLabel('Protected reserve floor (ugnot)', { exact: true }).fill('500000')
+  await create.getByLabel('Issuance window (blocks)', { exact: true }).fill('300000')
+  await expect(create.getByText('0.50 GNOT', { exact: true })).toBeVisible()
+  await expect(create.getByText('~8.7 days at ~2.5s/block', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Add a policy', exact: true }).click()
+  const policyDialog = page.getByRole('dialog', { name: 'Add a policy' })
+  await policyDialog.getByRole('button', { name: /Emergency · Challenge-Veto/ }).click()
+  await expect(policyDialog.getByLabel('Lane name')).toHaveValue('emergency')
+  await expect(policyDialog.getByLabel('Policy realm')).toHaveValue(realms('3').optimistic)
+  await expect(policyDialog.getByLabel('Period cap (ugnot)')).toHaveValue('400000')
+  await expect(policyDialog.getByLabel('Item cap (ugnot)')).toHaveValue('250000')
+  await expect(policyDialog.getByLabel('Can breach floor')).toBeChecked()
+  await expect(policyDialog.getByText('0.25 GNOT', { exact: true })).toBeVisible()
+  await policyDialog.getByRole('button', { name: 'Maintenance · 2-of-3 Quorum' }).click()
+  await expect(policyDialog.getByLabel('Can breach floor')).not.toBeChecked()
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Program settings' }).click()
+  await page.getByRole('button', { name: 'Quick-add standard policies (1 tx)' }).click()
+  await expect(page.getByText('Transaction confirmed.')).toBeVisible()
+  expect(signingRequests).toBe(1)
+  await page.getByRole('button', { name: 'Program settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Draft fund' })
+  await expect(settings.getByText('Configure Emergency')).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Quick-add standard policies (1 tx)' })).toHaveCount(0)
 })

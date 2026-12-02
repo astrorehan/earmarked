@@ -53,20 +53,24 @@ export function SpendMeters({ check, amount, onChain }: { check: SpendCheck; amo
   )
 }
 
-export function SpendResult({ check, amount, description, closed }: {
+export function SpendResult({ check, amount, description, closed, updating }: {
   check: SpendCheck
   amount: string
   description?: string
   closed?: string
+  updating?: boolean
 }) {
   const error = SPEND_LIMITS[check.highlight].error
   return (
     <div className="spend-result" data-allowed={check.allowed && !closed} role="status">
-      <strong>
-        {closed ?? (check.allowed
-          ? `Fits all ${check.limits.length === 4 ? 'four' : 'three'} limits`
-          : `Short by ${formatAmount(check.shortfall.toString())} ugnot`)}
-      </strong>
+      <div className="spend-result-heading">
+        <strong>
+          {closed ?? (check.allowed
+            ? `Fits all ${check.limits.length === 4 ? 'four' : 'three'} limits`
+            : `Short by ${formatAmount(check.shortfall.toString())} ugnot`)}
+        </strong>
+        {updating && <span className="spend-updating">Updating on Onyx…</span>}
+      </div>
       <p className="mono spend-value">{formatGnot(amount)} · {formatAmount(amount)} ugnot</p>
       {description ? <p>{description}</p> : !check.allowed && (
         <p>

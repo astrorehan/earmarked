@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	Denom      = "ugnot"
-	RefundLane = "refund"
-	maxInt64   = 1<<63 - 1
+	Denom       = "ugnot"
+	GRC20Prefix = "grc20:"
+	RefundLane  = "refund"
+	maxInt64    = 1<<63 - 1
 )
 
 type Ledger struct {
@@ -36,6 +37,7 @@ func (l Ledger) AssertConserved() {
 type SpendCheck struct {
 	Allowed           bool
 	Amount            int64
+	Available         int64
 	MaxAllowed        int64
 	Shortfall         int64
 	BindingConstraint string
@@ -44,8 +46,8 @@ type SpendCheck struct {
 	PoolRoom          int64
 }
 
-// EvaluateSpend reports the tightest room, breaking ties in item, period, pool
-// order. A pool failure identifies a shortfall of cash before floor protection.
+// EvaluateSpend reports the raw available balance and the room under each
+// limit. Ties favor the item cap, then the period cap, then the pool.
 func EvaluateSpend(available, reserveFloor int64, canBreachFloor bool, itemCap, periodCap, periodUsed, amount int64) SpendCheck {
 	RequirePositive(amount)
 	if available < 0 || reserveFloor < 0 || itemCap < 0 || periodCap < 0 || periodUsed < 0 {
@@ -53,6 +55,7 @@ func EvaluateSpend(available, reserveFloor int64, canBreachFloor bool, itemCap, 
 	}
 	check := SpendCheck{
 		Amount:     amount,
+		Available:  available,
 		ItemRoom:   itemCap,
 		PeriodRoom: nonnegative(periodCap - periodUsed),
 		PoolRoom:   available,
@@ -188,18 +191,46 @@ func RequireDigest(digest string) {
 }
 
 func RequireLaneName(lane string) {
-	if len(lane) == 0 || len(lane) > 32 || lane[0] < 'a' || lane[0] > 'z' {
-		panic("invalid policy lane name")
-	}
 	if lane == RefundLane || lane == "period" || lane == "check" {
 		panic("reserved policy lane name")
 	}
-	for i := 1; i < len(lane); i++ {
-		c := lane[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
-			panic("invalid policy lane name")
+	if !validKey(lane) {
+		panic("invalid policy lane name")
+	}
+}
+
+// RequireAsset accepts a bank denomination or a GRC20 registry key.
+func RequireAsset(asset string) {
+	if key, ok := strings.CutPrefix(asset, GRC20Prefix); ok {
+		if !validKey(key) {
+			panic("invalid GRC20 token key")
+		}
+		return
+	}
+	// Match the Gno bank grammar and the 256-byte realm path plus base denom limit.
+	if len(asset) < 3 || len(asset) > 274 ||
+		((asset[0] < 'a' || asset[0] > 'z') && asset[0] != '/') {
+		panic("invalid native denomination")
+	}
+	for i := 1; i < len(asset); i++ {
+		c := asset[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("_.:/-", rune(c)) {
+			panic("invalid native denomination")
 		}
 	}
+}
+
+func validKey(key string) bool {
+	if len(key) == 0 || len(key) > 32 || key[0] < 'a' || key[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(key); i++ {
+		c := key[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // RequireMemo accepts a single line of up to 80 printable UTF-8 bytes.
@@ -238,4 +269,35 @@ func ParsePolicyViewPath(path string) (int64, int64) {
 		return 0, 0
 	}
 	return programID, itemID
+}
+
+// ParsePolicyLanePath accepts programID, programID/lane, and
+// programID/lane/itemID. The legacy programID/itemID route leaves lane empty.
+func ParsePolicyLanePath(path string) (int64, string, int64) {
+	parts := strings.SplitN(strings.TrimPrefix(path, ":"), "/", 4)
+	if len(parts) > 3 {
+		return 0, "", 0
+	}
+	if len(parts) == 1 || (len(parts) == 2 && !validKey(parts[1])) {
+		programID, itemID := ParsePolicyViewPath(path)
+		return programID, "", itemID
+	}
+	programID, err := strconv.ParseInt(parts[0], 10, 64)
+	lane := parts[1]
+	if err != nil || programID <= 0 || !validKey(lane) {
+		return 0, "", 0
+	}
+	if len(parts) == 2 {
+		return programID, lane, 0
+	}
+	itemID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || itemID <= 0 {
+		return 0, "", 0
+	}
+	return programID, lane, itemID
+}
+
+// PolicyLaneKey identifies a lane in a policy realm's configuration tree.
+func PolicyLaneKey(programID int64, lane string) string {
+	return strconv.FormatInt(programID, 10) + "/" + lane
 }

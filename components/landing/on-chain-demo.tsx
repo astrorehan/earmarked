@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Amount } from '@/components/budget-card'
 import { BrandImage, Icon, type IconName } from '@/components/ui'
 import { ProofDrawer, ProofLink } from '@/components/treasury/proof-drawer'
+import { LIVE_PROGRAM_URL } from './live-program'
 import { SpendingCheck, type RecordedCheck } from './spending-check'
 import { DEMO, formatAmount, programURL } from '@/lib/budget'
 
@@ -35,7 +36,7 @@ const STAGES: Record<
     tabLabel: `Block ${formatAmount(DEMO.block)} · Active holds`,
     block: DEMO.block,
     summary:
-      'Two reservations committed 900,000 of Program 1’s 1,000,000 ugnot across both spending lanes.',
+      'A milestone and an expense held 900,000 of the program’s 1,000,000 ugnot.',
     tx: DEMO.reserveTx,
     txLabel: 'View reservation transaction',
     cards: [
@@ -136,7 +137,7 @@ export function OnChainDemo({ check }: { check: RecordedCheck | null }) {
     <section id="live" className="wrap landing-section" aria-labelledby="spending-check-title">
       <div className="live-header">
         <div className="section-heading">
-          <p className="label-mono">Spending check · No wallet needed</p>
+          <p className="label-mono">Recorded spending check · No wallet needed</p>
           <h2 id="spending-check-title" className="text-title">Can the fund cover this expense?</h2>
         </div>
 
@@ -145,18 +146,18 @@ export function OnChainDemo({ check }: { check: RecordedCheck | null }) {
             <span className="pill-brand">
               <BrandImage brand="gno-land" size={14} />
             </span>
-            Onyx testnet snapshot
+            Recorded on Onyx
           </span>
           <span className="status-pill candy-violet">
             <Icon name="layers" size={14} />
-            Program #{DEMO.program} · v{DEMO.release}
+            Settled v2 audit trail
           </span>
         </div>
       </div>
 
       <SpendingCheck initial={check} onInspect={setProof} />
       <div className="live-toolbar">
-        <div className="stage-toggle" role="tablist" aria-label="Choose Program 1 block snapshot">
+        <div className="stage-toggle" role="tablist" aria-label="Choose a v2 Program 1 block snapshot">
           {(['snapshot', 'settled'] as StageKey[]).map((key) => (
             <button
               key={key}
@@ -191,11 +192,14 @@ export function OnChainDemo({ check }: { check: RecordedCheck | null }) {
 
       <div className="live-footer">
         <p className="live-caption">
-          Block <span className="mono">{formatAmount(current.block)}</span> — {current.summary}
+          v2 Program #{DEMO.program} at block <span className="mono">{formatAmount(current.block)}</span>. {current.summary}
         </p>
         <div className="section-actions">
           <Link href={demoURL} className="button button-outline button-pill">
-            Explore Program 1 <Icon name="arrow" size={16} />
+            Explore Program 1 (v2) <Icon name="arrow" size={16} />
+          </Link>
+          <Link href={LIVE_PROGRAM_URL} className="button button-outline button-pill">
+            Inspect live v3 Program #1 <Icon name="arrow" size={16} />
           </Link>
           <ProofLink hash={current.tx} onInspect={setProof} className="quiet-link">
             {current.txLabel} <Icon name="receipt" size={15} />

@@ -43,6 +43,37 @@ func FormatUGNOT(amount int64) string {
 	return FormatInt(amount) + " ugnot (" + whole + "." + decimal + " GNOT)"
 }
 
+// FormatAsset formats an amount in base units using the asset's precision.
+func FormatAsset(amount int64, asset string, decimals int) string {
+	return formatQuantity(amount, decimals) + " " + asset
+}
+
+func formatQuantity(amount int64, decimals int) string {
+	if decimals < 0 || decimals > 18 {
+		panic("asset decimals must be 0 to 18")
+	}
+	if decimals == 0 {
+		return FormatInt(amount)
+	}
+	unit := int64(1)
+	for i := 0; i < decimals; i++ {
+		unit *= 10
+	}
+	whole := FormatInt(amount / unit)
+	fraction := amount % unit
+	if fraction == 0 {
+		return whole
+	}
+	if fraction < 0 {
+		fraction = -fraction
+		if amount > -unit {
+			whole = "-" + whole
+		}
+	}
+	digits := strconv.FormatInt(unit+fraction, 10)[1:]
+	return whole + "." + strings.TrimRight(digits, "0")
+}
+
 // MarkdownText escapes printable text for inline Markdown and table cells.
 func MarkdownText(s string) string {
 	return strings.NewReplacer(
@@ -52,7 +83,19 @@ func MarkdownText(s string) string {
 	).Replace(s)
 }
 
-func AllocationBarSVG(ledger Ledger, reserveFloor int64) string {
+func PolicyLaneURL(path string, programID int64, lane string) string {
+	return strings.TrimPrefix(path, "gno.land") + ":" + strconv.FormatInt(programID, 10) + "/" + lane
+}
+
+func PolicyLaneLinks(path string, programID int64, lanes []string) string {
+	var links strings.Builder
+	for _, lane := range lanes {
+		links.WriteString("- [" + MarkdownText(lane) + "](" + PolicyLaneURL(path, programID, lane) + ")\n")
+	}
+	return links.String()
+}
+
+func AllocationBarSVG(ledger Ledger, reserveFloor int64, asset string) string {
 	ledger.AssertConserved()
 	protected := min64(ledger.Available, nonnegative(reserveFloor))
 	segments := []struct {
@@ -83,25 +126,36 @@ func AllocationBarSVG(ledger Ledger, reserveFloor int64) string {
 		canvas.Append(svg.NewRectangle(segment.x, 43, 10, 10, segment.color),
 			svgLabel(segment.x+16, 52, segment.label))
 	}
-	return canvas.Render("Allocation across available funds, protected reserve floor, reserved funds, claims and payments")
+	return canvas.Render("Allocation of " + MarkdownText(asset) +
+		" across available funds, protected reserve floor, reserved funds, claims and payments")
 }
 
-func CapMeterSVG(label string, used, cap int64, colorHex string) string {
+func CapMeterSVG(label string, used, cap int64, colorHex, asset string, decimals int) string {
 	RequireMemo(label)
 	color := strings.TrimPrefix(colorHex, "#")
 	if _, err := hex.DecodeString(color); err != nil || len(color) != 6 {
 		color = "2563eb"
 	}
-	const barWidth = 412
-	canvas := svg.NewCanvas(436, 56).WithViewBox(0, 0, 436, 56)
+	usedText, capText := formatQuantity(used, decimals), formatQuantity(cap, decimals)
+	title := label + " · " + usedText + " / " + capText
+	// Long realm denoms remain in the accessible label and the surrounding page.
+	if len(asset) <= 24 {
+		title += " " + asset
+	}
+	canvasWidth := 436
+	if textWidth := len(title)*8 + 24; textWidth > canvasWidth {
+		canvasWidth = textWidth
+	}
+	barWidth := canvasWidth - 24
+	canvas := svg.NewCanvas(canvasWidth, 56).WithViewBox(0, 0, canvasWidth, 56)
 	width := scaledWidth(nonnegative(min64(used, cap)), cap, barWidth)
-	canvas.Append(svg.NewRectangle(0, 0, 436, 56, "#f8fafc"),
-		svgLabel(12, 20, label+" · "+FormatInt(used)+" / "+FormatInt(cap)+" ugnot"),
+	canvas.Append(svg.NewRectangle(0, 0, canvasWidth, 56, "#f8fafc"),
+		svgLabel(12, 20, title),
 		svg.NewRectangle(12, 31, barWidth, 13, "#e2e8f0"))
 	if width > 0 {
 		canvas.Append(svg.NewRectangle(12, 31, width, 13, "#"+color))
 	}
-	return canvas.Render(MarkdownText(label) + " · " + FormatInt(used) + " of " + FormatInt(cap) + " ugnot used")
+	return canvas.Render(MarkdownText(label) + " · " + usedText + " of " + capText + " " + MarkdownText(asset) + " used")
 }
 
 func svgLabel(x, y int, text string) *svg.Text {

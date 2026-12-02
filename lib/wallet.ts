@@ -11,11 +11,20 @@ export type Call = {
 }
 export type WalletAccount = { address: string; chainId: string }
 
-const gasFee = 42_000
-const gasWanted = 36_000_000
-const maxDeposit = '2000000ugnot'
+const lightMethods = new Set(['Vote', 'Decide', 'Veto', 'Withdraw', 'Expire', 'Settle'])
+
+function gasForCall({ method }: Call) {
+  if (lightMethods.has(method) || method.startsWith('Cancel')) {
+    return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
+  }
+  if (method === 'PruneClosed') {
+    return { gasFee: 35_000, gasWanted: 30_000_000, maxDeposit: '500000ugnot' }
+  }
+  return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
+}
 
 export function gnokeyCommand(call: Call, address: string) {
+  const { gasFee, gasWanted, maxDeposit } = gasForCall(call)
   // Free-form text must reach gnokey as one literal argument in a POSIX shell.
   const quote = (value: string) => /^[a-zA-Z0-9_./-]+$/.test(value)
     ? value
@@ -145,6 +154,35 @@ export async function switchToOnyx() {
 }
 
 export async function signCall(call: Call, expectedAddress: string): Promise<Receipt> {
+  return signBatch([call], expectedAddress)
+}
+
+export async function signBatch(calls: Call[], expectedAddress: string): Promise<Receipt> {
+  const receiptCall = calls.find(({ method }) => method === 'CreateProgram') ?? calls[0]
+  if (!receiptCall) throw new Error('Choose at least one action to sign.')
+
+  let gasFee = 0
+  let gasWanted = 0
+  const messages = calls.map((call) => {
+    const budget = gasForCall(call)
+    gasFee += budget.gasFee
+    gasWanted += budget.gasWanted
+    return {
+      type: '/vm.m_call' as const,
+      value: {
+        caller: expectedAddress,
+        send: call.amount ? `${call.amount}ugnot` : '',
+        max_deposit: budget.maxDeposit,
+        pkg_path: call.realm,
+        func: call.method,
+        args: call.args,
+      },
+    }
+  })
+  if (!Number.isSafeInteger(gasFee) || !Number.isSafeInteger(gasWanted)) {
+    throw new Error('The combined gas exceeds Adena’s supported range.')
+  }
+
   const wallet = requireWallet()
   const network = check(await wallet.GetNetwork(), 'Select Onyx in Adena.')
   if (network?.chainId !== CHAIN_ID) throw new Error('Switch Adena to Onyx before signing.')
@@ -155,19 +193,7 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
 
   const response = await wallet.DoContract(
     {
-      messages: [
-        {
-          type: '/vm.m_call',
-          value: {
-            caller: account.address,
-            send: call.amount ? `${call.amount}ugnot` : '',
-            max_deposit: maxDeposit,
-            pkg_path: call.realm,
-            func: call.method,
-            args: call.args,
-          },
-        },
-      ],
+      messages,
       gasFee,
       gasWanted,
       commit: true,
@@ -178,7 +204,8 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
 
   const result = response.data
   const hash = normalizeHash(result?.hash ?? result?.txhash ?? result?.txHash)
-  const receipt = { hash, program: call.program, release: call.release, method: call.method }
+  const { program: expectedProgram, release, method } = receiptCall
+  const receipt = { hash, program: expectedProgram, release, method }
   if (response.status !== 'success') {
     if (hash && response.type === 'NETWORK_TIMEOUT') return { ...receipt, status: 'submitted' }
     const detail = typeof result?.error === 'string' ? result.error : undefined
@@ -203,7 +230,7 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
   const receivedEvents = deliver?.Events ?? result?.deliver_tx?.events ?? result?.deliverTx?.events
   const events: (ChainEvent | null)[] = Array.isArray(receivedEvents) ? receivedEvents : []
   const creation = events.find(
-    (event) => event?.type === 'ProgramCreated' && event.pkg_path === realms(call.release).treasury,
+    (event) => event?.type === 'ProgramCreated' && event.pkg_path === realms(release).treasury,
   )
   const program = Array.isArray(creation?.attrs)
     ? creation.attrs.find((attribute) => attribute?.key === 'program')?.value
@@ -212,7 +239,7 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
   if (!hash && !confirmed) throw new Error('Adena returned no transaction receipt.')
   return {
     ...receipt,
-    program: isPositiveInt64(program) ? program : call.program,
+    program: isPositiveInt64(program) ? program : expectedProgram,
     status: confirmed ? 'confirmed' : 'submitted',
   }
 }

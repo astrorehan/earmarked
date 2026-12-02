@@ -1,9 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { MAX_MEMO_BYTES, type Action, type Field, readFields } from '@/lib/actions'
+import { MAX_MEMO_BYTES, readFields, V3_POLICY_PRESETS, type Action, type Field } from '@/lib/actions'
 import {
   ADENA_URL,
   CHAIN_ID,
@@ -11,6 +11,9 @@ import {
   DEMO,
   FAUCET_URL,
   formatAmount,
+  formatBlocksDuration,
+  formatGnot,
+  isNonNegativeInt64,
   isPositiveInt64,
   isRelease,
   LANES,
@@ -18,6 +21,7 @@ import {
   RELEASES,
   shortenAddress,
   STATUS_LABELS,
+  V3_DEMO,
   type Cursor,
   type Directory,
   type Release,
@@ -64,6 +68,7 @@ export function SelectProgramDialog({
   const [cursor, setCursor] = useState<Cursor>()
   const [refresh, setRefresh] = useState(0)
   const [error, setError] = useState('')
+  const demoShortcutId = useId()
   const directory = useTreasuryRead<Directory>(
     !mine ? `view=directory&release=${selected}${before ? `&before=${before}` : ''}` : null,
     refresh,
@@ -160,13 +165,7 @@ export function SelectProgramDialog({
               </span>
             </button>
           ))}
-          {directory.data.programs.length === 0 && (
-            <EmptyState icon="layers" title="No programs on this page.">
-              <button className="quiet-link" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
-                Open the settled showcase <Icon name="arrow" size={15} />
-              </button>
-            </EmptyState>
-          )}
+          {directory.data.programs.length === 0 && <EmptyState icon="layers" title="No programs on this page." />}
           {(before || directory.data.next) && (
             <div className="dialog-shortcuts">
               {before && (
@@ -246,13 +245,26 @@ export function SelectProgramDialog({
           Open program <Icon name="arrow" size={17} />
         </button>
       </form>
-      <div className="dialog-shortcuts">
+      <div className="showcase-shortcuts">
         <button
-          className="button button-outline"
+          className="button"
           type="button"
-          onClick={() => onSelect(DEMO.release, DEMO.program)}
+          aria-labelledby={`${demoShortcutId}-name`}
+          aria-describedby={`${demoShortcutId}-details`}
+          onClick={() => onSelect(V3_DEMO.release, V3_DEMO.program)}
         >
-          Demo program
+          <span>
+            <strong id={`${demoShortcutId}-name`}>Demo program</strong>
+            <small id={`${demoShortcutId}-details`}>Live v3 showcase · Program #{V3_DEMO.program} · v{V3_DEMO.release}</small>
+          </span>
+          <Icon name="arrow" size={16} />
+        </button>
+        <button className="button button-outline" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
+          <span>
+            <strong>Settled showcase</strong>
+            <small>Program #{DEMO.program} · v{DEMO.release}</small>
+          </span>
+          <Icon name="arrow" size={16} />
         </button>
       </div>
     </Dialog>
@@ -378,9 +390,11 @@ export function ActionDialog({
   const [error, setError] = useState('')
   const [command, setCommand] = useState('')
   const [commandMessage, setCommandMessage] = useState('')
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const commandDetails = useRef<HTMLDetailsElement>(null)
+  const fieldId = useId()
   const fields = action.fields ?? []
   const advanced = fields.filter((field) => field.kind === 'realm')
 
@@ -395,13 +409,63 @@ export function ActionDialog({
     }
   }, [action, account.address])
 
-  function useExample() {
-    for (const field of fields) {
-      const input = formRef.current?.elements.namedItem(field.name)
-      if (input instanceof HTMLInputElement && field.example !== undefined)
-        input.value = field.example
-    }
+  function updateForm() {
+    if (!formRef.current) return
+    const form = new FormData(formRef.current)
+    setFieldValues(Object.fromEntries(fields
+      .filter(({ kind }) => kind === 'amount' || kind === 'blocks')
+      .map(({ name }) => [name, String(form.get(name) ?? '')]),
+    ))
     updateCommand()
+  }
+
+  function fillFields(values: Record<string, string | boolean>) {
+    for (const [name, value] of Object.entries(values)) {
+      const input = formRef.current?.elements.namedItem(name)
+      if (!(input instanceof HTMLInputElement)) continue
+      if (typeof value === 'boolean') input.checked = value
+      else input.value = value
+    }
+    updateForm()
+  }
+
+  function useExample() {
+    fillFields(Object.fromEntries(fields.flatMap(({ name, example }) => example === undefined ? [] : [[name, example]])))
+  }
+
+  function renderField(field: Field) {
+    const id = `${fieldId}-${field.name}`
+    const value = (fieldValues[field.name] ?? field.defaultValue ?? '').trim()
+    let preview: string | undefined
+    if (field.kind === 'amount' && isNonNegativeInt64(value)) preview = formatGnot(value)
+    if (field.kind === 'blocks' && isPositiveInt64(value)) preview = `${formatBlocksDuration(value)} at ~2.5s/block`
+
+    return (
+      <label className="form-field" key={field.name}>
+        <span id={`${id}-label`}>{field.label}</span>
+        <input
+          aria-labelledby={`${id}-label`}
+          aria-describedby={preview ? `${id}-preview` : undefined}
+          name={field.name}
+          defaultValue={field.defaultValue}
+          required={!field.optional}
+          disabled={busy}
+          inputMode={field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'}
+          maxLength={fieldLengths[field.kind] ?? 19}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+        />
+        {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
+        {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
+        {field.min && <small className="muted">Minimum {formatAmount(field.min)} blocks</small>}
+        {field.max && (
+          <small className="muted">
+            Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ' ugnot' : ''}
+          </small>
+        )}
+      </label>
+    )
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -446,13 +510,31 @@ export function ActionDialog({
   return (
     <Dialog title={action.title} onClose={onClose} busy={busy}>
       <p className="dialog-intro">{action.description}</p>
-      <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateCommand}>
+      <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
             {action.title === 'Create a program'
               ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample program settings' : 'Fill sample caps and block windows'
               : 'Use 1 test GNOT'}
           </button>
+        )}
+        {action.title === 'Add a policy' && (
+          <div className="action-presets" role="group" aria-label="Policy presets">
+            <p className="label-mono" aria-hidden="true">Policy presets</p>
+            <div className="dialog-shortcuts">
+              {V3_POLICY_PRESETS.map(({ id, label, lane, path, periodCap, itemCap, canBreachFloor }) => (
+                <button
+                  key={id}
+                  className="button button-small button-outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => fillFields({ lane, policyPath: path, periodCap, itemCap, canBreachFloor })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {fields
           .filter((field) => field.kind !== 'realm')
@@ -470,31 +552,7 @@ export function ActionDialog({
                 <input name={field.name} type="checkbox" value="true" disabled={busy} />
                 <span>{field.label}</span>
               </label>
-            ) : (
-              <label className="form-field" key={field.name}>
-                <span>{field.label}</span>
-                <input
-                  name={field.name}
-                  defaultValue={field.defaultValue}
-                  required={!field.optional}
-                  disabled={busy}
-                  inputMode={
-                    field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'
-                  }
-                  maxLength={fieldLengths[field.kind] ?? 19}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoComplete="off"
-                />
-                {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
-                {field.min && <small className="muted">Minimum {formatAmount(field.min)} blocks</small>}
-                {field.max && (
-                  <small className="muted">
-                    Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ' ugnot' : ''}
-                  </small>
-                )}
-              </label>
-            ),
+            ) : renderField(field),
           )}
         {advanced.length > 0 && (
           <details className="advanced-settings">

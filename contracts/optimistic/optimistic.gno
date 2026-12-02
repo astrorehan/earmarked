@@ -7,12 +7,11 @@ import (
 	"chain/runtime/unsafe"
 	"strconv"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
 	"gno.land/p/moul/txlink/v0"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3"
+	"gno.land/p/nt/avl/v0"
+	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
 )
-
-const packagePath = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/optimistic/v3"
 
 type Config struct {
 	Lane            string
@@ -30,6 +29,7 @@ type proposal struct {
 }
 
 type ProposalView struct {
+	Pruned       bool
 	Evidence     string
 	ChallengeEnd int64
 	VetoedBy     address
@@ -38,62 +38,62 @@ type ProposalView struct {
 	Reservation  treasury.ReservationView
 }
 
-type program struct {
+type laneConfig struct {
 	config    Config
-	proposals map[int64]*proposal
+	proposals *avl.Tree
 }
 
-var programs = make(map[int64]*program)
+var (
+	realmPath = unsafe.CurrentRealm().PkgPath()
+	lanes     = avl.NewTree()
+)
 
 func Configure(cur realm, programID int64, lane string, proposer, guardian1, guardian2 address, challengeBlocks int64) {
-	caller := userCaller(cur)
+	caller := callerAddress(cur)
 	view := treasury.GetProgram(programID)
 	if view.Sponsor != caller {
 		panic("only the program sponsor can configure optimistic policy")
 	}
-	if view.Status != treasury.Draft || programs[programID] != nil {
-		panic("optimistic configuration requires an unconfigured draft")
-	}
-	if challengeBlocks <= 0 || challengeBlocks >= view.MaxHoldBlocks {
-		panic("challenge blocks must be positive and shorter than the maximum hold")
+	if challengeBlocks < 2 || challengeBlocks > view.MaxHoldBlocks-2 {
+		panic("challenge window requires at least 2 blocks and a 2-block settlement buffer")
 	}
 	config := Config{Lane: lane, Proposer: proposer, Guardians: [2]address{guardian1, guardian2}, ChallengeBlocks: challengeBlocks}
 	requireRoles(config)
-	runtime.AssertOriginCall()
 	treasury.RegisterPolicy(cross(cur), programID, lane)
-	programs[programID] = &program{config: config, proposals: make(map[int64]*proposal)}
+	lanes.Set(budget.PolicyLaneKey(programID, lane), &laneConfig{config: config, proposals: avl.NewTree()})
 	chain.Emit("OptimisticConfigured", "program", number(programID), "lane", lane,
 		"proposer", string(proposer), "guardian1", string(guardian1), "guardian2", string(guardian2),
 		"challenge_blocks", number(challengeBlocks))
 }
 
-func Propose(cur realm, programID int64, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func Propose(cur realm, programID int64, lane string, recipient address, amount, holdBlocks int64, proofDigest, memo string) (int64, int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.config.Proposer {
 		panic("only the optimistic proposer can submit")
 	}
-	if holdBlocks <= p.config.ChallengeBlocks {
-		panic("hold must be longer than the challenge window")
+	if recipient == caller {
+		panic("proposer cannot be the recipient")
+	}
+	if holdBlocks < p.config.ChallengeBlocks+2 {
+		panic("hold must leave at least 2 blocks after the challenge window")
 	}
 	budget.RequireDigest(proofDigest)
 	height := runtime.ChainHeight()
 	challengeEnd := budget.Add(height, p.config.ChallengeBlocks)
 	deadline := budget.Add(height, holdBlocks)
-	runtime.AssertOriginCall()
-	itemID, available := treasury.Reserve(cross(cur), programID, recipient, amount, deadline, memo)
-	lane := p.config.Lane
+	itemID, available := treasury.Reserve(cross(cur), programID, lane, recipient, amount, deadline, memo)
 	evidence := budget.EvidenceCommitment(programID, lane, itemID, proofDigest)
-	p.proposals[itemID] = &proposal{digest: evidence, challengeEnd: challengeEnd}
+	p.proposals.Set(number(itemID), &proposal{digest: evidence, challengeEnd: challengeEnd})
 	chain.Emit("OptimisticProposed", "program", number(programID), "lane", lane, "item", number(itemID),
 		"actor", string(caller), "challenge_end", number(challengeEnd), "evidence", evidence)
 	return itemID, available
 }
 
 // Veto can be used by either guardian, including a guardian named as recipient.
-func Veto(cur realm, programID, itemID int64, reason string) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func Veto(cur realm, programID int64, lane string, itemID int64, reason string) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.config.Guardians[0] && caller != p.config.Guardians[1] {
 		panic("only an optimistic guardian can veto")
 	}
@@ -102,16 +102,15 @@ func Veto(cur realm, programID, itemID int64, reason string) {
 		panic("challenge window has ended")
 	}
 	budget.RequireMemo(reason)
-	runtime.AssertOriginCall()
-	treasury.Reject(cross(cur), programID, itemID)
+	treasury.Reject(cross(cur), programID, lane, itemID)
 	item.vetoedBy, item.vetoReason = caller, reason
 	chain.Emit("OptimisticVetoed", "program", number(programID), "lane", p.config.Lane,
 		"item", number(itemID), "guardian", string(caller), "reason", reason)
 }
 
-func Settle(cur realm, programID, itemID int64) {
-	requireContext(cur)
-	p := mustProgram(programID)
+func Settle(cur realm, programID int64, lane string, itemID int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	item := p.mustProposal(itemID)
 	if item.vetoedBy != "" {
 		panic("proposal was vetoed")
@@ -122,29 +121,28 @@ func Settle(cur realm, programID, itemID int64) {
 	if runtime.ChainHeight() < item.challengeEnd {
 		panic("challenge window is still open")
 	}
-	treasury.Approve(cross(cur), programID, itemID)
+	treasury.Approve(cross(cur), programID, lane, itemID)
 	item.settled = true
 	chain.Emit("OptimisticSettled", "program", number(programID), "lane", p.config.Lane,
-		"item", number(itemID), "actor", string(cur.Previous().Address()))
+		"item", number(itemID), "actor", string(caller))
 }
 
-func CancelProposal(cur realm, programID, itemID int64) {
-	caller := userCaller(cur)
-	p := mustProgram(programID)
+func CancelProposal(cur realm, programID int64, lane string, itemID int64) {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
 	if caller != p.config.Proposer {
 		panic("only the optimistic proposer can cancel")
 	}
 	p.mustProposal(itemID)
-	runtime.AssertOriginCall()
-	treasury.Cancel(cross(cur), programID, itemID)
+	treasury.Cancel(cross(cur), programID, lane, itemID)
 }
 
-func RotateGuardian(cur realm, programID int64, index int, newGuardian address) {
-	caller := userCaller(cur)
+func RotateGuardian(cur realm, programID int64, lane string, index int, newGuardian address) {
+	caller := callerAddress(cur)
 	if treasury.GetProgram(programID).Sponsor != caller {
 		panic("only the program sponsor can rotate guardians")
 	}
-	p := mustProgram(programID)
+	p := mustLane(programID, lane)
 	if index < 0 || index >= len(p.config.Guardians) {
 		panic("guardian index must be 0 or 1")
 	}
@@ -152,55 +150,93 @@ func RotateGuardian(cur realm, programID int64, index int, newGuardian address) 
 	old := config.Guardians[index]
 	config.Guardians[index] = newGuardian
 	requireRoles(config)
-	runtime.AssertOriginCall()
 	p.config = config
 	chain.Emit("GuardianRotated", "program", number(programID), "lane", config.Lane,
 		"index", strconv.Itoa(index), "old_guardian", string(old), "guardian", string(newGuardian))
 }
 
-func GetConfig(programID int64) Config {
-	return mustProgram(programID).config
+func RotateProposer(cur realm, programID int64, lane string, newProposer address) {
+	if callerAddress(cur) != treasury.GetProgram(programID).Sponsor {
+		panic("only the program sponsor can rotate the proposer")
+	}
+	p := mustLane(programID, lane)
+	config := p.config
+	config.Proposer = newProposer
+	requireRoles(config)
+	p.config = config
+	chain.Emit("ProposerRotated", "program", number(programID), "lane", lane, "proposer", string(newProposer))
 }
 
-func GetProposal(programID, itemID int64) ProposalView {
-	p := mustProgram(programID)
+func GetConfig(programID int64, lane string) Config {
+	return mustLane(programID, lane).config
+}
+
+func PruneClosed(cur realm, programID int64, lane string) int64 {
+	caller := callerAddress(cur)
+	program := treasury.GetProgram(programID)
+	if caller != program.Sponsor {
+		panic("only the program sponsor can prune optimistic")
+	}
+	p := mustLane(programID, lane)
+	if program.Status != treasury.Closed || program.Balance.Claimable != 0 ||
+		program.ActiveReservations != 0 || p.proposals == nil {
+		panic("pruning requires an unpruned closed lane with no unpaid claims or pending reservations")
+	}
+	count := int64(p.proposals.Size())
+	p.proposals = nil
+	chain.Emit("OptimisticPruned", "program", number(programID), "lane", lane, "items", number(count))
+	return count
+}
+
+func GetProposal(programID int64, lane string, itemID int64) ProposalView {
+	p := mustLane(programID, lane)
+	if p.proposals == nil || treasury.GetProgram(programID).Pruned {
+		return ProposalView{Pruned: true}
+	}
 	item := p.mustProposal(itemID)
 	return ProposalView{Evidence: item.digest, ChallengeEnd: item.challengeEnd,
 		VetoedBy: item.vetoedBy, VetoReason: item.vetoReason, Settled: item.settled,
-		Reservation: treasury.GetReservation(programID, p.config.Lane, itemID)}
+		Reservation: treasury.GetReservation(programID, lane, itemID)}
 }
 
 func Render(path string) string {
-	id, itemID := budget.ParsePolicyViewPath(path)
-	p := programs[id]
-	if p == nil {
-		return "# Optimistic policy\n\nOpen a configured program with `:programID` or a proposal with `:programID/itemID`."
+	program, names, itemID := treasury.PolicyRenderRoute(path, realmPath)
+	if len(names) == 0 {
+		return "# Optimistic policy\n\nOpen a configured lane with `:programID/lane` or a proposal with `:programID/lane/itemID`."
 	}
-	program := treasury.GetProgram(id)
-	tx := txlink.Realm(packagePath)
-	args := []string{"programID", number(id)}
+	if len(names) > 1 {
+		return "# Optimistic policy lanes\n\n" + budget.PolicyLaneLinks(realmPath, program.ID, names)
+	}
+	id, lane := program.ID, names[0]
+	p := mustLane(id, lane)
+	tx := txlink.Realm(realmPath)
+	args := []string{"programID", number(id), "lane", lane}
 	if itemID == 0 {
 		config := p.config
 		page := "# Optimistic policy · Program " + number(id) + "\n\n**Lane** " + budget.MarkdownText(config.Lane) +
 			" · **Challenge window** " + number(config.ChallengeBlocks) + " blocks\n\n" +
 			"| Role | Address |\n| --- | --- |\n| Proposer | " + string(config.Proposer) +
 			" |\n| Guardian 1 | " + string(config.Guardians[0]) + " |\n| Guardian 2 | " + string(config.Guardians[1]) +
-			" |\n\n[Rotate guardian](" + tx.Call("RotateGuardian", args...) + ")"
+			" |\n\n[Rotate guardian](" + tx.Call("RotateGuardian", args...) + ") · [Rotate proposer](" +
+			tx.Call("RotateProposer", args...) + ")"
 		if program.Status == treasury.Active {
 			page += " · [Propose spending](" + tx.Call("Propose", args...) + ")"
 		}
+		if program.Status == treasury.Closed && program.Balance.Claimable == 0 && p.proposals != nil {
+			page += " · [Prune proposals](" + tx.Call("PruneClosed", args...) + ")"
+		}
 		return page + "\n"
 	}
-	if program.Pruned {
-		return "# Optimistic policy\n\nThe treasury pruned this program's reservation records."
+	if program.Pruned || p.proposals == nil {
+		return "# Optimistic policy\n\nProposal records were pruned."
 	}
-	if p.proposals[itemID] == nil {
+	if p.proposal(itemID) == nil {
 		return "# Optimistic policy\n\nProposal not found."
 	}
-	view := GetProposal(id, itemID)
+	view := GetProposal(id, lane, itemID)
 	reservation := view.Reservation
 	page := "# Optimistic proposal " + number(itemID) + "\n\n**Status** " + reservation.Status +
-		" · **Amount** " + budget.FormatUGNOT(reservation.Amount) +
+		" · **Amount** " + budget.MarkdownText(program.FormatAmount(reservation.Amount)) +
 		"\n\n**Challenge ends at block** " + number(view.ChallengeEnd) +
 		" · **Reservation deadline** " + number(reservation.Deadline) +
 		"\n\n**Memo** " + budget.MarkdownText(reservation.Memo) + "\n\n**Evidence** `" + view.Evidence + "`\n"
@@ -234,35 +270,36 @@ func requireRoles(config Config) {
 	}
 }
 
-func mustProgram(id int64) *program {
-	p := programs[id]
+func mustLane(programID int64, lane string) *laneConfig {
+	p, _ := lanes.Get(budget.PolicyLaneKey(programID, lane)).(*laneConfig)
 	if p == nil {
-		panic("optimistic policy is not configured for this program")
+		panic("optimistic lane is not configured")
 	}
 	return p
 }
 
-func (p *program) mustProposal(itemID int64) *proposal {
-	item := p.proposals[itemID]
+func (p *laneConfig) proposal(itemID int64) *proposal {
+	if p.proposals == nil {
+		return nil
+	}
+	item, _ := p.proposals.Get(number(itemID)).(*proposal)
+	return item
+}
+
+func (p *laneConfig) mustProposal(itemID int64) *proposal {
+	item := p.proposal(itemID)
 	if item == nil {
 		panic("proposal not found")
 	}
 	return item
 }
 
-func requireContext(cur realm) {
-	if !cur.IsCurrent() || cur.PkgPath() != packagePath {
-		panic("invalid optimistic policy context")
+func callerAddress(cur realm) address {
+	if !cur.IsCurrent() || cur.PkgPath() != realmPath {
+		panic("invalid optimistic context")
 	}
 	if len(unsafe.OriginSend()) != 0 {
 		panic("unexpected attached coins")
-	}
-}
-
-func userCaller(cur realm) address {
-	requireContext(cur)
-	if !cur.Previous().IsUserCall() {
-		panic("direct optimistic policy call required")
 	}
 	return cur.Previous().Address()
 }

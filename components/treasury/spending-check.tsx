@@ -1,11 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { formatAmount, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
-import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS } from '@/lib/spending'
-import { useTreasuryRead } from './read'
+import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
+import { readTreasury } from './read'
 import { Skeleton } from './states'
+
+const amountDebounceMs = 280
 
 export function LiveSpendingCheck({ program, height, revision, initialAmount, initialLane }: {
   program: Program
@@ -19,21 +21,56 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const policies = programPolicies(program)
   const policy = policies.find((entry) => entry.lane === selected) ??
     policies.find((entry) => entry.lane === 'reimbursements') ?? policies[0]
+  const lane = policy?.lane
   const valid = isPositiveInt64(amount)
-  const onChain = program.release === '3' && program.status === 'active' && policy?.registered
-  const { data, error, loading } = useTreasuryRead<SpendCheckResult>(onChain && valid
-    ? new URLSearchParams({ view: 'check', release: '3', program: program.id, lane: policy.lane, amount }).toString()
-    : null,
-    revision,
-  )
+  const onChain = program.release === '3' && program.status === 'active' && policy?.registered === true
+  const available = program.balance.available
+  const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
+  const request = useMemo(() => onChain && valid && lane ? {
+    query: new URLSearchParams({ view: 'check', release: '3', program: program.id, lane, amount }).toString(),
+    lane, available, protectedPool, revision,
+  } : null, [onChain, valid, lane, program.id, amount, available, protectedPool, revision])
+  const [read, setRead] = useState<{
+    request: NonNullable<typeof request>
+    result?: { lane: string; amount: string; check: SpendCheck }
+    error?: string
+  }>()
+
+  useEffect(() => {
+    if (!request) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await readTreasury<SpendCheckResult>(request.query, controller.signal)
+        if (controller.signal.aborted) return
+        const check = onChainSpendView(data, request.protectedPool, request.available)
+        setRead({ request, result: { lane: request.lane, amount: data.amount, check } })
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setRead((previous) => ({
+          request,
+          result: previous?.result,
+          error: error instanceof Error ? error.message : 'Spending limits could not be checked on Onyx.',
+        }))
+      }
+    }, amountDebounceMs)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [request])
+
   if (!policy) return null
-  const lane = policy.lane
+  const result = onChain ? read?.result : undefined
+  const error = read?.request === request ? read?.error : undefined
+  const updating = request !== null && read?.request !== request
   const check = onChain
-    ? data && onChainSpendView(data, Boolean(program.reserveFloor && program.reserveFloor !== '0' && !policy.canBreachFloor))
-    : evaluatePolicySpend(program, policy, valid ? BigInt(amount) : 0n)
-  const chainLimit = data?.bindingConstraint && SPEND_LIMITS[data.bindingConstraint].error
-  const description = chainLimit && data
-    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAmount(data.maxAllowed)} ugnot.`
+    ? result?.check
+    : valid ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
+  const checkedAmount = result?.amount ?? amount
+  const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
+  const description = chainLimit && check
+    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAmount(String(check.maxAllowed))} ugnot.`
     : undefined
   const closed = !policy.registered
     ? 'This policy needs setup.'
@@ -42,7 +79,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       : undefined
   const sharePath = `${programURL(program.release, program.id)}&${new URLSearchParams({
     amount,
-    checkLane: lane,
+    checkLane: policy.lane,
   })}#live-spending-check`
 
   return (
@@ -59,7 +96,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
             <SpendAmountInput amount={amount} onChange={setAmount} />
             <label className="form-field">
               <span>Spending lane</span>
-              <select value={lane} onChange={(event) => setLane(event.target.value)}>
+              <select value={policy.lane} onChange={(event) => setLane(event.target.value)}>
                 {policies.map(({ lane }) => <option key={lane} value={lane}>{policyInfo(lane).title}</option>)}
               </select>
             </label>
@@ -71,12 +108,16 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           )}
         </div>
         <div className="spend-assessment">
-          {!valid ? <p role="status" className="muted">Enter a positive whole amount in ugnot.</p> :
-          error ? <p role="alert" className="form-error">{error}</p> :
-          loading ? <Skeleton label="Checking spending limits on Onyx…" /> : check && (
+          {!valid && <p role="status" className="muted">Enter a positive whole amount in ugnot.</p>}
+          {error && <p role="alert" className="form-error">{error}</p>}
+          {result && (result.lane !== lane || !valid || error) && (
+            <p className="spend-previous muted">Last Onyx check · {policyInfo(result.lane).title}</p>
+          )}
+          {!check && updating && <Skeleton label="Checking spending limits on Onyx…" />}
+          {check && (
             <>
-              <SpendResult check={check} amount={amount} closed={closed} description={description} />
-              <SpendMeters check={check} amount={amount} onChain={onChain} />
+              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} />
+              <SpendMeters check={check} amount={checkedAmount} onChain={onChain} />
             </>
           )}
         </div>

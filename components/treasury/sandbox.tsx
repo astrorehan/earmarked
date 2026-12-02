@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon, Status } from '@/components/ui'
-import { formatAmount, formatGnot, isPositiveInt64, percentageOf, STATUS_LABELS } from '@/lib/budget'
+import { formatAmount, formatGnot, isNonNegativeInt64, isPositiveInt64, percentageOf, STATUS_LABELS } from '@/lib/budget'
 import { evidenceCommitment } from '@/lib/evidence'
 import {
   attemptSandbox,
@@ -27,10 +27,11 @@ import {
   sampleSandboxDigest,
   SANDBOX_PROGRAM_ID,
   SANDBOX_SAMPLE_NONCE,
+  SANDBOX_SCENARIO_STEPS,
   SANDBOX_SCENARIOS,
   type SandboxScenario,
 } from '@/lib/sandbox-scenarios'
-import { EMERGENCY_RESERVE, SPEND_LIMITS } from '@/lib/spending'
+import { SPEND_LIMITS } from '@/lib/spending'
 import { EvidenceBanner, EvidenceInput } from './evidence'
 import { QuorumStepper } from './quorum'
 import { EmptyState } from './states'
@@ -40,6 +41,13 @@ const candyByLane = { maintenance: 'violet', reimbursements: 'amber', optimistic
 const evidenceField = { name: 'digest', label: 'Proof digest' }
 const decisionField = { name: 'commitment', label: 'Evidence commitment' }
 const itemKey = ({ lane, id }: SandboxItem) => `${lane}:${id}`
+const roleGroups = {
+  Governance: ['observer', 'sponsor'],
+  Maintenance: ['coordinator', ...SANDBOX_REVIEWERS],
+  Reimbursements: ['clerk', 'finance'],
+  Emergency: ['proposer', 'guardian', 'guardian2'],
+  Recipient: ['recipient'],
+} satisfies Record<string, SandboxRole[]>
 
 function ItemBadge({ item }: { item: SandboxItem }) {
   const tone = { reserved: 'violet', approved: 'green', rejected: 'red', expired: 'amber', canceled: 'muted' } as const
@@ -56,6 +64,8 @@ export function Sandbox() {
   const [lane, setLane] = useState<SandboxLane>('maintenance')
   const [amount, setAmount] = useState('600000')
   const [blocks, setBlocks] = useState('5')
+  const [floorInput, setFloorInput] = useState<string>()
+  const [activeScenario, setActiveScenario] = useState<SandboxScenario>()
   const [useSample, setUseSample] = useState(true)
   const [selected, setSelected] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -65,6 +75,8 @@ export function Sandbox() {
   const period = sandboxPeriod(state)
   const item = state.items.find((entry) => itemKey(entry) === selected) ?? state.items.at(-1)
   const check = isPositiveInt64(amount) ? checkSandboxSpend(state, lane, BigInt(amount)) : null
+  const floorValue = floorInput ?? String(state.reserveFloor)
+  const canPrune = state.status === 'closed' && state.balance.claimable === 0n && state.balance.reserved === 0n && !state.pruned
 
   function apply(command: SandboxCommand) {
     const result = attemptSandbox(state, actor, command)
@@ -72,6 +84,7 @@ export function Sandbox() {
     setFeedback(result.error
       ? { text: result.error, error: true }
       : { text: result.state.events.at(-1)!.label })
+    return !result.error
   }
 
   async function withEvidence(task: () => Promise<void>) {
@@ -120,8 +133,20 @@ export function Sandbox() {
       setState(next)
       setActor('observer')
       setSelected(undefined)
+      setFloorInput(undefined)
+      setActiveScenario(scenario)
       setFeedback({ text: next.events.at(-1)?.label ?? 'Scenario completed' })
     })
+  }
+
+  function updateFloor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = floorValue.trim()
+    if (!isNonNegativeInt64(value)) {
+      setFeedback({ text: 'Enter a valid non-negative reserve floor in ugnot.', error: true })
+      return
+    }
+    if (apply({ type: 'updateFloor', floor: BigInt(value) })) setFloorInput(undefined)
   }
 
   function reset() {
@@ -130,6 +155,8 @@ export function Sandbox() {
     setLane('maintenance')
     setAmount('600000')
     setBlocks('5')
+    setFloorInput(undefined)
+    setActiveScenario(undefined)
     setUseSample(true)
     setSelected(undefined)
     formRef.current?.reset()
@@ -149,16 +176,12 @@ export function Sandbox() {
         <section className="dashboard-panel overview-panel" aria-labelledby="sandbox-balance">
           <div className="dashboard-heading">
             <h2 id="sandbox-balance">Sandbox balance</h2>
-            <Status tone={state.status === 'active' ? 'green' : 'muted'}>{STATUS_LABELS[state.status]}</Status>
-          </div>
-          <LedgerOverview balance={sandboxLedger(state)} />
-          <div className="sandbox-reserve">
-            <span className="candy-tile candy-teal"><Icon name="shieldKey" /></span>
-            <div>
-              <strong>Protected emergency reserve · Dana Darurat</strong>
-              <p>{formatGnot(String(EMERGENCY_RESERVE))} · {formatAmount(String(EMERGENCY_RESERVE))} ugnot</p>
+            <div className="sandbox-balance-status">
+              <Status tone={state.status === 'active' ? 'green' : 'muted'}>{STATUS_LABELS[state.status]}</Status>
+              {state.pruned && <Status>Pruned</Status>}
             </div>
           </div>
+          <LedgerOverview balance={sandboxLedger(state)} reserveFloor={String(state.reserveFloor)} />
         </section>
         <section className="dashboard-panel sandbox-policies" aria-label="Sandbox spending policies">
           <div className="dashboard-heading"><h2>Spending policies</h2></div>
@@ -198,12 +221,20 @@ export function Sandbox() {
           <p className="muted">Each scenario starts with a fresh fund.</p>
           <div className="sandbox-scenarios">
             {(Object.entries(SANDBOX_SCENARIOS) as [SandboxScenario, string][]).map(([key, label]) => (
-              <button type="button" className="button button-outline button-small" key={key} onClick={() => runScenario(key)}>
+              <button type="button" className="button button-outline button-small" key={key} aria-pressed={activeScenario === key} onClick={() => runScenario(key)}>
                 {label} <Icon name="arrow" size={15} />
               </button>
             ))}
             <button type="button" className="quiet-link" onClick={reset}><Icon name="refresh" size={15} /> Reset sandbox</button>
           </div>
+          {activeScenario && (
+            <section className="sandbox-walkthrough" aria-labelledby="sandbox-walkthrough-title">
+              <h3 id="sandbox-walkthrough-title">Scenario walkthrough</h3>
+              <ol>
+                {SANDBOX_SCENARIO_STEPS[activeScenario].map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </section>
+          )}
         </section>
 
         <section className="dashboard-panel sandbox-role-panel" aria-labelledby="sandbox-roles">
@@ -211,9 +242,16 @@ export function Sandbox() {
             <h2 id="sandbox-roles">Act as {SANDBOX_ROLES[actor]}</h2>
             <span className="label-mono">Block {formatAmount(String(state.height))}</span>
           </div>
-          <div className="activity-tabs sandbox-roles" role="group" aria-label="Sandbox roles">
-            {(Object.entries(SANDBOX_ROLES) as [SandboxRole, string][]).map(([key, label]) => (
-              <button type="button" key={key} aria-pressed={actor === key} onClick={() => setActor(key)}>{label}</button>
+          <div className="sandbox-role-groups" role="group" aria-label="Sandbox roles">
+            {Object.entries(roleGroups).map(([group, roles]) => (
+              <div className="sandbox-role-group" role="group" aria-label={group} key={group}>
+                <p className="label-mono" aria-hidden="true">{group}</p>
+                <div className="activity-tabs sandbox-roles">
+                  {roles.map((key) => (
+                    <button type="button" key={key} aria-pressed={actor === key} onClick={() => setActor(key)}>{SANDBOX_ROLES[key]}</button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
           <div className="sandbox-clock">
@@ -233,7 +271,24 @@ export function Sandbox() {
             {state.refund && !state.refund.paid && (
               <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'refund' })}>Withdraw sponsor refund</button>
             )}
+            {canPrune && (
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'prune' })}>Prune closed records</button>
+            )}
           </div>
+          {state.status === 'active' && (
+            <div className="sandbox-ledger-actions">
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'fund', amount: 250_000n })}>
+                <Icon name="plus" size={16} /> Top up (+0.25 GNOT)
+              </button>
+              <form className="sandbox-floor" onSubmit={updateFloor}>
+                <label className="form-field">
+                  <span>Reserve floor (ugnot)</span>
+                  <input inputMode="numeric" value={floorValue} maxLength={19} required onChange={(event) => setFloorInput(event.target.value)} />
+                </label>
+                <button type="submit" className="button button-outline button-small">Update reserve floor</button>
+              </form>
+            </div>
+          )}
         </section>
         {busy && <p role="status" className="muted">Hashing sample evidence…</p>}
         <div className="sandbox-feedback" aria-atomic="true">
@@ -313,8 +368,8 @@ export function Sandbox() {
                 <SandboxItemActions key={itemKey(item)} item={item} height={state.height} busy={busy} onAction={apply} />
               </>
             ) : (
-              <EmptyState icon="layers" title="No sandbox reservations yet.">
-                <p>Submit a reservation or choose a guided scenario.</p>
+              <EmptyState icon="layers" title={state.pruned ? 'Closed reservation records were pruned.' : 'No sandbox reservations yet.'}>
+                {!state.pruned && <p>Submit a reservation or choose a guided scenario.</p>}
               </EmptyState>
             )}
           </section>
@@ -399,6 +454,16 @@ function SandboxItemActions({ item, height, busy, onAction }: {
       ) : <EvidenceBanner label="Item commitment" value={item.commitment} />}
       {pending && !expired && lane === 'optimistic' && (
         <div className="dialog-form">
+          {item.commitment && (
+            <details className="advanced-settings proposal-evidence">
+              <summary>Verify off-chain receipt before vetoing</summary>
+              <EvidenceInput
+                context={{ program: SANDBOX_PROGRAM_ID, lane, item: String(id), commitment: item.commitment }}
+                disabled={busy}
+                sampleNonce={SANDBOX_SAMPLE_NONCE}
+              />
+            </details>
+          )}
           <label className="form-field">
             <span>Veto reason</span>
             <input value={reason} maxLength={80} onChange={(event) => setReason(event.target.value)} />

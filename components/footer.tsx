@@ -10,7 +10,7 @@ export function Footer() {
           <BrandImage brand="shared-budget" size={32} />
           <span>Shared Budget</span>
         </Link>
-        <p>A shared treasury for open-source work.</p>
+        <p>A composable treasury for open-source work on Gno.land.</p>
       </div>
       <div className="footer-links">
         <div>
@@ -23,7 +23,7 @@ export function Footer() {
         <div>
           <p className="label-mono">/ Onyx testnet</p>
           <a href={explorerPath(realms(CURRENT_RELEASE).treasury)}>
-            Treasury realm <Icon name="external" size={13} />
+            Treasury v{CURRENT_RELEASE} realm <Icon name="external" size={13} />
           </a>
           <a href={EXPLORER_URL}>
             Onyx explorer <Icon name="external" size={13} />

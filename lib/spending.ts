@@ -65,12 +65,15 @@ export function evaluatePolicySpend(program: Program, policy: Policy, amount: bi
   })
 }
 
-export function onChainSpendView(result: SpendCheckResult, protectedPool: boolean): SpendCheck {
+export function onChainSpendView(result: SpendCheckResult, protectedPool: boolean, available?: string): SpendCheck {
   const bindingConstraint = result.bindingConstraint || null
   const pool = protectedPool || bindingConstraint === 'reserve_floor' ? 'reserve_floor' : 'shared_balance'
   const limits: SpendCheck['limits'] = [
     { key: 'item_cap', room: BigInt(result.itemRoom) },
     { key: 'period_cap', room: BigInt(result.periodRoom) },
+    ...(protectedPool && available !== undefined
+      ? [{ key: 'shared_balance' as const, room: BigInt(available) }]
+      : []),
     { key: pool, room: BigInt(result.poolRoom) },
   ]
   const tightest = limits.reduce((lowest, limit) => limit.room < lowest.room ? limit : lowest)
@@ -79,7 +82,7 @@ export function onChainSpendView(result: SpendCheckResult, protectedPool: boolea
     allowed: result.allowed,
     maxAllowed: BigInt(result.maxAllowed),
     shortfall: BigInt(result.shortfall),
-    highlight: bindingConstraint === 'shared_balance' ? pool : bindingConstraint ?? tightest.key,
+    highlight: bindingConstraint ?? tightest.key,
     bindingConstraint,
   }
 }

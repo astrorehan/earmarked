@@ -71,15 +71,15 @@ func TestSpendCheckGuardrails(t *testing.T) {
 		breach  bool
 		want    SpendCheck
 	}{
-		{"pass at limit", 90, 100, 100, 0, 10, false, SpendCheck{true, 90, 90, 0, "", 100, 100, 90}},
-		{"floor", 91, 100, 100, 0, 10, false, SpendCheck{false, 91, 90, 1, "reserve_floor", 100, 100, 90}},
-		{"cash", 101, 200, 200, 0, 10, false, SpendCheck{false, 101, 90, 11, "shared_balance", 200, 200, 90}},
-		{"item", 75, 50, 200, 0, 10, false, SpendCheck{false, 75, 50, 25, "item_cap", 50, 200, 90}},
-		{"period", 75, 99, 100, 40, 10, false, SpendCheck{false, 75, 60, 15, "period_cap", 99, 60, 90}},
-		{"breach", 99, 200, 200, 0, 10, true, SpendCheck{true, 99, 100, 0, "", 200, 200, 100}},
-		{"tie", 76, 75, 80, 5, 25, false, SpendCheck{false, 76, 75, 1, "item_cap", 75, 75, 75}},
-		{"floor above cash", 1, 75, 80, 5, 110, false, SpendCheck{false, 1, 0, 1, "reserve_floor", 75, 75, 0}},
-		{"period already over cap", 1, 75, 2, 5, 0, false, SpendCheck{false, 1, 0, 1, "period_cap", 75, 0, 100}},
+		{"pass at limit", 90, 100, 100, 0, 10, false, SpendCheck{true, 90, 100, 90, 0, "", 100, 100, 90}},
+		{"floor", 91, 100, 100, 0, 10, false, SpendCheck{false, 91, 100, 90, 1, "reserve_floor", 100, 100, 90}},
+		{"cash", 101, 200, 200, 0, 10, false, SpendCheck{false, 101, 100, 90, 11, "shared_balance", 200, 200, 90}},
+		{"item", 75, 50, 200, 0, 10, false, SpendCheck{false, 75, 100, 50, 25, "item_cap", 50, 200, 90}},
+		{"period", 75, 99, 100, 40, 10, false, SpendCheck{false, 75, 100, 60, 15, "period_cap", 99, 60, 90}},
+		{"breach", 99, 200, 200, 0, 10, true, SpendCheck{true, 99, 100, 100, 0, "", 200, 200, 100}},
+		{"tie", 76, 75, 80, 5, 25, false, SpendCheck{false, 76, 100, 75, 1, "item_cap", 75, 75, 75}},
+		{"floor above cash", 1, 75, 80, 5, 110, false, SpendCheck{false, 1, 100, 0, 1, "reserve_floor", 75, 75, 0}},
+		{"period already over cap", 1, 75, 2, 5, 0, false, SpendCheck{false, 1, 100, 0, 1, "period_cap", 75, 0, 100}},
 	}
 	for _, test := range tests {
 		got := EvaluateSpend(100, test.floor, test.breach, test.itemCap, test.cap, test.used, test.amount)
@@ -127,18 +127,50 @@ func TestFormattingAndSVG(t *testing.T) {
 		t.Fatal("formatting must account for every ugnot")
 	}
 	ledger := Ledger{}.Fund(100).Reserve(50).Approve(40).Pay(10)
-	bar := decodeSVG(t, AllocationBarSVG(ledger, 10))
+	bar := decodeSVG(t, AllocationBarSVG(ledger, 10, Denom))
 	for _, text := range []string{"<svg", "Protected reserve floor", "Claimable", "Paid", "#b45309", "width=\"55\""} {
 		if !strings.Contains(bar, text) {
 			t.Errorf("allocation SVG missing %s", text)
 		}
 	}
-	decodeSVG(t, AllocationBarSVG(Ledger{}, 200))
-	decodeSVG(t, AllocationBarSVG(Ledger{}.Fund(maxInt64), maxInt64/2))
-	meter := decodeSVG(t, CapMeterSVG("Ops & repairs", 5, 10, "#00aa99"))
+	decodeSVG(t, AllocationBarSVG(Ledger{}, 200, Denom))
+	decodeSVG(t, AllocationBarSVG(Ledger{}.Fund(maxInt64), maxInt64/2, Denom))
+	meter := decodeSVG(t, CapMeterSVG("Ops & repairs", 5, 10, "#00aa99", Denom, 0))
 	if !strings.Contains(meter, "Ops &amp; repairs") || !strings.Contains(meter, "width=\"206\"") ||
 		!strings.Contains(meter, "#00aa99") {
 		t.Fatal("meter SVG must escape the label and show proportional fill")
+	}
+}
+
+func TestAssetsAndLaneRoutes(t *testing.T) {
+	native := "/" + strings.Repeat("a", 256) + ":" + strings.Repeat("b", 16)
+	for _, asset := range []string{Denom, "uother", "ibc/example.hash-0", native, "grc20:work_credit-2"} {
+		RequireAsset(asset)
+	}
+	for _, asset := range []string{"", "ab", "UGNOT", "with space", native + "x", "grc20:", "grc20:UP", "grc20:foo/bar"} {
+		expectPanic(t, func() { RequireAsset(asset) })
+	}
+	if FormatAsset(12345678, "CRED", 3) != "12,345.678 CRED" ||
+		FormatAsset(-1200, "CRED", 4) != "-0.12 CRED" ||
+		FormatAsset(-1<<63, "CRED", 18) != "-9.223372036854775808 CRED" ||
+		FormatAsset(9000, "uother", 0) != "9,000 uother" {
+		t.Fatal("asset formatting lost scale, precision, or sign")
+	}
+	expectPanic(t, func() { FormatAsset(1, "CRED", 19) })
+	meter := decodeSVG(t, CapMeterSVG("Budget", 1234, 6000, "059669", "CRED", 2))
+	if !strings.Contains(meter, "12.34 / 60 CRED") {
+		t.Fatal("cap meter did not use the token precision and symbol")
+	}
+	if id, lane, item := ParsePolicyLanePath(":12/road-repairs/34"); id != 12 || lane != "road-repairs" || item != 34 {
+		t.Fatal("lane item route was not parsed")
+	}
+	if id, lane, item := ParsePolicyLanePath(":12/road-repairs"); id != 12 || lane != "road-repairs" || item != 0 {
+		t.Fatal("lane route was not parsed")
+	}
+	for _, path := range []string{"12/repairs/0", "12/repairs/2/3", "12/Upper/34", "12//1"} {
+		if id, _, _ := ParsePolicyLanePath(path); id != 0 {
+			t.Errorf("invalid lane route accepted: %s", path)
+		}
 	}
 }
 

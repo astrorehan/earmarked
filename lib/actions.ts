@@ -7,6 +7,7 @@ import {
   isPositiveInt64,
   isRealmPath,
   knownPolicyKind,
+  MAX_POLICIES,
   MAX_SCHEDULE_BLOCKS,
   policyInfo,
   programPolicies,
@@ -22,6 +23,13 @@ import { evaluatePolicySpend } from './spending'
 import { isAddress, type Call } from './wallet'
 
 export const MAX_MEMO_BYTES = 80
+
+const v3Paths = realms('3')
+export const V3_POLICY_PRESETS = [
+  { id: 'maintenance', label: 'Maintenance · 2-of-3 Quorum', lane: 'maintenance', path: v3Paths.maintenance, periodCap: '800000', itemCap: '600000', canBreachFloor: false },
+  { id: 'reimbursements', label: 'Reimbursements · Dual-Control', lane: 'reimbursements', path: v3Paths.reimbursements, periodCap: '500000', itemCap: '300000', canBreachFloor: false },
+  { id: 'emergency', label: 'Emergency · Challenge-Veto (Floor Breach)', lane: 'emergency', path: v3Paths.optimistic, periodCap: '400000', itemCap: '250000', canBreachFloor: true },
+] as const
 
 export type Field = {
   name: string
@@ -167,7 +175,7 @@ function requireV3(program: Program) {
 
 export function addPolicy(program: Program): Action {
   requireV3(program)
-  const paths = realms('3')
+  const paths = v3Paths
   const policies = programPolicies(program)
   const available = (['maintenance', 'reimbursements', 'optimistic'] as const).find((kind) =>
     policies.every((policy) => policy.path !== paths[kind]))
@@ -177,8 +185,8 @@ export function addPolicy(program: Program): Action {
     fields: [
       { name: 'lane', label: 'Lane name', kind: 'lane', defaultValue: available && !findPolicy(program, available) ? available : undefined },
       { name: 'policyPath', label: 'Policy realm', kind: 'policyRealm', defaultValue: available ? paths[available] : undefined },
-      { name: 'periodCap', label: 'Period cap (ugnot)', kind: 'amount' },
-      { name: 'itemCap', label: 'Item cap (ugnot)', kind: 'amount' },
+      { name: 'periodCap', label: 'Period cap (ugnot)', kind: 'amount', example: '500000' },
+      { name: 'itemCap', label: 'Item cap (ugnot)', kind: 'amount', example: '300000' },
       { name: 'canBreachFloor', label: 'Can breach floor', kind: 'boolean' },
     ],
     prepare: ([lane, path, periodCap, itemCap, canBreachFloor]) => {
@@ -189,6 +197,18 @@ export function addPolicy(program: Program): Action {
       return programCall(program, paths.treasury, 'AddPolicy', [lane, path, periodCap, itemCap, canBreachFloor])
     },
   }
+}
+
+export function standardPoliciesBatch(program: Program): Call[] {
+  if (program.release !== '3' || program.status !== 'draft') return []
+  const policies = programPolicies(program)
+  const { prepare } = addPolicy(program)
+  return V3_POLICY_PRESETS
+    .filter(({ lane, path }) => !policies.some((policy) => policy.lane === lane || policy.path === path))
+    .slice(0, Math.max(0, MAX_POLICIES - policies.length))
+    .map(({ lane, path, periodCap, itemCap, canBreachFloor }) =>
+      prepare([lane, path, periodCap, itemCap, String(canBreachFloor)]),
+    )
 }
 
 export function updateReserveFloor(program: Program): Action {

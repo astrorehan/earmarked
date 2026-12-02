@@ -6,5 +6,7 @@ next-env.d.ts
 playwright-report/
 test-results/
 hackathon/
+.ai-handoff/
+ai-handoff/
 .env*
 

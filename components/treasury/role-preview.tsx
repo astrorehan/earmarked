@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
-import { canOpenProgram, knownPolicyKind, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { canOpenProgram, explorerPath, knownPolicyKind, policyInfo, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
 
 const labels = {
   observer: 'Observer',
@@ -31,9 +31,12 @@ export function RolePreview({ workspace, roles, loading, error }: {
   const [recipient, setRecipient] = useState('')
   const { program, activity, refund } = workspace
   const policies = programPolicies(program)
-  const policyLane = (kind: PolicyKind) => policies.find(({ lane, path }) =>
-    (roles[lane]?.kind ?? knownPolicyKind(program.release, lane, path)) === kind,
-  )?.lane
+  const policiesByKind = policies.map((policy) => ({
+    policy,
+    kind: roles[policy.lane]?.kind ?? knownPolicyKind(program.release, policy.lane, policy.path),
+  }))
+  const policyLane = (kind: PolicyKind) => policiesByKind.find((entry) => entry.kind === kind)?.policy.lane
+  const customPolicies = policiesByKind.filter(({ kind }) => kind === 'custom')
   const maintenanceLane = policyLane('maintenance')
   const reimbursementLane = policyLane('reimbursements')
   const optimisticLane = policyLane('optimistic')
@@ -155,6 +158,9 @@ export function RolePreview({ workspace, roles, loading, error }: {
       reason: 'Anyone can finalize after issuance closes and all holds resolve.',
     },
   ]
+  const visibleActions = actions.filter(({ visible }) => visible !== false)
+  const readyCount = visibleActions.filter(({ ready }) => ready).length
+  const guardrailCount = visibleActions.length - readyCount
 
   return (
     <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
@@ -182,11 +188,14 @@ export function RolePreview({ workspace, roles, loading, error }: {
           </label>
         )}
         {address && <p className="mono role-preview-address" title={address}>{shortenAddress(address)}</p>}
+        <span className="role-preview-count" role="status">
+          {readyCount} {readyCount === 1 ? 'action' : 'actions'} ready · {guardrailCount} {guardrailCount === 1 ? 'guardrail' : 'guardrails'} active
+        </span>
         {loading && <span role="status" className="muted">Reading role assignments…</span>}
         {error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
       </div>
       <ul className="role-preview-actions" aria-label="On-chain action rules">
-        {actions.filter((action) => action.visible !== false).map(({ title, assigned, ready, reason }) => (
+        {visibleActions.map(({ title, assigned, ready, reason }) => (
           <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined}>
             <Icon name={ready ? 'check' : 'lock'} size={17} />
             <div>
@@ -199,6 +208,28 @@ export function RolePreview({ workspace, roles, loading, error }: {
       {finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
       {reviewer && (!ownMilestone || reviewReady) && (
         <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>
+      )}
+      {customPolicies.length > 0 && (
+        <section className="role-custom-policies" aria-labelledby="custom-role-policies-title">
+          <h3 id="custom-role-policies-title">Custom policies</h3>
+          <ul className="role-preview-actions">
+            {customPolicies.map(({ policy }) => {
+              const { title } = policyInfo(policy.lane, 'custom')
+              return (
+                <li key={policy.lane}>
+                  <Icon name="shield" size={17} />
+                  <div>
+                    <strong>{title}</strong>
+                    <p>{policy.registered ? 'Roles and approvals are managed by this policy.' : 'Setup needed in this policy realm.'}</p>
+                    <a className="quiet-link" href={explorerPath(policy.path, program.id)}>
+                      View {title} on Onyx <Icon name="external" size={14} />
+                    </a>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
     </section>
   )

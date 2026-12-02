@@ -28,13 +28,13 @@ export function EvidenceBanner({ label, value, verified = false }: {
 export function EvidenceInput({
   context,
   field,
-  disabled,
+  disabled = false,
   onValueChange,
   sampleNonce,
 }: {
   context: { program: string; lane: string; item?: string; commitment?: string }
-  field: Pick<Field, 'name' | 'label'>
-  disabled: boolean
+  field?: Pick<Field, 'name' | 'label'>
+  disabled?: boolean
   onValueChange?: () => void
   sampleNonce?: string
 }) {
@@ -119,7 +119,7 @@ export function EvidenceInput({
   return (
     <fieldset className="evidence-fields" disabled={disabled || working}>
       <legend>{verifying ? 'Verify the proof' : 'Proof commitment'}</legend>
-      {manual ? (
+      {manual && field ? (
         <label className="form-field">
           <span>{verifying ? 'Commitment verified outside this app' : field.label}</span>
           <input name={field.name} maxLength={64} required spellCheck={false} autoComplete="off" />
@@ -158,7 +158,7 @@ export function EvidenceInput({
               />
             </label>
           )}
-          <input type="hidden" name={field.name} value={digest} />
+          {field && <input type="hidden" name={field.name} value={digest} />}
           <button
             type="button"
             className="button button-outline button-small"
@@ -220,13 +220,15 @@ export function EvidenceInput({
           {error}
         </p>
       )}
-      <button type="button" className="quiet-link" onClick={toggleMode}>
-        {manual
-          ? 'Use an original proof file'
-          : verifying
-            ? 'Use an externally verified commitment'
-            : 'Enter a digest manually'}
-      </button>
+      {field && (
+        <button type="button" className="quiet-link" onClick={toggleMode}>
+          {manual
+            ? 'Use an original proof file'
+            : verifying
+              ? 'Use an externally verified commitment'
+              : 'Enter a digest manually'}
+        </button>
+      )}
     </fieldset>
   )
 }

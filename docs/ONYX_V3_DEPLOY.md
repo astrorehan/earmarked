@@ -1,22 +1,20 @@
-# Deploying Shared Budget `v3` to Onyx (`onyx-1`)
+# Deploying Shared Budget to Onyx (`onyx-1`)
 
-> **Target window:** Deploy `v3` by **7–8 December 2026** to leave ample buffer for Onyx GPAS activation before the **16 December** filing target (**18 December 08:00 WIB** deadline).
+> Deploy packages in **strict dependency order** and wait until `vm/qpkgmeta_json` reports `"status": "live"` before broadcasting dependent realms.
 
 ## Prerequisites
 
-- Pinned Gno v1.8.0 toolchain (`gno`, `gnokey`) and funded deployer key for namespace `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` on `onyx-1`.
+- Pinned Gno v1.8.0 toolchain (`gno`, `gnokey`) and a funded deployer key on `onyx-1`.
 - Four test accounts funded with test GNOT from [faucet.gno.land](https://faucet.gno.land/) for showcase transactions (sponsor/coordinator/proposer, reviewer1/clerk/guardian1, reviewer2/finance/guardian2, reviewer3/recipient).
-- Always deploy in **strict dependency order** and wait until `vm/qpkgmeta_json` reports `"status": "live"` before broadcasting dependent packages.
 
 ```powershell
-$env:GNOROOT = "D:\Temp\shared-budget-gno-toolchain\gno-1.8.0"
-$env:PATH    = "D:\Temp\shared-budget-gno-toolchain\bin;$env:PATH"
-
+# Point GNOROOT and PATH to your local Gno v1.8.0 installation
 $RPC       = "https://rpc.onyx.testnets.gno.land:443"
 $CHAIN     = "onyx-1"
 $NS        = "g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct"
 $KEY       = "deployer" # replace with your gnokey key name
 
+# Current live Onyx v3 paths (or substitute budget/v3 + */v4 for a fresh v4 release)
 $BUDGET         = "gno.land/p/$NS/shared_budget/budget/v2"
 $TREASURY       = "gno.land/r/$NS/shared_budget/treasury/v3"
 $MAINTENANCE    = "gno.land/r/$NS/shared_budget/maintenance/v3"

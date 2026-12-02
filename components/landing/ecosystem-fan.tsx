@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { BrandImage, Icon } from '@/components/ui'
-import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, explorerPath, realms } from '@/lib/budget'
+import { EXPLORER_URL, explorerPath, realms } from '@/lib/budget'
+import { LIVE_PROGRAM } from './live-program'
 
 type StackCard = {
   name: string
@@ -10,21 +11,14 @@ type StackCard = {
   logo: ReactNode
 }
 
-const currentRealms = realms(CURRENT_RELEASE)
-const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/${CURRENT_RELEASE === '3' ? 'v2' : 'v1'}`
+const v3Realms = realms(LIVE_PROGRAM.release)
+const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2$source`
 
 const CARDS: StackCard[] = [
   {
-    name: 'Gno.land',
-    role: 'Deterministic Gno smart contracts and readable public state.',
-    href: 'https://gno.land/',
-    tone: 'stack-forest',
-    logo: <BrandImage brand="gno-land" size={44} />,
-  },
-  {
-    name: 'Onyx',
-    role: 'Testnet chain onyx-1 and live realm explorer for every program.',
-    href: EXPLORER_URL,
+    name: 'Onyx Program #1',
+    role: 'Live v3 ledger for the Gno Core Q4 Shared Grant.',
+    href: explorerPath(v3Realms.treasury, LIVE_PROGRAM.id),
     tone: 'stack-obsidian',
     logo: (
       <svg viewBox="0 0 40 40" width="34" height="34" fill="none" aria-hidden>
@@ -36,16 +30,16 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: `Treasury v${CURRENT_RELEASE}`,
-    role: 'Holds GNOT, enforces shared caps & reserve floor, and settles claims.',
-    href: explorerPath(currentRealms.treasury),
+    name: 'Treasury v3',
+    role: 'Holds GNOT, enforces the reserve floor, and settles claims.',
+    href: explorerPath(v3Realms.treasury),
     tone: 'stack-emerald',
     logo: <BrandImage brand="shared-budget" size={44} />,
   },
   {
-    name: 'Policy Realms',
-    role: 'Pinned Maintenance, Reimbursements & Optimistic realms calling cross(cur).',
-    href: explorerPath(currentRealms.maintenance),
+    name: 'Maintenance v3',
+    role: 'Two matching reviewer votes decide a milestone.',
+    href: explorerPath(v3Realms.maintenance),
     tone: 'stack-violet',
     logo: (
       <span className="stack-icon-glyph stack-glyph-violet">
@@ -54,22 +48,37 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: `Budget ${CURRENT_RELEASE === '3' ? 'v2' : 'Core'}`,
-    role: 'Generic pure SDK: conserved ledger, EvaluateSpend, and gnoweb SVG bars.',
-    href: budgetPackageURL,
+    name: 'Reimbursements v3',
+    role: 'A clerk submits expenses and a separate finance officer decides.',
+    href: explorerPath(v3Realms.reimbursements),
     tone: 'stack-amber',
     logo: (
       <span className="stack-icon-glyph stack-glyph-amber">
-        <Icon name="code" size={28} />
+        <Icon name="receipt" size={28} />
       </span>
     ),
   },
   {
-    name: 'Adena',
-    role: 'Browser wallet for signing program funding, votes, and withdrawals.',
-    href: ADENA_URL,
-    tone: 'stack-cobalt',
-    logo: <BrandImage brand="adena" size={44} />,
+    name: 'Optimistic v3',
+    role: 'Priority emergency spending with a Guardian veto window.',
+    href: explorerPath(v3Realms.optimistic),
+    tone: 'stack-teal',
+    logo: (
+      <span className="stack-icon-glyph stack-glyph-teal">
+        <Icon name="flash" size={28} />
+      </span>
+    ),
+  },
+  {
+    name: 'Budget v2',
+    role: 'Reusable Gno package for ledger accounting and spending limits.',
+    href: budgetPackageURL,
+    tone: 'stack-forest',
+    logo: (
+      <span className="stack-icon-glyph stack-glyph-emerald">
+        <Icon name="code" size={28} />
+      </span>
+    ),
   },
 ]
 
@@ -112,7 +121,7 @@ export function EcosystemFan() {
       </div>
 
       <p className="ecosystem-footnote mono">
-        All four packages are deployed and verified on Onyx testnet.{' '}
+        All five packages are deployed and verified on Onyx testnet.{' '}
         <span>Every reservation, vote, and withdrawal is publicly auditable.</span>
       </p>
     </section>

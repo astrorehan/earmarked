@@ -280,6 +280,24 @@ export const DEMO = {
   payoutTx: '86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f',
 } as const
 
+export const V3_DEMO = {
+  program: '1',
+  release: '3',
+  title: 'Gno Core Q4 Shared Grant',
+  reserveFloor: '100000',
+  openTx: 'd9970ad9fec7f1c6a986b032bfcec0aa5256fe585519d87d4c9dbf9ce2e00088',
+  milestoneHoldTx: 'f18755a2582f1721dd04c555508c8c4283e09fb23fe81b86ea2dbac9aa7208b0',
+  firstVoteTx: 'fad9383a53f7bb1c34c93170acdae4140a25570acd6c52434462040ebb9b2147',
+  expenseHoldTx: '9e36ad7b2294533681f2bb5dc3ce1acfdb18210927c376e1451f855af95f67df',
+  expenseDecisionTx: 'a934280a4d1829e4bbc4b70a02035f6034c69405efea638297b4303b75e9e0e0',
+  expensePayoutTx: 'f7a824d89ccb0297d45355b4b1efee8ba50f97d86e979f485d9d2b506fd6fd1e',
+  program2: '2',
+  deadlockTx: 'a4650a5a519b4a9444fe66f03525df7b303895de3fd2dc1c1b16ebf78d1720e4',
+  vetoTx: 'c78bb482a04bd6247165e167bab32c41ceee060296508a36cebed1c090a3bbcb',
+  settleTx: '4998242eb292a35cb0f4069ec88538e4b756f77c06280e0f19bb62506c3141d7',
+  pruneTx: '0012baadaa51ed465e24c53600bc367e83c608ea98cc57f389fe85469ba2715e',
+} as const
+
 export function spendingCheckURL(amount: string, lane: Lane = 'reimbursements', protect = false) {
   const { program, release, block } = DEMO
   const params = new URLSearchParams({ program, release, block, amount })
@@ -300,6 +318,22 @@ export function formatGnot(value: string) {
   const whole = numberFormat.format(amount / 1_000_000n)
   const fraction = (amount % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '').padEnd(2, '0')
   return `${signed < 0n ? '−' : ''}${whole}.${fraction} GNOT`
+}
+
+export function parseGnotToUgnot(input: string): string | null {
+  const value = input.trim()
+  if (!/^[0-9]+(?:\.[0-9]{1,6})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  return `${whole}${fraction.padEnd(6, '0')}`.replace(/^0+(?=\d)/, '')
+}
+
+export function formatBlocksDuration(blocks: string): string {
+  if (!isNonNegativeInt64(blocks)) return ''
+  const seconds = Number(blocks) * 2.5
+  if (seconds < 60) return `~${Math.round(seconds)} sec`
+  if (seconds < 3_600) return `~${Math.round(seconds / 60)} min`
+  if (seconds < 86_400) return `~${(seconds / 3_600).toFixed(1)} hours`
+  return `~${(seconds / 86_400).toFixed(1)} days`
 }
 
 export function percentageOf(part: string, total: string) {

@@ -1,8 +1,84 @@
 # Shared Budget on Onyx
 
-Verified **1 December 2026 WIB** (`v3`) and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
+Verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 
-## Current v3 release
+## Current v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
+
+`v4` upgrades the entire protocol stack: deployment-derived realm paths (zero hardcoded namespaces), DAO/realm composability via `OpenFromBanker`/`FundFromBanker` (`banker.IsCanonical`), open third-party funding, multi-denom & `p/nt/grc20/v0` token custody, timelocked governance (`QueueReserveFloor`/`QueuePolicyCaps`), 2-step sponsor transfers, draft hygiene (`RemovePolicy`/`CancelDraft`), true multi-lane reuse across the same policy realm (`PolicyLaneKey`), configurable M-of-N quorum (2–7 reviewers) + `RotateCoordinator` + `ResolveDeadlock`, optimistic self-proposal blocking + 2-block settlement buffer + `RotateProposer`, 100% `p/nt/avl/v0` storage & `PruneClosed` across all four realms, paginated `Render("")`, and `@username` display via `r/sys/users`. [Onyx gnoweb Directory (`treasury/v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Public Web App](https://shared-budget-onyx.vercel.app)
+
+| Package / Realm | Published source | Deployment block and transaction |
+| --- | --- | ---: |
+| Budget v3 (`p/`) | [Source](https://onyx.testnets.gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3$source) | [1,562,601](https://rpc.onyx.testnets.gno.land/tx?hash=0x63152f1f37525a70be65e3f2d03d8feadc1c161879190f1835bf0997711d3d74) |
+| Treasury v4 | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4$source) | [1,562,614](https://rpc.onyx.testnets.gno.land/tx?hash=0x9a99f59f937cb7511e85b86f5caf369d7e560230955ff74cf4cd0ad3e8439b96) |
+| Maintenance v4 | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/maintenance/v4$source) | [1,562,625](https://rpc.onyx.testnets.gno.land/tx?hash=0xcaf6f8f2498ef5986f525bc1f41a8dd08ce571b0c7139c0e98e21f39fe3e5b84) |
+| Reimbursements v4 | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v4$source) | [1,562,626](https://rpc.onyx.testnets.gno.land/tx?hash=0xbe7998a7443db2411cc40f95f203385109d227dc6d4bae783576f43573268362) |
+| Optimistic v4 | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/optimistic/v4$source) | [1,562,627](https://rpc.onyx.testnets.gno.land/tx?hash=0x321903bc55178cac040fe8e92f850b86a358e0f13e58e6ab0f40e50ba000b3cf) |
+| Custom Policy v1 (Example) | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/custom_policy/v1$source) | [1,562,628](https://rpc.onyx.testnets.gno.land/tx?hash=0x515828edbd5f374e685a095ae47286999393d1ea58c18c9b1a81c75df24f2b6b) |
+| DAO Sponsor v1 (Example) | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/dao_sponsor/v1$source) | [1,562,722](https://rpc.onyx.testnets.gno.land/tx?hash=0x93ce1ddf9103f81fcfa60d089badaa6223e8bc4d3a346631142cfa4f594ca3c7) |
+
+### v4 Program 1 · Live Active 4-Lane Showcase (`Gno Core Q4 Multi-Lane Grant`)
+
+Demonstrates **multi-lane policy reuse** (`maintenance/v4` powers BOTH `maintenance` and `security` inside the same program), a **100,000 ugnot protected reserve floor**, **10-block governance timelock (`govDelay = 10`)**, and **open third-party funding** (`1,000,000` sponsor open + `100,000` observer top-up = `1,100,000 ugnot` funded). Currently holds `500,000` (`maintenance`, 1/2 votes) + `100,000` (`security`) reserved, `300,000` (`reimbursements`) paid, and `200,000` available (`100,000` free + `100,000` protected reserve floor).
+
+- **Live `gnoweb` SVG ledger:** [treasury/v4:1](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1)
+- **Live on-chain `CheckSpend` (FAIL · Reserve floor):** [150,000 ugnot on Reimbursements](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000)
+- **Live on-chain `CheckSpend` (PASS · Emergency priority override):** [150,000 ugnot on Emergency](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create program (`ugnot`, 100k floor, 10-block `govDelay`) | [1,562,755](https://rpc.onyx.testnets.gno.land/tx?hash=0x356cb9b6c722586e396b3b224431d6814380423e7a8ad3144a1353dccc9c62a7) |
+| Add 4 lanes (`maintenance` + `security` reusing `maintenance/v4`, `reimbursements`, priority `emergency`) | [1,562,756](https://rpc.onyx.testnets.gno.land/tx?hash=0x69952e26d0caeca5378c0b472f13e53f78c95e547ff05f680387998c9436727f) · [1,562,757](https://rpc.onyx.testnets.gno.land/tx?hash=0x9afe7cdc5f29a67167a324a9855cb39924f19f0443cc0837d72a0299da522b86) · [1,562,758](https://rpc.onyx.testnets.gno.land/tx?hash=0x89bf106e8f4ac7b280190728ba4b6cf49cbae0e31e722b902d82915777406aec) · [1,562,759](https://rpc.onyx.testnets.gno.land/tx?hash=0x5d3e422d22429d402869d1e9afda6751d291273d97841f87646ff762948b9190) |
+| Configure & register all 4 lanes via `cross(cur)` | [1,562,774](https://rpc.onyx.testnets.gno.land/tx?hash=0x7e244fadad213286cb1ad98ab2efc95cd67c9f042a3c424a8d8fac234a7cb0cb) · [1,562,775](https://rpc.onyx.testnets.gno.land/tx?hash=0xb6e65eb3c21bbdc84453d0bd91251ec7b1f03357644d67d520c5aae669e87359) · [1,562,776](https://rpc.onyx.testnets.gno.land/tx?hash=0x9551e673c58271094fde4db8a6648f15fee505ba0e9fca1d4b60fc9e1a2de41c) · [1,562,777](https://rpc.onyx.testnets.gno.land/tx?hash=0x3fec628ec0e62fae5a80899a112633264d60e99a5767f4df47ce747a92fc337e) |
+| Sponsor opens with 1,000,000 ugnot + **third-party `Fund` top-up (100,000 ugnot by observer)** | [1,562,778](https://rpc.onyx.testnets.gno.land/tx?hash=0x3a167008e5b063e68c36d593f2e87aa214f779493ea84e74ecff29ffa0647248) · [1,562,779](https://rpc.onyx.testnets.gno.land/tx?hash=0x67ee1470da74c9186511c09bd44df0a89245eff8cb2a97c84045ada04bd669bd) |
+| Maintenance Milestone #1 (500k + 1st approval vote) & Security Milestone #1 (100k) | [1,562,780](https://rpc.onyx.testnets.gno.land/tx?hash=0x39a7990c19f33d7f9db88887806e9c30be79370de1553c15b2153d2c479a43ac) · [1,562,781](https://rpc.onyx.testnets.gno.land/tx?hash=0x6e7b6735ea1b4299e646e153665f25c34dbfe01ad3097bcd9b681052bb5e11f9) · [1,562,782](https://rpc.onyx.testnets.gno.land/tx?hash=0x860740fe891adc8f6d37b3d790ab57db59b9f16e2b3108085a86d6dcd4e18d20) |
+| Expense #1 (300k): submit → finance approve → recipient withdraw | [1,562,783](https://rpc.onyx.testnets.gno.land/tx?hash=0x0cf6e45394124876e8d90683bef2bf27a72dd62300161b6f455dc9781e017148) · [1,562,784](https://rpc.onyx.testnets.gno.land/tx?hash=0x4e5cdcf0874da81e329cd1b58a4c7b57adb623ecbb9554acb17f0f1274a097eb) · [1,562,785](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) |
+
+### v4 Program 2 · Full Audit & 4-Realm Storage Reclamation (`-40,068 bytes` / `4.01 GNOT` refunded)
+
+Executes 2-of-3 quorum payout (`500k`), dual-control payout (`300k`), 1–1 deadlock auto-release (`100k`), Guardian veto (`150k`, `-865 B` refunded), Emergency floor breach + permissionless settlement (`150k`), cutoff-frozen `ClosedPeriod = 0`, sponsor refund (`50k`), and **`PruneClosed` across ALL FOUR realms live on Onyx**, reclaiming **`40,068 bytes` (`4,006,800 ugnot` / `4.0068 GNOT`)** in storage deposits! [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:2)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create & open Program #2 (1,000,000 ugnot, 100k floor) | [1,562,786](https://rpc.onyx.testnets.gno.land/tx?hash=0xd3d4c5e312ddab07be34f5b3dc5cd9907c2c986ad42368746f4e64b4ce73efda) · [1,562,793](https://rpc.onyx.testnets.gno.land/tx?hash=0xcdda39195fa8e46408936537776787cc03df9966e17b856f2b62f99f8e7358ea) |
+| Milestone #1 (500k) quorum & withdraw + Expense #1 (300k) approve & withdraw | [1,562,796](https://rpc.onyx.testnets.gno.land/tx?hash=0xbc4c9b4cc71f42049aa408cb7d29586660be8053bcb3e4293a85ae3fc08984ec) · [1,562,797](https://rpc.onyx.testnets.gno.land/tx?hash=0xf096d3bc67a0314da4efb35064e7136a6a0ff9e83fd35cd370a96ced710e102e) · [1,562,799](https://rpc.onyx.testnets.gno.land/tx?hash=0x07c9c19233099e9e71eeb62c44ecd6c45f944587d0b45078ee2ccddb90e1e930) · [1,562,800](https://rpc.onyx.testnets.gno.land/tx?hash=0x84a89be943d792a052e3f69ff7fde6f65e4c064f7bc5a44885e083b5966d7fbe) |
+| Milestone #2 (100k to R3): 1–1 split triggers `MilestoneDeadlocked` | [1,562,801](https://rpc.onyx.testnets.gno.land/tx?hash=0x9731d783f1251eadd1aa6547c36c7721137dfafd6ae49162744ad9a4ba22d261) · [1,562,803](https://rpc.onyx.testnets.gno.land/tx?hash=0xef2021100b048788804975ff6899b7ac72d628cfabc0f8e8daf69c1133367f12) |
+| Emergency #1 Guardian veto (`-865 B`) + Emergency #2 floor breach, settle & withdraw (`150k`) | [1,562,805](https://rpc.onyx.testnets.gno.land/tx?hash=0xceee8baf5a839369d7f27956582c48c7a2c37f8fb0ff1042c0a9db0b60689c54) · [1,562,811](https://rpc.onyx.testnets.gno.land/tx?hash=0x49781891d21788bd809c2bb834ff879a1b02d6d98fed8f91d6ee2fb34a7b176d) · [1,562,812](https://rpc.onyx.testnets.gno.land/tx?hash=0xe4c4b17b9d5cd63f443a22ac0c5e904739cd36af843d33f7727c4505e0a76e7e) |
+| Close, finalize (`ClosedPeriod = 0`), & withdraw 50k sponsor refund | [1,562,813](https://rpc.onyx.testnets.gno.land/tx?hash=0x69cda9c7d444416d4f19ce07c4442cfa961916ee2cb3bcc9bc264bb774b3d64b) · [1,562,814](https://rpc.onyx.testnets.gno.land/tx?hash=0x77937153e533821feb53233a2119f62908688958927c4cf254a0a186fed7c3d8) · [1,562,815](https://rpc.onyx.testnets.gno.land/tx?hash=0x83dc71de791bfc875790ba871db4b0448a1c50ddaad93f1b1c81bb34a5e85a05) |
+| **`treasury/v4.PruneClosed(2)` (`-23,214 B` / `2.3214 GNOT` refunded)** | [1,562,816](https://rpc.onyx.testnets.gno.land/tx?hash=0x304d965c98deaa1375d538ece43345152f01309cdbeca9ac3ef13118fdf40a67) |
+| **`maintenance/v4.PruneClosed(2, "maintenance")` (`-8,033 B` / `0.8033 GNOT` refunded)** | [1,562,817](https://rpc.onyx.testnets.gno.land/tx?hash=0x382bb118bd4afaf4c7492af07cc87f578ec76963bb49cfc1506d9c2e5fc873cf) |
+| **`reimbursements/v4.PruneClosed(2, "reimbursements")` (`-2,771 B` / `0.2771 GNOT` refunded)** | [1,562,818](https://rpc.onyx.testnets.gno.land/tx?hash=0xe70b2f354c25f3fe77c3915756dc8d62c963eb33ea2b7a22612b2bb14cd0d1ec) |
+| **`optimistic/v4.PruneClosed(2, "emergency")` (`-6,050 B` / `0.6050 GNOT` refunded)** | [1,562,819](https://rpc.onyx.testnets.gno.land/tx?hash=0x8950de0a17abb25bb9831fae70f141adba35f65081e9325bfb9ead24f09d6be5) |
+
+### v4 Program 3 · Live DAO Realm Sponsorship (`DAO Core Engineering Pool`)
+
+Proves real realm-to-realm DAO sponsorship on Onyx: `dao_sponsor/v1` (`g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs`) creates Program #3, configures `maintenance/v4`, funds `250,000 ugnot` atomically via `treasury.OpenFromBanker` (`banker.IsCanonical`), and rotates the lane coordinator (`RotateCoordinator`) via `cross(cur)`. [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:3)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Fund `dao_sponsor/v1` realm address with 250,000 ugnot | [1,562,820](https://rpc.onyx.testnets.gno.land/tx?hash=0x979b47b847eeab5c82667497eb3cc5dff2d9bca9453b0e125af5a407e67fd492) |
+| `dao_sponsor/v1.CreateAndOpen` (creates Program #3, pins `maintenance/v4`, calls `OpenFromBanker`) | [1,562,821](https://rpc.onyx.testnets.gno.land/tx?hash=0x955ee80d11011cb846f1a84a25036821d839fe4fa10d409f10b1b8f6e4b34a06) |
+| `dao_sponsor/v1.RotateCoordinator` (DAO realm rotates Maintenance coordinator) | [1,562,822](https://rpc.onyx.testnets.gno.land/tx?hash=0x1a115a85ab8c8359fec9b281879ba378b4acec61a5226a7de7d932e1a0ea8ff7) |
+
+After all three `v4` programs, `treasury/v4.GetTreasuryBalance()` returns `(1050000 int64, 1050000 int64)`—exact bank/obligation parity (`800,000` in Program #1 + `250,000` in DAO Program #3).
+
+### v4 Source verification (LF SHA-256)
+
+| Source | SHA-256 |
+| --- | --- |
+| [contracts/budget/budget.gno](../contracts/budget/budget.gno) | `b4eff15e1d822d677c524e2112fb08cf93612871fe5d46684d30caf587f742c0` |
+| [contracts/budget/presentation.gno](../contracts/budget/presentation.gno) | `6d7c2546117e9c00436bc83d1240febca15d9e94a9f76458b9a9b013fe295eca` |
+| [contracts/treasury/treasury.gno](../contracts/treasury/treasury.gno) | `8cfd4cc679d0ecd88487387e95fe10fbf95813830d7c5346eda9a7340fa7c75b` |
+| [contracts/treasury/funding.gno](../contracts/treasury/funding.gno) | `1689f0e1f2d0e8e25d28546e6f0e8236828a99987eb27a8ae98abad1999f4fcb` |
+| [contracts/treasury/governance.gno](../contracts/treasury/governance.gno) | `86925c148ece1b647a87234d8cebe14871ac5cf5073155fcae842a0bff9a7ffe` |
+| [contracts/treasury/views.gno](../contracts/treasury/views.gno) | `fa4093ec1032594816a5ac598e6ab4cef797836c4229901280c5b8c6c5867235` |
+| [contracts/treasury/render.gno](../contracts/treasury/render.gno) | `26403dfe8d55c822ea156df56a5320f6498607a685e2c04e1e99570cf010da77` |
+| [contracts/maintenance/maintenance.gno](../contracts/maintenance/maintenance.gno) | `0215ecf229e67d169fefb56475770815d793322b7ba0b5f058b252265fab21a6` |
+| [contracts/reimbursements/reimbursements.gno](../contracts/reimbursements/reimbursements.gno) | `ec009c17bf9d4bb6b02dfd60be192051a0f19d31b6f35873624f79dea1c5897c` |
+| [contracts/optimistic/optimistic.gno](../contracts/optimistic/optimistic.gno) | `d5d8d8eb609709da09b314bb5dbcc3826f6dc7f95f7e7276ad398c3f0d9831bd` |
+| [examples/custom_policy/custom_policy.gno](../examples/custom_policy/custom_policy.gno) | `914dfe910c1d95c4616d7690041118eea2e17383fd25f9a0085c15c842bb0f72` |
+| [examples/dao_sponsor/dao_sponsor.gno](../examples/dao_sponsor/dao_sponsor.gno) | `14ef9ea8c00c91eb88b1b727ef4a1133b2f704dcd7dd6bd2150bfa92796d1a3c` |
+
+## v3 release (live web app default)
 
 `v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors ("Dana Darurat"), on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://shared-budget-onyx.vercel.app) · [Live Active v3 Program 1](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
 

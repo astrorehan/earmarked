@@ -5,30 +5,42 @@ import (
 	"chain/banker"
 	"chain/runtime"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2"
+	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
 )
 
 const MaxPageSize = 20
 
 type PolicyView struct {
-	Lane           string
-	Path           string
-	Address        address
-	PeriodCap      int64
-	ItemCap        int64
-	CanBreachFloor bool
-	Registered     bool
-	Used           int64
+	Lane             string
+	Path             string
+	Address          address
+	PeriodCap        int64
+	ItemCap          int64
+	CanBreachFloor   bool
+	Registered       bool
+	Used             int64
+	PendingPeriodCap int64
+	PendingItemCap   int64
+	PendingCapsETA   int64
 }
 
 type ProgramView struct {
 	ID                 int64
 	Title              string
 	Sponsor            address
+	PendingSponsor     address
 	Status             string
+	Asset              string
+	AssetSymbol        string
+	AssetDecimals      int
 	ReserveFloor       int64
+	GovDelay           int64
+	PendingFloor       int64
+	PendingFloorETA    int64
+	CurrentHeight      int64
 	StartHeight        int64
 	IssueEndHeight     int64
+	IssueClosedHeight  int64
 	IssueBlocks        int64
 	PeriodBlocks       int64
 	MaxHoldBlocks      int64
@@ -67,6 +79,22 @@ type ClaimView struct {
 	Paid      bool
 }
 
+type TokenView struct {
+	Exists   bool
+	ID       string
+	Name     string
+	Symbol   string
+	Decimals int
+}
+
+func GetTokenMetadata(key string) TokenView {
+	token := GetRegisteredToken(key)
+	if token == nil {
+		return TokenView{}
+	}
+	return TokenView{Exists: true, ID: token.ID(), Name: token.GetName(), Symbol: token.GetSymbol(), Decimals: token.GetDecimals()}
+}
+
 func LatestProgramID() int64 {
 	return latestProgramID
 }
@@ -87,6 +115,23 @@ func GetProgram(programID int64) ProgramView {
 	return mustProgram(programID).view(runtime.ChainHeight())
 }
 
+// PolicyRenderRoute resolves a policy route against the lanes registered to its realm.
+// A bare program route may return several lanes for the caller to display.
+func PolicyRenderRoute(path, policyPath string) (ProgramView, []string, int64) {
+	id, lane, itemID := budget.ParsePolicyLanePath(path)
+	p := findProgram(id)
+	if p == nil {
+		return ProgramView{}, nil, 0
+	}
+	var lanes []string
+	for _, rule := range p.policies {
+		if rule.path == policyPath && rule.registered && (lane == "" || lane == rule.lane) {
+			lanes = append(lanes, rule.lane)
+		}
+	}
+	return p.view(runtime.ChainHeight()), lanes, itemID
+}
+
 func (p *program) view(height int64) ProgramView {
 	period := p.periodAt(height)
 	rules := make([]PolicyView, 0, len(p.policies))
@@ -94,15 +139,43 @@ func (p *program) view(height int64) ProgramView {
 		rules = append(rules, PolicyView{
 			Lane: rule.lane, Path: rule.path, Address: rule.addr, PeriodCap: rule.periodCap, ItemCap: rule.itemCap,
 			CanBreachFloor: rule.canBreachFloor, Registered: rule.registered, Used: rule.used(period),
+			PendingPeriodCap: rule.pendingCaps.periodCap, PendingItemCap: rule.pendingCaps.itemCap,
+			PendingCapsETA: rule.pendingCaps.eta,
 		})
 	}
+	status := p.statusAt(height)
+	symbol, decimals := p.assetDisplay()
+	issueClosedHeight := int64(0)
+	if status == IssuanceClosed || status == Closed {
+		issueClosedHeight = p.issuanceCutoff()
+	}
 	return ProgramView{
-		ID: p.id, Title: p.title, Sponsor: p.sponsor, Status: p.statusAt(height), ReserveFloor: p.reserveFloor,
-		StartHeight: p.start, IssueEndHeight: p.issueEnd, IssueBlocks: p.issueBlocks,
+		ID: p.id, Title: p.title, Sponsor: p.sponsor, PendingSponsor: p.pendingSponsor, Status: status,
+		Asset: p.asset, AssetSymbol: symbol, AssetDecimals: decimals, ReserveFloor: p.reserveFloor,
+		GovDelay: p.govDelay, PendingFloor: p.pendingFloor, PendingFloorETA: p.pendingFloorETA, CurrentHeight: height,
+		StartHeight: p.start, IssueEndHeight: p.issueEnd, IssueClosedHeight: issueClosedHeight, IssueBlocks: p.issueBlocks,
 		PeriodBlocks: p.periodBlocks, MaxHoldBlocks: p.maxHold, CurrentPeriod: period,
 		ClosedHeight: p.closedHeight, ClosedPeriod: p.closedPeriod, Pruned: p.pruned,
 		ActiveReservations: p.activeCount, Balance: p.ledger, Policies: rules,
 	}
+}
+
+func (p *program) assetDisplay() (string, int) {
+	if isTokenAsset(p.asset) {
+		token := tokenForAsset(p.asset)
+		return token.GetSymbol(), token.GetDecimals()
+	}
+	if p.asset == budget.Denom {
+		return p.asset, 6
+	}
+	return p.asset, 0
+}
+
+func (view ProgramView) FormatAmount(amount int64) string {
+	if view.Asset == budget.Denom {
+		return budget.FormatUGNOT(amount)
+	}
+	return budget.FormatAsset(amount, view.AssetSymbol, view.AssetDecimals)
 }
 
 // CheckSpend preflights a reservation amount against an active, registered lane.
@@ -165,8 +238,17 @@ func GetClaim(programID int64, lane string, itemID int64) ClaimView {
 
 // GetTreasuryBalance returns total bank cash and the portion owed to programs.
 func GetTreasuryBalance() (int64, int64) {
-	addr := chain.PackageAddress(packagePath)
-	return banker.NewReadonlyBanker().GetCoin(addr, budget.Denom), outstanding
+	return GetTreasuryAssetBalance(budget.Denom)
+}
+
+// GetTreasuryAssetBalance returns physical custody and outstanding claims and allocations.
+func GetTreasuryAssetBalance(asset string) (int64, int64) {
+	budget.RequireAsset(asset)
+	addr := chain.PackageAddress(realmPath)
+	if isTokenAsset(asset) {
+		return tokenForAsset(asset).BalanceOf(addr), assetOutstanding(asset)
+	}
+	return banker.NewReadonlyBanker().GetCoin(addr, asset), assetOutstanding(asset)
 }
 
 func (item *reservation) view(lane string, height int64) ReservationView {

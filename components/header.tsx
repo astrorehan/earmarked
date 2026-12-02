@@ -69,7 +69,7 @@ export function Header({
               How it works
             </a>
             <a className="nav-link nav-optional" href="#live">
-              Live
+              Spending check
             </a>
             <a className="nav-link nav-optional nav-wide-only" href="#guarantees">
               Guarantees

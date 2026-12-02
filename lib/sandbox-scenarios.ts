@@ -24,6 +24,32 @@ export const SANDBOX_SCENARIOS = {
 } as const
 export type SandboxScenario = keyof typeof SANDBOX_SCENARIOS
 
+export const SANDBOX_SCENARIO_STEPS: Record<SandboxScenario, string[]> = {
+  overspend: [
+    'Maintenance reserves 600,000 ugnot.',
+    'The Reimbursements lane reserves 300,000 ugnot from the same pool.',
+    'A second expense of 200,000 ugnot is blocked because only 100,000 ugnot remains.',
+  ],
+  floor: [
+    'Maintenance reserves 600,000 ugnot.',
+    'The Reimbursements lane reserves 300,000 ugnot.',
+    'A second expense of 100,000 ugnot is blocked by the reserve floor.',
+    'Emergency reserves the protected 100,000 ugnot.',
+  ],
+  deadlock: [
+    'Maintenance reserves 600,000 ugnot for Reviewer 3.',
+    'Reviewer 3 is blocked from voting on their own milestone.',
+    'Reviewer 1 votes to approve.',
+    'Reviewer 2 votes to reject, so the deadlock releases the hold.',
+  ],
+  optimistic: [
+    'Emergency proposes a 125,000 ugnot reservation.',
+    'A guardian vetoes the proposal in the challenge window and releases the hold.',
+    'Emergency proposes a second 125,000 ugnot reservation.',
+    'The observer advances to the end of the challenge window and settles the proposal.',
+  ],
+}
+
 export async function runSandboxScenario(scenario: SandboxScenario) {
   let state = createSandbox()
   const digest = await sampleSandboxDigest()

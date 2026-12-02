@@ -5,8 +5,9 @@ import { useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { ProofLink } from '@/components/treasury/proof-drawer'
 import { Icon } from '@/components/ui'
-import { DEMO, formatAmount, isLane, isPositiveInt64, LANES, POLICIES, programURL, spendingCheckURL, type Lane } from '@/lib/budget'
+import { DEMO, formatAmount, isLane, isPositiveInt64, LANES, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
 import { EMERGENCY_RESERVE, evaluateSpend } from '@/lib/spending'
+import { LIVE_SPENDING_CHECK_URL } from './live-program'
 
 export type RecordedCheck = { amount: string; lane: Lane; protect: boolean }
 
@@ -24,7 +25,8 @@ export function SpendingCheck({ initial, onInspect }: {
     return (
       <p className="spend-context">
         This example covers v2 Program 1 at block 1,468,630.{' '}
-        <Link href={spendingCheckURL('200000')}>Open the recorded spending check</Link>.
+        <Link href={spendingCheckURL('200000')}>Open the recorded spending check</Link>{' '}
+        or <Link href={LIVE_SPENDING_CHECK_URL}>try live CheckSpend on v3 Program #1</Link>.
       </p>
     )
   }
@@ -91,6 +93,7 @@ function RecordedSpendingCheck({ initial, onInspect }: {
               type="range"
               min="50000"
               max="600000"
+              step="10000"
               value={valid ? Math.max(50_000, Math.min(600_000, Number(amount))) : 50_000}
               onChange={(event) => update({ amount: event.target.value })}
             />
@@ -119,9 +122,9 @@ function RecordedSpendingCheck({ initial, onInspect }: {
           </label>
           {protect && (
             <p className="muted">
-              In this v3 preview, both lanes preserve the floor. Try the{' '}
+              This what-if applies the v3 floor to the recorded v2 balance. The{' '}
               <Link className="quiet-link" href="/treasury?mode=sandbox">Emergency lane in the sandbox</Link>{' '}
-              to spend from it.
+              can draw from the floor.
             </p>
           )}
         </div>
@@ -141,7 +144,9 @@ function RecordedSpendingCheck({ initial, onInspect }: {
         <ProofLink className="button button-pill" hash={DEMO.payoutTx} onInspect={onInspect}>
           Verify the 600,000 payout <Icon name="receipt" size={16} />
         </ProofLink>
-        <Link className="quiet-link" href={programURL(DEMO.release, DEMO.program)}>Inspect the settled program</Link>
+        <Link className="quiet-link" href={LIVE_SPENDING_CHECK_URL}>
+          Try live CheckSpend on v3 Program #1 <Icon name="arrow" size={16} />
+        </Link>
         {valid && <CopyCheck key={sharePath} sharePath={sharePath} />}
       </div>
       <p className="spend-note">

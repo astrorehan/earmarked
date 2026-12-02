@@ -29,6 +29,22 @@ import {
 import { getHistory, getWalletPrograms } from '@/lib/onyx-indexer'
 import { isAddress } from '@/lib/wallet'
 
+function dynamicJson(data: unknown, status = 200) {
+  return NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+}
+
+const offsetPattern = /^\d{1,9}$/
+
+function readCursor(query: URLSearchParams) {
+  const height = query.get('height')
+  const index = query.get('index')
+  if (height === null && index === null) return
+  if (height === null || index === null || !offsetPattern.test(height) || !offsetPattern.test(index)) {
+    throw new OnyxError('Enter a valid history cursor.', 400)
+  }
+  return { height: Number(height), index: Number(index) }
+}
+
 export async function GET(request: NextRequest) {
   const query = request.nextUrl.searchParams
   const view = query.get('view')
@@ -41,74 +57,73 @@ export async function GET(request: NextRequest) {
   const filter = query.get('filter') ?? 'all'
   const address = query.get('address') ?? ''
   const before = query.get('before') ?? undefined
-  const height = query.get('height')
-  const index = query.get('index')
-  const cursor =
-    height && index && /^\d{1,9}$/.test(height) && /^\d{1,9}$/.test(index)
-      ? { height: Number(height), index: Number(index) }
-      : undefined
-
   try {
-    if (view === 'proof') {
+    if (view === 'proof' || view === 'transaction') {
       if (!/^[a-f0-9]{64}$/i.test(hash)) throw new OnyxError('Enter a 64-character transaction hash.', 400)
-      return NextResponse.json(await getProof(hash.toLowerCase()))
+      const normalized = hash.toLowerCase()
+      if (view === 'transaction') return dynamicJson(await getTransaction(normalized))
+      return NextResponse.json(await getProof(normalized), {
+        headers: { 'Cache-Control': 'public, max-age=300' },
+      })
     }
-    if (view === 'transaction' && /^[a-f0-9]{64}$/.test(hash))
-      return NextResponse.json(await getTransaction(hash))
     if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
-    if (view === 'latest') return NextResponse.json(await getLatestProgram(release))
-    if (view === 'balance' && isAddress(address))
-      return NextResponse.json(await getWalletBalance(address))
-    if ((height !== null || index !== null) && !cursor)
-      throw new OnyxError('Enter a valid history cursor.', 400)
-    if (view === 'directory' && (before === undefined || isPositiveInt64(before)))
-      return NextResponse.json(await getDirectory(release, before))
-    if (view === 'wallet-programs' && isAddress(address))
-      return NextResponse.json(await getWalletPrograms(release, address, cursor))
+    if (view === 'latest') return dynamicJson(await getLatestProgram(release))
+    if (view === 'balance' || view === 'wallet-programs') {
+      if (!isAddress(address)) throw new OnyxError('Enter a valid wallet address.', 400)
+      if (view === 'balance') return dynamicJson(await getWalletBalance(address))
+      return dynamicJson(await getWalletPrograms(release, address, readCursor(query)))
+    }
+    if (view === 'directory') {
+      if (before !== undefined && !isPositiveInt64(before)) {
+        throw new OnyxError('Enter a valid directory cursor.', 400)
+      }
+      return dynamicJson(await getDirectory(release, before))
+    }
     const validLane = release === '3' ? isPolicyLane(lane) : isLane(lane)
-    if (view === 'adapter' && validLane) {
+    if (view === 'adapter') {
+      if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
       const path = query.get('path') ?? ''
       if (!(release === '3' ? isPolicyRealmPath(path) : isRealmPath(path))) {
         throw new OnyxError('Enter a valid versioned policy realm.', 400)
       }
       await checkPolicyAdapter(path, lane, release)
-      return NextResponse.json({ valid: true })
+      return dynamicJson({ valid: true })
     }
     if (!isPositiveInt64(id)) throw new OnyxError('Enter a valid program ID.', 400)
-    if (!view) return NextResponse.json(await getWorkspace(release, id))
-    if (view === 'history')
-      return NextResponse.json(await getHistory(await getProgram(release, id), cursor))
-    const period = query.get('period')
-    if (view === 'period' && isNonNegativeInt64(period))
-      return NextResponse.json(await getPeriodUsage(release, id, period))
+    if (!view) return dynamicJson(await getWorkspace(release, id))
+    if (view === 'history') {
+      const cursor = readCursor(query)
+      return dynamicJson(await getHistory(await getProgram(release, id), cursor))
+    }
+    if (view === 'period') {
+      const period = query.get('period')
+      if (!isNonNegativeInt64(period)) throw new OnyxError('Enter a valid period.', 400)
+      return dynamicJson(await getPeriodUsage(release, id, period))
+    }
     if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
     if (view === 'check') {
       const amount = query.get('amount')
       if (release !== '3' || !isPositiveInt64(amount)) {
         throw new OnyxError('Choose a v3 program and enter a positive amount in ugnot.', 400)
       }
-      return NextResponse.json(await getSpendCheck(release, id, lane, amount))
+      return dynamicJson(await getSpendCheck(release, id, lane, amount))
     }
     if (
       view === 'activity' &&
-      /^\d{1,9}$/.test(offset) &&
+      offsetPattern.test(offset) &&
       isItemFilter(filter) &&
       ((filter !== 'mine' && filter !== 'review') || isAddress(address))
     ) {
-      return NextResponse.json(
+      return dynamicJson(
         await getActivity(release, id, lane, Number(offset), filter, address),
       )
     }
-    if (view === 'policy') return NextResponse.json(await getPolicyDetails(release, id, lane))
+    if (view === 'policy') return dynamicJson(await getPolicyDetails(release, id, lane))
     if (view === 'item' && isPositiveInt64(item))
-      return NextResponse.json(await getItemDetails(release, id, lane, item))
+      return dynamicJson(await getItemDetails(release, id, lane, item))
     throw new OnyxError('Enter a valid activity request.', 400)
   } catch (error) {
-    if (error instanceof OnyxError)
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    return NextResponse.json(
-      { error: 'Onyx is temporarily unavailable. Try again.' },
-      { status: 502 },
-    )
+    if (error instanceof OnyxError) return dynamicJson({ error: error.message }, error.status)
+    return dynamicJson({ error: 'Onyx is temporarily unavailable. Try again.' }, 502)
   }
 }
