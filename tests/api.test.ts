@@ -159,6 +159,84 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
   }])
 })
 
+const topUpHash = '67ee1470da74c9186511c09bd44df0a89245eff8cb2a97c84045ada04bd669bd'
+const observer = 'g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt'
+const treasuryV4Address = 'g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm'
+const topUpBank = {
+  '@type': '/bank.TransferEvent', from: observer, to: treasuryV4Address, coins: '100000ugnot',
+}
+const topUpFunded = {
+  '@type': '/tm.Event',
+  type: 'ProgramFunded',
+  pkg_path: `gno.land/r/${sponsor}/shared_budget/treasury/v4`,
+  attrs: [
+    { key: 'program', value: '1' },
+    { key: 'sponsor', value: sponsor },
+    { key: 'funder', value: observer },
+    { key: 'asset', value: 'ugnot' },
+    { key: 'amount', value: '100000' },
+  ],
+}
+
+test('proof endpoint attributes the Onyx v4 top-up to the observer exactly once', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    assert.equal(String(input), transactionLink(topUpHash))
+    return Response.json({
+      result: {
+        height: '1562779',
+        tx_result: { ResponseBase: { Error: null, Events: [topUpBank, topUpFunded] } },
+      },
+    })
+  })
+  const response = await request(`view=proof&hash=${topUpHash}`)
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.height, '1562779')
+  assert.deepEqual(result.events, [
+    { type: '/bank.TransferEvent', attrs: [
+      { key: 'from', value: observer },
+      { key: 'to', value: treasuryV4Address },
+      { key: 'coins', value: '100000ugnot' },
+    ] },
+    { type: 'ProgramFunded', pkg_path: topUpFunded.pkg_path, attrs: topUpFunded.attrs },
+  ])
+  assert.deepEqual(result.transfers, [{
+    source: 'bank', amount: '100000', denom: 'ugnot', sender: observer, recipient: treasuryV4Address,
+  }])
+})
+
+test('proof endpoint uses the funder and declared asset for ledger-only v4 funding', async (t) => {
+  const funded = {
+    ...topUpFunded,
+    attrs: topUpFunded.attrs.map((attr) => attr.key === 'asset'
+      ? { ...attr, value: 'grc20:work_credit' }
+      : attr),
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    result: { height: '1562780', tx_result: { ResponseBase: { Events: [funded] } } },
+  }))
+  const result = await (await request(`view=proof&hash=${'a1'.repeat(32)}`)).json()
+  assert.deepEqual(result.transfers, [{
+    source: 'ledger', amount: '100000', denom: 'grc20:work_credit', sender: observer, recipient: treasuryV4Address,
+  }])
+})
+
+test('proof endpoint matches each bank movement once and retains a distinct transfer of the same amount', async (t) => {
+  const payment = { ...topUpBank, to: officer }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    result: {
+      height: '1562781',
+      tx_result: { ResponseBase: { Events: [payment, topUpBank, topUpFunded, topUpFunded] } },
+    },
+  }))
+  const result = await (await request(`view=proof&hash=${'a2'.repeat(32)}`)).json()
+  assert.deepEqual(result.transfers, [
+    { source: 'bank', amount: '100000', denom: 'ugnot', sender: observer, recipient: officer },
+    { source: 'bank', amount: '100000', denom: 'ugnot', sender: observer, recipient: treasuryV4Address },
+    { source: 'ledger', amount: '100000', denom: 'ugnot', sender: observer, recipient: treasuryV4Address },
+  ])
+})
+
 test('proof endpoint reads base64 ABCI attributes and labels unmatched funding as a ledger event', async (t) => {
   const encode = (text: string) => Buffer.from(text).toString('base64')
   t.mock.method(globalThis, 'fetch', async () => Response.json({

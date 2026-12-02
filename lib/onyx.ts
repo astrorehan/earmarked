@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { bech32 } from 'bech32'
 import {
   findPolicy,
   isNonNegativeInt64,
@@ -718,6 +720,11 @@ function decodeEvents(value: unknown): ProofEvent[] {
   })
 }
 
+function realmAddress(path: string) {
+  const bytes = createHash('sha256').update(`pkgPath:${path}`).digest().subarray(0, 20)
+  return bech32.encode('g', bech32.toWords(bytes))
+}
+
 function eventTransfers(events: ProofEvent[]) {
   const bank: ProofTransfer[] = []
   const ledger: ProofTransfer[] = []
@@ -740,20 +747,29 @@ function eventTransfers(events: ProofEvent[]) {
       ['Withdrawn', 'ProgramOpened', 'ProgramFunded'].includes(event.type) &&
       isPositiveInt64(attrs.amount)
     ) {
+      const topUp = event.type === 'ProgramFunded'
+      const funder = topUp ? attrs.funder : undefined
       ledger.push({
         amount: attrs.amount,
-        denom: 'ugnot',
-        sender: attrs.sender ?? attrs.from ?? attrs.sponsor,
-        recipient: attrs.recipient ?? attrs.to,
+        denom: (topUp ? attrs.asset : undefined) ?? 'ugnot',
+        sender: funder ?? attrs.sender ?? attrs.from ?? attrs.sponsor,
+        recipient: attrs.recipient ?? attrs.to ?? (funder && event.pkg_path ? realmAddress(event.pkg_path) : undefined),
         source: 'ledger',
       })
     }
   }
-  return [...bank, ...ledger.filter((transfer) => !bank.some((coin) =>
-    coin.amount === transfer.amount && coin.denom === transfer.denom &&
-    (!transfer.sender || transfer.sender === coin.sender) &&
-    (!transfer.recipient || transfer.recipient === coin.recipient),
-  ))]
+  const matched = new Set<number>()
+  const unmatched = ledger.filter((transfer) => {
+    const index = bank.findIndex((coin, index) =>
+      !matched.has(index) && coin.amount === transfer.amount && coin.denom === transfer.denom &&
+      (!transfer.sender || transfer.sender === coin.sender) &&
+      (!transfer.recipient || transfer.recipient === coin.recipient),
+    )
+    if (index === -1) return true
+    matched.add(index)
+    return false
+  })
+  return [...bank, ...unmatched]
 }
 
 export async function getProof(hash: string): Promise<ProofDetails> {
