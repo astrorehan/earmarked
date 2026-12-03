@@ -10,6 +10,7 @@ import {
   isPositiveInt64,
   isRealmPath,
   isRelease,
+  resolvePeriodCap,
 } from '@/lib/budget'
 import {
   checkPolicyAdapter,
@@ -28,7 +29,7 @@ import {
   getWalletBalance,
   OnyxError,
 } from '@/lib/onyx'
-import { getHistory, getWalletPrograms } from '@/lib/onyx-indexer'
+import { getCapHistory, getHistory, getWalletPrograms } from '@/lib/onyx-indexer'
 import { isAddress } from '@/lib/wallet'
 
 function dynamicJson(data: unknown, status = 200) {
@@ -106,7 +107,15 @@ export async function GET(request: NextRequest) {
     if (view === 'period') {
       const period = query.get('period')
       if (!isNonNegativeInt64(period)) throw new OnyxError('Enter a valid period.', 400)
-      return dynamicJson(await getPeriodUsage(release, id, period))
+      const report = await getPeriodUsage(release, id, period)
+      if (report.lanes.some(({ capBasis }) => capBasis === 'current')) {
+        const history = await getCapHistory(release, id)
+        if (history) {
+          report.lanes = report.lanes.map((row) =>
+            resolvePeriodCap(row, history, report.startHeight, report.endHeight))
+        }
+      }
+      return dynamicJson(report)
     }
     if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
     if (view === 'check') {

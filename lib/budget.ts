@@ -224,8 +224,71 @@ export type ProgramSummary = Pick<
 export type Directory = { programs: ProgramSummary[]; next: string | null }
 export type Cursor = { height: number; index: number }
 export type WalletPrograms = { ids: string[]; next: Cursor | null }
-export type LaneUsage = { lane: PolicyLane; used: string; periodCap: string }
-export type PeriodUsage = Record<Lane, string> | LaneUsage[]
+/**
+ * What a period report can say about usage.
+ * - recorded: at least one lane charged usage to the period.
+ * - empty: the period exists and no lane charged usage to it.
+ * - future: the program has not reached the period yet.
+ * - pruned: PruneClosed cleared the usage records, so usage is unknown (Onyx reads it as zero).
+ */
+export type PeriodStatus = 'recorded' | 'empty' | 'future' | 'pruned'
+/**
+ * Which cap a lane row reports.
+ * - fixed: the release cannot change caps after a lane is added, so the current cap applied all period.
+ * - applied: the cap history shows one cap for the whole period; periodCap is that cap.
+ * - changed: the cap changed during the period; periodCap applied at its start and capChanges lists the rest.
+ * - current: the cap history is unavailable, so periodCap is the lane's current cap.
+ */
+export type CapBasis = 'fixed' | 'applied' | 'changed' | 'current'
+export type CapChange = { height: string; periodCap: string }
+export type LaneUsage = {
+  lane: PolicyLane
+  /** Omitted when the status is future or pruned. */
+  used?: string
+  periodCap: string
+  capBasis: CapBasis
+  capChanges?: CapChange[]
+}
+/** A lane cap set by PolicyAdded or PolicyCapsUpdated, in chain order. */
+export type CapEvent = { height: number; index: number; lane: string; periodCap: string }
+
+/**
+ * Resolves the cap that governed one lane during [startHeight, endHeight) from the program's cap
+ * history. An update in the period's first block counts as a change, because transactions earlier
+ * in that block used the previous cap. A history whose last cap differs from the lane's current
+ * cap is incomplete, so the row keeps the current cap.
+ */
+export function resolvePeriodCap(
+  row: LaneUsage, events: CapEvent[], startHeight: string, endHeight: string,
+): LaneUsage {
+  const history = events.filter(({ lane }) => lane === row.lane)
+  if (history.at(-1)?.periodCap !== row.periodCap) return { ...row, capBasis: 'current' }
+  const start = Number(startHeight)
+  const end = Number(endHeight)
+  const before = history.filter(({ height }) => height < start).at(-1)
+  const during = history.filter(({ height }) => height >= start && height < end)
+  const initial = before ?? during.shift()
+  if (!initial) return { ...row, capBasis: 'current' }
+  const changes = during
+    .filter(({ periodCap }, index) => periodCap !== (index ? during[index - 1].periodCap : initial.periodCap))
+    .map(({ height, periodCap }) => ({ height: String(height), periodCap }))
+  const { capChanges: _, ...rest } = row
+  return changes.length
+    ? { ...rest, periodCap: initial.periodCap, capBasis: 'changed', capChanges: changes }
+    : { ...rest, periodCap: initial.periodCap, capBasis: 'applied' }
+}
+
+export type PeriodReport = {
+  period: string
+  currentPeriod: string
+  /** First block of the period and the first block after it. */
+  startHeight: string
+  endHeight: string
+  /** Block of the usage read, omitted when Onyx could not confirm it. */
+  height?: string
+  status: PeriodStatus
+  lanes: LaneUsage[]
+}
 export type HistoryEvent = {
   type: string
   lane?: PolicyLane

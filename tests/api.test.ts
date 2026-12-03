@@ -762,20 +762,144 @@ test('v3 native program directory preserves its before cursor and reports pruned
   assert.deepEqual(older.programs.map(({ id }: { id: string }) => id), ['3', '2', '1'])
 })
 
-test('v3 reads LaneUsageView from the treasury and decodes each lane cap and usage', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    assert.equal(rpcInput(input).data, `${v3.treasury}.GetPeriodUsage(9, 8)`)
-    return qeval(list(
+// Program fields read with GetPeriodUsage: start, period length, current period, pruned flag.
+function periodQeval(data: string, usage: unknown[], { current = 3, pruned = false } = {}) {
+  assert.match(data, /p := GetProgram\(\d+\)/)
+  assert.match(data, /p\.StartHeight, p\.PeriodBlocks, p\.CurrentPeriod, p\.Pruned, GetPeriodUsage\(\d+, \d+\)/)
+  return qeval(gnoNumber(100), gnoNumber(300), gnoNumber(current), gnoBoolean(pruned), list(...usage), gnoNumber(1597600))
+}
+
+function periodRpc(handle: (data: string) => Response | Promise<Response>, capEvents?: unknown[] | 'down') {
+  return async (input: URL | string, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.hostname.startsWith('indexer.')) {
+      if (capEvents === 'down' || !capEvents) return new Response('unavailable', { status: 503 })
+      const { variables } = JSON.parse(String(init?.body))
+      assert.deepEqual(variables.where._or.map((filter: { response: { events: { GnoEvent: { type: { eq: string } } } } }) =>
+        filter.response.events.GnoEvent.type.eq), ['PolicyAdded', 'PolicyCapsUpdated'])
+      return Response.json({ data: { getTransactions: capEvents } })
+    }
+    const { data } = rpcInput(input)
+    if (data === 'chain/runtime.ChainHeight()') return qeval(gnoNumber(1597600))
+    return handle(data)
+  }
+}
+
+function capEvent(height: number, type: string, lane: string, periodCap: number, program = '1') {
+  return {
+    block_height: height, index: 0,
+    response: { events: [{ type, pkg_path: v4.treasury, attrs: [
+      { key: 'program', value: program }, { key: 'lane', value: lane }, { key: 'period_cap', value: String(periodCap) },
+    ] }] },
+  }
+}
+
+test('v3 period report reads usage, the period blocks and fixed caps in one evaluation', async (t) => {
+  t.mock.method(globalThis, 'fetch', periodRpc((data) => {
+    assert.ok(data.startsWith(`${v3.treasury}.func()`))
+    return periodQeval(data, [
       record(gnoString('emergency'), gnoNumber(111), gnoNumber(330)),
       record(gnoString('micro-grants'), gnoNumber(0), gnoNumber(140)),
-    ))
-  })
+    ], { current: 8 })
+  }))
   const response = await request('view=period&release=3&program=9&period=8')
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), [
-    { lane: 'emergency', used: '111', periodCap: '330' },
-    { lane: 'micro-grants', used: '0', periodCap: '140' },
+  assert.deepEqual(await response.json(), {
+    period: '8', currentPeriod: '8', startHeight: '2500', endHeight: '2800', height: '1597600', status: 'recorded',
+    lanes: [
+      { lane: 'emergency', used: '111', periodCap: '330', capBasis: 'fixed' },
+      { lane: 'micro-grants', used: '0', periodCap: '140', capBasis: 'fixed' },
+    ],
+  })
+})
+
+test('a pruned v4 program reports unknown usage instead of the zeros Onyx returns', async (t) => {
+  t.mock.method(globalThis, 'fetch', periodRpc((data) => periodQeval(data, [
+    record(gnoString('maintenance'), gnoNumber(0), gnoNumber(800000)),
+    record(gnoString('reimbursements'), gnoNumber(0), gnoNumber(500000)),
+  ], { current: 0, pruned: true }), [
+    capEvent(90, 'PolicyAdded', 'maintenance', 800000, '2'),
+    capEvent(91, 'PolicyAdded', 'reimbursements', 500000, '2'),
+  ]))
+  const response = await request('view=period&release=4&program=2&period=0')
+  assert.equal(response.status, 200)
+  const report = await response.json()
+  assert.equal(report.status, 'pruned')
+  assert.deepEqual(report.lanes, [
+    { lane: 'maintenance', periodCap: '800000', capBasis: 'applied' },
+    { lane: 'reimbursements', periodCap: '500000', capBasis: 'applied' },
   ])
+})
+
+test('v4 period reports use the cap history for a lane whose cap changed within and after a period', async (t) => {
+  // Periods are [100, 400), [400, 700), [700, 1000). Maintenance changes twice inside period 1.
+  const history = [
+    capEvent(100, 'PolicyAdded', 'maintenance', 800),
+    capEvent(100, 'PolicyAdded', 'emergency', 400),
+    capEvent(450, 'PolicyCapsUpdated', 'maintenance', 900),
+    capEvent(600, 'PolicyCapsUpdated', 'maintenance', 950),
+    capEvent(1200, 'PolicyCapsUpdated', 'emergency', 450),
+    capEvent(1300, 'PolicyCapsUpdated', 'reimbursements', 1, '7'),
+  ]
+  const usage = (period: number) => [
+    record(gnoString('maintenance'), gnoNumber(period === 2 ? 0 : 700), gnoNumber(950)),
+    record(gnoString('emergency'), gnoNumber(0), gnoNumber(450)),
+  ]
+  t.mock.method(globalThis, 'fetch', periodRpc((data) =>
+    periodQeval(data, usage(Number(/GetPeriodUsage\(1, (\d+)\)/.exec(data)![1]))), history))
+
+  const changed = await (await request('view=period&release=4&program=1&period=1')).json()
+  assert.equal(changed.status, 'recorded')
+  assert.deepEqual(changed.lanes, [
+    { lane: 'maintenance', used: '700', periodCap: '800', capBasis: 'changed',
+      capChanges: [{ height: '450', periodCap: '900' }, { height: '600', periodCap: '950' }] },
+    { lane: 'emergency', used: '0', periodCap: '400', capBasis: 'applied' },
+  ])
+  const later = await (await request('view=period&release=4&program=1&period=2')).json()
+  assert.equal(later.status, 'empty')
+  assert.deepEqual(later.lanes.map(({ periodCap, capBasis }: { periodCap: string; capBasis: string }) =>
+    [periodCap, capBasis]), [['950', 'applied'], ['400', 'applied']])
+  const first = await (await request('view=period&release=4&program=1&period=0')).json()
+  assert.deepEqual(first.lanes[0], { lane: 'maintenance', used: '700', periodCap: '800', capBasis: 'applied' })
+})
+
+test('v4 period reports keep the current cap when the cap history is unavailable or incomplete', async (t) => {
+  const handle = (data: string) => periodQeval(data, [record(gnoString('maintenance'), gnoNumber(5), gnoNumber(950))])
+  t.mock.method(globalThis, 'fetch', periodRpc(handle, 'down'))
+  const down = await (await request('view=period&release=4&program=1&period=1')).json()
+  assert.deepEqual(down.lanes, [{ lane: 'maintenance', used: '5', periodCap: '950', capBasis: 'current' }])
+
+  t.mock.restoreAll()
+  t.mock.method(globalThis, 'fetch', periodRpc(handle, [capEvent(100, 'PolicyAdded', 'maintenance', 800)]))
+  const lagging = await (await request('view=period&release=4&program=1&period=1')).json()
+  assert.deepEqual(lagging.lanes, [{ lane: 'maintenance', used: '5', periodCap: '950', capBasis: 'current' }])
+})
+
+test('period reports mark future periods and do not report usage for them', async (t) => {
+  t.mock.method(globalThis, 'fetch', periodRpc((data) =>
+    periodQeval(data, [record(gnoString('emergency'), gnoNumber(0), gnoNumber(330))], { current: 2 })))
+  const future = await (await request('view=period&release=3&program=9&period=5')).json()
+  assert.equal(future.status, 'future')
+  assert.equal(future.currentPeriod, '2')
+  assert.deepEqual(future.lanes, [{ lane: 'emergency', periodCap: '330', capBasis: 'fixed' }])
+
+  t.mock.restoreAll()
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    calls.push(data)
+    if (data === `${realms('2').treasury}.GetProgram(9)`) return qeval(programRecord())
+    assert.equal(data, `${realms('2').treasury}.GetPeriodUsage(9, 0)`)
+    return qeval(gnoNumber(0), gnoNumber(0))
+  })
+  const legacyFuture = await (await request('view=period&release=2&program=9&period=4')).json()
+  assert.equal(legacyFuture.status, 'future')
+  assert.equal(legacyFuture.startHeight, '50')
+  const legacyEmpty = await (await request('view=period&release=2&program=9&period=0')).json()
+  assert.equal(legacyEmpty.status, 'empty')
+  assert.deepEqual(legacyEmpty.lanes.map(({ lane, used, capBasis }: { lane: string; used: string; capBasis: string }) =>
+    [lane, used, capBasis]), [['maintenance', '0', 'fixed'], ['reimbursements', '0', 'fixed']])
+  assert.equal(calls.filter((data) => data.includes('GetPeriodUsage')).length, 1)
 })
 
 test('v3 spending check validates its request and decodes both allowed and reserve floor results', async (t) => {

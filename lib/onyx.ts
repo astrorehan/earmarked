@@ -5,6 +5,7 @@ import {
   isNonNegativeInt64,
   isLane,
   isPolicyLane,
+  LANES,
   isPositiveInt64,
   knownPolicyKind,
   normalizeHash,
@@ -19,9 +20,10 @@ import {
   type ItemStatus,
   type Lane,
   type LanePolicy,
-  type LaneUsage,
   type Ledger,
-  type PeriodUsage,
+  type CapBasis,
+  type PeriodReport,
+  type PeriodStatus,
   type Policy,
   type PolicyDetails,
   type PolicyKind,
@@ -641,22 +643,70 @@ export async function getDirectory(release: Release, before?: string): Promise<D
   return { programs, next: items.length > PAGE_SIZE ? programs.at(-1)!.id : null }
 }
 
-export async function getPeriodUsage(release: Release, id: string, period: string): Promise<PeriodUsage> {
+function periodReport(
+  { startHeight, periodBlocks, currentPeriod, pruned, height }:
+    { startHeight: string; periodBlocks: string; currentPeriod: string; pruned: boolean; height: string },
+  period: string,
+  rows: { lane: PolicyLane; used: string; periodCap: string }[],
+  capBasis: CapBasis,
+): PeriodReport {
+  const future = BigInt(period) > BigInt(currentPeriod)
+  const status: PeriodStatus = future
+    ? 'future'
+    : pruned
+      ? 'pruned'
+      : rows.some(({ used }) => used !== '0') ? 'recorded' : 'empty'
+  const known = status === 'recorded' || status === 'empty'
+  const start = BigInt(startHeight) + BigInt(period) * BigInt(periodBlocks)
+  return {
+    period,
+    currentPeriod,
+    startHeight: start.toString(),
+    endHeight: (start + BigInt(periodBlocks)).toString(),
+    ...(height !== '0' && { height }),
+    status,
+    lanes: rows.map(({ lane, used, periodCap }) => ({ lane, ...(known && { used }), periodCap, capBasis })),
+  }
+}
+
+/**
+ * Reads a period's usage together with the program fields that say whether that usage is known.
+ * Caps are reported as fixed for v1-v3, which cannot change caps. v4 caps start as current; the
+ * route replaces them with the cap history from the index when it can.
+ */
+export async function getPeriodUsage(release: Release, id: string, period: string): Promise<PeriodReport> {
   if (hasDynamicLanes(release)) {
-    const [data] = await evaluate(realms(release).treasury, `GetPeriodUsage(${id}, ${period})`)
-    return sliceValues(data).map((entry): LaneUsage => {
+    const { values, height } = await evaluateWithHeight(realms(release).treasury, 5, (source) =>
+      `func() (int64, int64, int64, bool, []LaneUsageView, int64) {
+        p := GetProgram(${id})
+        return p.StartHeight, p.PeriodBlocks, p.CurrentPeriod, p.Pruned, GetPeriodUsage(${id}, ${period}), int64(${source})
+      }()`,
+    )
+    if (values.length !== 6) throw new OnyxError('Onyx returned an unexpected period report.')
+    const [startHeight, periodBlocks, currentPeriod, pruned, usage] = values
+    const rows = sliceValues(usage).map((entry) => {
       const [lane, used, periodCap] = fields(entry, 3)
       return { lane: policyLane(lane, release), used: number(used), periodCap: number(periodCap) }
     })
+    return periodReport({
+      startHeight: number(startHeight), periodBlocks: number(periodBlocks), currentPeriod: number(currentPeriod),
+      pruned: boolean(pruned), height,
+    }, period, rows, release === '4' ? 'current' : 'fixed')
   }
-  const [maintenance, reimbursements] = await evaluate(
-    realms(release).treasury,
-    `func() (int64, int64) {
-      if ${period} > GetProgram(${id}).CurrentPeriod { panic("period not found") }
-      return GetPeriodUsage(${id}, ${period})
-    }()`,
-  )
-  return { maintenance: number(maintenance), reimbursements: number(reimbursements) }
+  const summary = await getProgram(release, id)
+  const future = BigInt(period) > BigInt(summary.period)
+  const [maintenance, reimbursements] = future
+    ? []
+    : await evaluate(realms(release).treasury, `GetPeriodUsage(${id}, ${period})`)
+  const rows = LANES.map((lane, index) => ({
+    lane,
+    used: future ? '0' : number([maintenance, reimbursements][index]),
+    periodCap: summary.policies[lane].periodCap,
+  }))
+  return periodReport({
+    startHeight: summary.startHeight, periodBlocks: summary.periodBlocks, currentPeriod: summary.period,
+    pruned: false, height: '0',
+  }, period, rows, 'fixed')
 }
 
 export async function getSpendCheck(

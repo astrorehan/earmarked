@@ -236,7 +236,13 @@ async function treasuryFixture(page: Page) {
         json = records[lane].find(({ reservation }) => reservation.id === params.get('item'))
         break
       case 'period':
-        json = { maintenance: '600000', reimbursements: '300000' }
+        json = {
+          period: params.get('period'), currentPeriod: '0', startHeight: '100', endHeight: '400', status: 'recorded',
+          lanes: [
+            { lane: 'maintenance', used: '600000', periodCap: '800000', capBasis: 'fixed' },
+            { lane: 'reimbursements', used: '300000', periodCap: '500000', capBasis: 'fixed' },
+          ],
+        }
         break
       case 'history':
         json = {
@@ -485,5 +491,7 @@ test('a visitor can read transaction history and period usage on a phone', async
   expect((await download).suggestedFilename()).toBe('shared-budget-v1-1.csv')
   await page.getByRole('button', { name: 'Period 0', exact: true }).click()
   await expect(page.getByRole('dialog').getByText('Maintenance · Period 0')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Blocks 100–399')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('of 800,000 ugnot', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })

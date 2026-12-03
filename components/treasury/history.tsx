@@ -9,7 +9,6 @@ import {
   formatAmount,
   isNonNegativeInt64,
   knownPolicyKind,
-  LANES,
   percentageOf,
   policyInfo,
   programURL,
@@ -19,10 +18,12 @@ import {
   type HistoryEvent,
   type HistoryPage,
   type HistoryTransaction,
-  type PeriodUsage,
+  type LaneUsage,
+  type PeriodReport,
   type Program,
   type ProgramRoles,
 } from '@/lib/budget'
+import { programDenom } from '@/lib/assets'
 import { Dialog } from './dialog'
 import { useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
@@ -254,16 +255,40 @@ export function HistoryPanel({ program, revision, roles, onInspect }: {
   )
 }
 
+function capLabel({ periodCap, capBasis }: LaneUsage, unit: string) {
+  const cap = `${formatAmount(periodCap)} ${unit}`
+  if (capBasis === 'changed') return `of ${cap}, the cap at the start of the period`
+  if (capBasis === 'current') return `of ${cap}, the current cap. The cap for this period could not be confirmed.`
+  return `of ${cap}`
+}
+
+function PeriodStatusNote({ report }: { report: PeriodReport }) {
+  const blocks = `Blocks ${formatAmount(report.startHeight)}–${formatAmount((BigInt(report.endHeight) - 1n).toString())}`
+  const read = report.height ? ` · Read at block ${formatAmount(report.height)}` : ''
+  const message = {
+    recorded: undefined,
+    empty: `No usage was charged to period ${report.period}.`,
+    future: `Period ${report.period} has not started. The program is in period ${report.currentPeriod}.`,
+    pruned: 'The usage records for this program were pruned, so usage for this period is unknown. ' +
+      'Onyx returns zero for pruned periods. The ledger totals and transaction history still show every payout.',
+  }[report.status]
+  return (
+    <div className="period-status" data-status={report.status}>
+      <p className="label-mono">{blocks}{read}</p>
+      {message && <p role="status">{message}</p>}
+    </div>
+  )
+}
+
 export function PeriodDialog({ program, onClose }: { program: Program; onClose: () => void }) {
   const [selected, setSelected] = useState(program.period)
   const [input, setInput] = useState(program.period)
   const [invalid, setInvalid] = useState(false)
-  const { data, loading, error } = useTreasuryRead<PeriodUsage>(
+  const { data, loading, error } = useTreasuryRead<PeriodReport>(
     `view=period&release=${program.release}&program=${program.id}&period=${selected}`,
   )
-  const usage = Array.isArray(data) ? data : data && LANES.map((lane) => ({
-    lane, used: data[lane], periodCap: program.policies[lane].periodCap,
-  }))
+  const unit = programDenom(program) ?? 'asset units'
+  const report = data?.period === selected ? data : undefined
 
   function change(period: string) {
     setInput(period)
@@ -310,30 +335,43 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
           {error}
         </p>
       )}
-      {loading && !data && <Skeleton label={`Reading period ${selected}…`} variant="policy" />}
-      {usage?.map(({ lane, used, periodCap: cap }) => {
+      {loading && !report && <Skeleton label={`Reading period ${selected}…`} variant="policy" />}
+      {report && <PeriodStatusNote report={report} />}
+      {report?.lanes.map((row) => {
+          const { lane, used, periodCap: cap } = row
           const policy = findPolicy(program, lane)
           const kind = policy && knownPolicyKind(program.release, lane, policy.path)
           const { title } = policyInfo(lane, kind)
           return (
-            <div className="policy-cap" data-lane={kind ?? lane} key={lane}>
+            <div className="policy-cap" data-lane={kind ?? lane} data-cap-basis={row.capBasis} key={lane}>
               <p className="label-mono">
                 {title} · Period {selected}
               </p>
               <div className="period-cap-values">
-                <CoinAmount value={used} />
-                <small className="muted">of {formatAmount(cap)} ugnot</small>
+                {used === undefined ? <strong>Usage unknown</strong> : <CoinAmount value={used} />}
+                <small className="muted">{capLabel(row, unit)}</small>
               </div>
-              <progress
-                className="policy-meter"
-                value={percentageOf(used, cap)}
-                max={100}
-                aria-label={`${title} cap used`}
-              />
-              <p className="muted">
-                <Amount value={(BigInt(cap) - BigInt(used)).toString()} /> ugnot unallocated
-                in this period
-              </p>
+              {used !== undefined && (
+                <>
+                  <progress
+                    className="policy-meter"
+                    value={percentageOf(used, cap)}
+                    max={100}
+                    aria-label={`${title} cap used`}
+                  />
+                  {row.capBasis !== 'changed' && (
+                    <p className="muted">
+                      <Amount value={(BigInt(cap) - BigInt(used)).toString()} /> {unit} unallocated
+                      in this period
+                    </p>
+                  )}
+                </>
+              )}
+              {row.capChanges?.map(({ height, periodCap }) => (
+                <p className="muted" key={height}>
+                  Cap changed to {formatAmount(periodCap)} {unit} at block {formatAmount(height)}.
+                </p>
+              ))}
             </div>
           )
         })}

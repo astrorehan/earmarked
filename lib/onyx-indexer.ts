@@ -7,6 +7,7 @@ import {
   normalizeHash,
   programPolicies,
   realms,
+  type CapEvent,
   type Cursor,
   type HistoryEvent,
   type HistoryPage,
@@ -193,4 +194,67 @@ export async function getWalletPrograms(
     }
   }
   return { ids: [...ids], next }
+}
+
+const CAP_EVENT_PAGES = 5
+const CAP_EVENTS_PER_PAGE = 50
+
+/**
+ * Lists every cap a program's lanes have had, oldest first. Returns null when the index cannot
+ * be read or holds more history than this reader pages through.
+ */
+export async function getCapHistory(release: Release, programId: string): Promise<CapEvent[] | null> {
+  const treasury = realms(release).treasury
+  const types = ['PolicyAdded', 'PolicyCapsUpdated']
+  const events: CapEvent[] = []
+  let after: Cursor | undefined
+  for (let page = 0; page < CAP_EVENT_PAGES; page++) {
+    const where = {
+      success: { eq: true },
+      block_height: { gt: deploymentBlock[release] },
+      _or: types.map((type) => withEvent(treasury, type, 'program', programId)),
+      ...(after && {
+        _and: [{
+          _or: [
+            { block_height: { gt: after.height } },
+            { block_height: { eq: after.height }, index: { gt: after.index } },
+          ],
+        }],
+      }),
+    }
+    const query = `query($where: FilterTransaction!, $limit: Int!) {
+      getTransactions(where: $where, order: {heightAndIndex: ASC}, limit: $limit) {
+        block_height index
+        response { events { ... on GnoEvent { type pkg_path attrs { key value } } } }
+      }
+    }`
+    let records: IndexedTransaction[]
+    try {
+      const response = await fetch(INDEXER, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query, variables: { where, limit: CAP_EVENTS_PER_PAGE } }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(12_000),
+      })
+      if (!response.ok) return null
+      const { data, errors } = await response.json()
+      if (errors?.length || !Array.isArray(data?.getTransactions)) return null
+      records = data.getTransactions
+    } catch {
+      return null
+    }
+    for (const tx of records) {
+      for (const event of tx.response?.events ?? []) {
+        if (event.pkg_path !== treasury || !event.type || !types.includes(event.type)) continue
+        const attrs = attributes(event)
+        if (attrs.program !== programId || !attrs.lane || !isPositiveInt64(attrs.period_cap)) continue
+        events.push({ height: tx.block_height, index: tx.index, lane: attrs.lane, periodCap: attrs.period_cap })
+      }
+    }
+    if (records.length < CAP_EVENTS_PER_PAGE) return events
+    const last = records.at(-1)!
+    after = { height: last.block_height, index: last.index }
+  }
+  return null
 }

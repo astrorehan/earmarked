@@ -868,6 +868,19 @@
   flex-wrap: wrap;
   gap: 0.2rem 0.6rem;
 }
+.period-status {
+  display: grid;
+  gap: 0.35rem;
+}
+.period-status p {
+  margin: 0;
+}
+.period-status[data-status='pruned'] [role='status'],
+.period-status[data-status='future'] [role='status'] {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
 .directory-row small,
 .history-event small {
   display: block;
