@@ -60,6 +60,104 @@ async function useWallet(page: Page, address: string) {
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
 
+test('v4 shared spending checks require a valid lane and amount', async ({ page, context }) => {
+  const current = workspace()
+  Object.assign(current.program, {
+    status: 'active', policyList: [{ ...lane, registered: true }, { ...lane, lane: 'reimbursements', registered: true }],
+  })
+  const other = { ...current.program, id: '10', title: 'Another program' }
+  const checks: string[] = []
+  await page.clock.install()
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'check') {
+      const amount = query.get('amount')!
+      checks.push(`${query.get('program')}:${query.get('lane')}:${amount}`)
+      await route.fulfill({ json: {
+        amount, allowed: true, maxAllowed: '300000', shortfall: '0', bindingConstraint: '',
+        itemRoom: '300000', periodRoom: '400000', available: '500000', poolRoom: '500000',
+        height: current.height, period: current.program.period,
+      } })
+      return
+    }
+    if (query.get('view') === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (query.get('view') === 'directory') {
+      await route.fulfill({ json: { programs: [other], next: null } })
+      return
+    }
+    await route.fulfill({ json: query.get('program') === '10' ? { ...current, program: other } : current })
+  })
+
+  const path = '/treasury?program=9&release=4'
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const input = check.getByLabel('Proposed amount in uother')
+  const picker = check.getByLabel('Spending lane')
+  const verdict = check.locator('.spend-result')
+  const copy = check.getByRole('button', { name: 'Copy this check' })
+  const expectBlocked = async () => {
+    await page.clock.runFor(500)
+    await expect(verdict).toHaveCount(0)
+    await expect(copy).toHaveCount(0)
+    expect(checks).toEqual([])
+  }
+  const expectChecked = async (selection: string) => {
+    await expect(verdict).toContainText('Fits all three limits')
+    expect(checks.splice(0)).toEqual([selection])
+  }
+  const copyTravelCheck = async (amount: string) => {
+    await copy.click()
+    await expect(check.getByText('Link copied.')).toBeVisible()
+    const shared = await page.evaluate(() => navigator.clipboard.readText())
+    expect(shared).toBe(new URL(`${path}&amount=${amount}&checkLane=travel#live-spending-check`, page.url()).href)
+    return shared
+  }
+
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto(`${path}&amount=125&checkLane=missing`)
+  await expect(check.getByRole('status')).toHaveText('Spending lane “missing” is unavailable. Choose an existing spending lane.')
+  await expect(input).toHaveValue('125')
+  await expect(picker).toHaveValue('')
+  await expectBlocked()
+  await picker.selectOption('travel')
+  await expectChecked('9:travel:125')
+  await copyTravelCheck('125')
+
+  for (const invalid of ['0', (MAX_INT64 + 1n).toString(), 'invalid', '']) {
+    await page.goto(`${path}&amount=${invalid}&checkLane=travel`)
+    await expect(check.getByText(/^Enter a positive whole amount in uother/)).toBeVisible()
+    await expect(input).toHaveValue(invalid)
+    await expect(picker).toHaveValue('travel')
+    await expectBlocked()
+  }
+  await input.fill('100')
+  await expectChecked('9:travel:100')
+  const shared = await copyTravelCheck('100')
+  await page.goto(shared)
+  await expect(input).toHaveValue('100')
+  await expectChecked('9:travel:100')
+  await input.fill('0')
+  await expectBlocked()
+
+  await page.goto(`${path}&amount=null`)
+  await expect(input).toHaveValue('null')
+  await expectBlocked()
+  await page.evaluate((path) => window.history.replaceState(null, '', path), path)
+  await expect(input).toHaveValue('200000')
+  await expect(picker).toHaveValue('reimbursements')
+  await expectChecked('9:reimbursements:200000')
+
+  await page.goto(`${path}&checkLane=missing`)
+  await expect(picker).toHaveValue('')
+  await expectBlocked()
+  await page.getByRole('button', { name: 'Program #9 · v4', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Switch program' }).getByRole('button', { name: /Another program/ }).click()
+  await expect(page).toHaveURL('/treasury?program=10&release=4')
+  await expectChecked('10:reimbursements:200000')
+})
+
 test('v4 spending check, ledger and cap rows use the program asset', async ({ page }) => {
   const current = workspace()
   Object.assign(current.program, {

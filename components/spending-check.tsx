@@ -6,16 +6,17 @@ import { formatAssetAmount } from '@/lib/assets'
 import { formatAmount, formatGnot, MAX_INT64, percentageOf } from '@/lib/budget'
 import { SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 
-export function SpendAmountInput({ amount, onChange, unit = 'ugnot' }: {
+export function SpendAmountInput({ amount, onChange, unit = 'ugnot', type = 'number' }: {
   amount: string
   onChange: (amount: string) => void
   unit?: string
+  type?: 'number' | 'text'
 }) {
   return (
     <label className="form-field">
       <span>Proposed amount in {unit}</span>
       <input
-        type="number"
+        type={type}
         min="1"
         max={MAX_INT64.toString()}
         step="1"

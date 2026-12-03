@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, hasDynamicLanes, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
+import { formatAmount, hasDynamicLanes, isPositiveInt64, MAX_INT64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programDenom } from '@/lib/assets'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
@@ -36,13 +36,18 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   initialAmount: string | null
   initialLane: string | null
 }) {
-  const [amount, setAmount] = useState(isPositiveInt64(initialAmount) ? initialAmount : '200000')
-  const [selected, setLane] = useState(initialLane ?? 'reimbursements')
+  const [amount, setAmount] = useState(initialAmount ?? '200000')
   const policies = programPolicies(program)
-  const policy = policies.find((entry) => entry.lane === selected) ??
-    policies.find((entry) => entry.lane === 'reimbursements') ?? policies[0]
+  const [selected, setLane] = useState(() =>
+    initialLane === null || policies.some(({ lane }) => lane === initialLane) ? initialLane : '',
+  )
+  const policy = selected === null
+    ? policies.find(({ lane }) => lane === 'reimbursements') ?? policies[0]
+    : policies.find(({ lane }) => lane === selected)
   const lane = policy?.lane
+  const missingLane = selected === '' ? initialLane : selected
   const valid = isPositiveInt64(amount)
+  const amountType = initialAmount !== null && !isPositiveInt64(initialAmount) ? 'text' : 'number'
   const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
   const unit = programDenom(program) || 'unknown asset units'
   const available = program.balance.available
@@ -100,27 +105,27 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     }
   }, [request, context, onChain])
 
-  if (!policy) return null
-  const result = onChain && read?.context === context ? read.result : undefined
+  if (!policy && initialLane === null && initialAmount === null) return null
+  const result = valid && onChain && read?.context === context ? read.result : undefined
   const error = read?.request === request ? read?.error : undefined
   const updating = request !== null && read?.request !== request
   const check = onChain
     ? result?.check
-    : valid ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
+    : valid && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
   const checkedAmount = result?.amount ?? amount
   const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
   const description = chainLimit && check
     ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
     : undefined
-  const closed = !policy.registered
+  const closed = !policy?.registered
     ? 'This policy needs setup.'
     : program.status !== 'active'
       ? 'This program is closed to new reservations.'
       : undefined
-  const sharePath = `${programURL(program.release, program.id)}&${new URLSearchParams({
+  const sharePath = valid && lane ? `${programURL(program.release, program.id)}&${new URLSearchParams({
     amount,
-    checkLane: policy.lane,
-  })}#live-spending-check`
+    checkLane: lane,
+  })}#live-spending-check` : undefined
 
   return (
     <section className="dashboard-panel live-spending" id="live-spending-check" aria-labelledby="live-check-title">
@@ -133,15 +138,16 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       <div className="spend-columns">
         <div className="spend-controls">
           <div className="spend-fields">
-            <SpendAmountInput amount={amount} onChange={setAmount} unit={unit} />
+            <SpendAmountInput amount={amount} onChange={setAmount} unit={unit} type={amountType} />
             <label className="form-field">
               <span>Spending lane</span>
-              <select value={policy.lane} onChange={(event) => setLane(event.target.value)}>
+              <select value={lane ?? ''} onChange={(event) => setLane(event.target.value)} disabled={!policies.length}>
+                {!policy && <option value="" disabled>Choose a spending lane</option>}
                 {policies.map(({ lane }) => <option key={lane} value={lane}>{policyInfo(lane).title}</option>)}
               </select>
             </label>
           </div>
-          {valid && (
+          {sharePath && (
             <div className="spend-share">
               <CopyCheck key={sharePath} sharePath={sharePath} />
               {onChain && (
@@ -153,9 +159,15 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           )}
         </div>
         <div className="spend-assessment">
-          {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}.</p>}
+          {!policy && (
+            <p role="status" className="form-error">
+              {missingLane && <>Spending lane “{missingLane}” is unavailable. </>}
+              {policies.length ? 'Choose an existing spending lane.' : 'This program has no spending lanes.'}
+            </p>
+          )}
+          {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}, up to {formatAmount(MAX_INT64.toString())}.</p>}
           {error && <p role="alert" className="form-error">{error}</p>}
-          {result && (result.lane !== lane || !valid || error) && (
+          {result && (result.lane !== lane || error) && (
             <p className="spend-previous muted">
               Last Onyx check · {policyInfo(result.lane).title} · {observation(result)}
             </p>
@@ -165,7 +177,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
             <>
               <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} />
               <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} />
-              {result && result.lane === lane && valid && !error && (
+              {result && result.lane === lane && !error && (
                 <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
               )}
               {result?.period && result.period !== program.period && (

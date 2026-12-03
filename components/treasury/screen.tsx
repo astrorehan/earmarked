@@ -101,6 +101,8 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
   const itemLane = params.get('lane') ?? ''
+  const checkAmount = params.get('amount')
+  const checkLane = params.get('checkLane')
   const hasItem = isPositiveInt64(itemId) && (hasDynamicLanes(release) ? isPolicyLane(itemLane) : isLane(itemLane))
   const programKey = `${release}:${id}`
   const [revision, setRevision] = useState(0)
@@ -481,12 +483,12 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
               <RolePreview key={programKey} workspace={workspace} roles={roles} loading={rolesLoading} error={rolesError} />
             )}
             <LiveSpendingCheck
-              key={`${programKey}:${params.get('amount')}:${params.get('checkLane')}`}
+              key={JSON.stringify([programKey, checkAmount, checkLane])}
               program={workspace.program}
               height={workspace.height}
               revision={revision}
-              initialAmount={params.get('amount')}
-              initialLane={params.get('checkLane')}
+              initialAmount={checkAmount}
+              initialLane={checkLane}
             />
           </>
         )}
