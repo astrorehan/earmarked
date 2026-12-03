@@ -2,16 +2,18 @@
 
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
+import { formatAssetAmount } from '@/lib/assets'
 import { formatAmount, formatGnot, MAX_INT64, percentageOf } from '@/lib/budget'
 import { SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 
-export function SpendAmountInput({ amount, onChange }: {
+export function SpendAmountInput({ amount, onChange, unit = 'ugnot' }: {
   amount: string
   onChange: (amount: string) => void
+  unit?: string
 }) {
   return (
     <label className="form-field">
-      <span>Proposed amount in ugnot</span>
+      <span>Proposed amount in {unit}</span>
       <input
         type="number"
         min="1"
@@ -25,26 +27,32 @@ export function SpendAmountInput({ amount, onChange }: {
   )
 }
 
-export function SpendMeters({ check, amount, onChain }: { check: SpendCheck; amount: string; onChain?: boolean }) {
+export function SpendMeters({ check, amount, onChain, unit = 'ugnot' }: {
+  check: SpendCheck
+  amount: string
+  onChain?: boolean
+  unit?: string
+}) {
   return (
     <dl className="spend-limits" aria-label="Spending limits">
       {check.limits.map(({ key, room }) => {
         const emphasized = check.highlight === key
         const exceeds = BigInt(amount) > room
         const label = SPEND_LIMITS[key].label
+        const limit = formatAssetAmount(room.toString(), unit)
         return (
           <div key={key} data-highlight={emphasized || undefined} data-exceeds={exceeds || undefined}>
             <dt>
               <span className="spend-limit-label">{label}</span>
               {emphasized && <span>{check.allowed ? 'Tightest limit' : onChain ? 'Binding limit' : 'First limit exceeded'}</span>}
             </dt>
-            <dd>{formatAmount(room.toString())} ugnot</dd>
+            <dd>{limit}</dd>
             <progress
               className="policy-meter"
               max={100}
               value={room === 0n && exceeds ? 100 : percentageOf(amount, room.toString())}
               aria-label={`Proposed amount against ${label.toLowerCase()}`}
-              aria-valuetext={exceeds ? 'Over limit' : `${formatAmount(amount)} of ${formatAmount(room.toString())} ugnot`}
+              aria-valuetext={`${formatAmount(amount)} of ${limit}${exceeds ? ', over limit' : ''}`}
             />
           </div>
         )
@@ -53,12 +61,13 @@ export function SpendMeters({ check, amount, onChain }: { check: SpendCheck; amo
   )
 }
 
-export function SpendResult({ check, amount, description, closed, updating }: {
+export function SpendResult({ check, amount, description, closed, updating, unit = 'ugnot' }: {
   check: SpendCheck
   amount: string
   description?: string
   closed?: string
   updating?: boolean
+  unit?: string
 }) {
   const error = SPEND_LIMITS[check.highlight].error
   return (
@@ -67,15 +76,17 @@ export function SpendResult({ check, amount, description, closed, updating }: {
         <strong>
           {closed ?? (check.allowed
             ? `Fits all ${check.limits.length === 4 ? 'four' : 'three'} limits`
-            : `Short by ${formatAmount(check.shortfall.toString())} ugnot`)}
+            : `Short by ${formatAssetAmount(check.shortfall.toString(), unit)}`)}
         </strong>
         {updating && <span className="spend-updating">Updating on Onyx…</span>}
       </div>
-      <p className="mono spend-value">{formatGnot(amount)} · {formatAmount(amount)} ugnot</p>
+      <p className="mono spend-value">
+        {unit === 'ugnot' && `${formatGnot(amount)} · `}{formatAssetAmount(amount, unit)}
+      </p>
       {description ? <p>{description}</p> : !check.allowed && (
         <p>
           {error[0].toUpperCase() + error.slice(1)}. Largest amount within the limits is{' '}
-          {formatAmount(check.maxAllowed.toString())} ugnot.
+          {formatAssetAmount(check.maxAllowed.toString(), unit)}.
         </p>
       )}
     </div>

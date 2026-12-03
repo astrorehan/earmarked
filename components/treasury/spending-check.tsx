@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { formatAmount, hasDynamicLanes, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
-import { programDenom } from '@/lib/assets'
+import { formatAssetAmount, programDenom } from '@/lib/assets'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
 import { Skeleton } from './states'
@@ -44,7 +44,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const lane = policy?.lane
   const valid = isPositiveInt64(amount)
   const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
-  const unit = programDenom(program) ?? 'asset units'
+  const unit = programDenom(program) || 'unknown asset units'
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
   const route = useSearchParams().toString()
@@ -110,7 +110,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const checkedAmount = result?.amount ?? amount
   const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
   const description = chainLimit && check
-    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAmount(String(check.maxAllowed))} ${unit}.`
+    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
     : undefined
   const closed = !policy.registered
     ? 'This policy needs setup.'
@@ -133,7 +133,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       <div className="spend-columns">
         <div className="spend-controls">
           <div className="spend-fields">
-            <SpendAmountInput amount={amount} onChange={setAmount} />
+            <SpendAmountInput amount={amount} onChange={setAmount} unit={unit} />
             <label className="form-field">
               <span>Spending lane</span>
               <select value={policy.lane} onChange={(event) => setLane(event.target.value)}>
@@ -163,8 +163,8 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {!check && updating && <Skeleton label="Checking spending limits on Onyx…" />}
           {check && (
             <>
-              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} />
-              <SpendMeters check={check} amount={checkedAmount} onChain={onChain} />
+              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} />
+              <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} />
               {result && result.lane === lane && valid && !error && (
                 <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
               )}

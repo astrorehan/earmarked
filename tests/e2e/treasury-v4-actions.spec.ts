@@ -59,6 +59,65 @@ async function useWallet(page: Page, address: string) {
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
 
+test('v4 spending check uses the program asset for the verdict and all four limits', async ({ page }) => {
+  const current = workspace()
+  Object.assign(current.program, {
+    status: 'active', reserveFloor: '1200', policyList: [
+      { ...lane, registered: true, itemCap: '100', periodCap: '1500' },
+    ],
+  })
+  Object.assign(current.program.balance, { funded: '2000', available: '2000' })
+  const checks: string[] = []
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    if (view === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (view === 'check') {
+      const amount = query.get('amount')!
+      checks.push(amount)
+      const allowed = amount === '100'
+      await route.fulfill({ json: {
+        amount, allowed, maxAllowed: '100', shortfall: allowed ? '0' : '25',
+        bindingConstraint: allowed ? '' : 'item_cap',
+        itemRoom: '100', periodRoom: '1500', available: '2000', poolRoom: '800',
+        height: current.height, period: current.program.period,
+      } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+
+  await page.goto('/treasury?program=9&release=4&amount=125&checkLane=travel')
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const input = check.getByRole('spinbutton', { name: 'Proposed amount in uother' })
+  const verdict = check.getByRole('status').filter({ has: page.locator('.spend-value') })
+  const limits = check.locator('.spend-limits dd')
+  const itemMeter = check.getByRole('progressbar', { name: 'Proposed amount against per item' })
+  await expect(input).toHaveValue('125')
+  await expect(verdict).toContainText('Short by 25 uother')
+  await expect(verdict).toContainText('125 uother')
+  await expect(verdict).toContainText('Largest amount within the limits is 100 uother.')
+  await expect(limits).toHaveText(['100 uother', '1,500 uother', '2,000 uother', '800 uother'])
+  await expect(itemMeter).toHaveAttribute('aria-valuetext', '125 of 100 uother, over limit')
+  await expect(check).not.toContainText(/ugnot|GNOT/i)
+
+  await input.fill('100')
+  await expect(verdict).toContainText('Fits all four limits')
+  await expect(verdict).toContainText('100 uother')
+  await expect(itemMeter).toHaveAttribute('aria-valuetext', '100 of 100 uother')
+  await expect(check).not.toContainText(/ugnot|GNOT/i)
+  expect(checks).toEqual(['125', '100'])
+
+  Object.assign(current.program, { asset: undefined, assetSymbol: undefined, assetDecimals: undefined })
+  await page.reload()
+  await expect(check.getByRole('spinbutton', { name: 'Proposed amount in unknown asset units' })).toHaveValue('125')
+  await expect(verdict).toContainText('Short by 25 unknown asset units')
+  await expect(check).not.toContainText(/ugnot|GNOT|uother/i)
+})
+
 test('v4 wallet follows a non-ugnot budget from creation to withdrawal and receipt', async ({ page }) => {
   await stubWallet(page, sponsor)
   const current = workspace()

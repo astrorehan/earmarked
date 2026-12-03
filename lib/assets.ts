@@ -16,7 +16,10 @@ export function programDenom(program: Pick<Program, 'release' | 'asset'>) {
   return program.release === '4' ? program.asset : 'ugnot'
 }
 
+export function formatAssetAmount(value: string, unit: string) {
+  return `${formatAmount(value)} ${unit}`
+}
+
 export function formatProgramAmount(value: string, program: Pick<Program, 'release' | 'asset'>) {
-  const asset = programDenom(program)
-  return `${formatAmount(value)} ${asset ?? '(asset unknown)'}`
+  return formatAssetAmount(value, programDenom(program) ?? '(asset unknown)')
 }
