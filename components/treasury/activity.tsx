@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
+import { programAssetUnit } from '@/lib/assets'
 import {
   hasDynamicLanes,
   isItemFilter,
@@ -49,6 +50,7 @@ export function Activity({
   onPolicy: (lane: PolicyLane) => void
 }) {
   const { program, activity, refund } = workspace
+  const unit = programAssetUnit(program)
   const lanes = programPolicies(program).map(({ lane, path }) => {
     const kind = policy[lane]?.kind ?? knownPolicyKind(program.release, lane, path)
     return { lane, kind, info: policyInfo(lane, kind) }
@@ -182,7 +184,7 @@ export function Activity({
             <span className="activity-state">
               <ItemStatus item={item} />
             </span>
-            <CoinAmount className="activity-amount" value={item.amount} />
+            <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
             <Icon name="arrow" size={17} className="activity-arrow" />
           </button>
         ))}
@@ -243,7 +245,7 @@ export function Activity({
                 {refund.paid ? 'Paid' : 'Claimable'}
               </Status>
             </span>
-            <CoinAmount className="activity-amount" value={refund.amount} />
+            <CoinAmount className="activity-amount" value={refund.amount} unit={unit} />
             <Icon name="arrow" size={17} className="activity-arrow" />
           </button>
         )}

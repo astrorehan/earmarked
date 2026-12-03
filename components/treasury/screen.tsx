@@ -8,6 +8,7 @@ import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { BrandImage, Icon, Status } from '@/components/ui'
 import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
+import { programAssetUnit } from '@/lib/assets'
 import {
   CHAIN_ID,
   CURRENT_RELEASE,
@@ -358,7 +359,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 <p>{emptyError}</p>
               </div>
             ) : program ? (
-              <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} />
+              <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} unit={programAssetUnit(program)} />
             ) : (
               <Skeleton label="Reading program balance…" variant="ledger" />
             )}
@@ -381,6 +382,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                     lane={lane}
                     kind={roles[lane]?.kind ?? knownPolicyKind(release, lane, policy.path)}
                     policy={policy}
+                    unit={programAssetUnit(program)}
                     active={visibleOverlay?.type === 'policy' && visibleOverlay.lane === lane}
                     onClick={() => openPolicy(lane)}
                   />

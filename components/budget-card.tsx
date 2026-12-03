@@ -1,3 +1,4 @@
+import { formatAssetAmount } from '@/lib/assets'
 import {
   AMOUNT_STATES,
   formatAmount,
@@ -20,18 +21,23 @@ export function Amount({ value, className = '' }: { value: string; className?: s
   )
 }
 
-export function CoinAmount({ value, className = '' }: { value: string; className?: string }) {
+export function CoinAmount({ value, unit = 'ugnot', className = '' }: { value: string; unit?: string; className?: string }) {
+  const raw = formatAssetAmount(value, unit)
   return (
     <span className={`coin-amount ${className}`}>
-      <span className="coin-gnot">{formatGnot(value)}</span>
-      <span className="coin-ugnot mono">{formatAmount(value)} ugnot</span>
+      {unit === 'ugnot' ? (
+        <>
+          <span className="coin-gnot">{formatGnot(value)}</span>
+          <span className="coin-ugnot mono">{raw}</span>
+        </>
+      ) : raw}
     </span>
   )
 }
 
 const amountStates = Object.keys(AMOUNT_STATES) as (keyof typeof AMOUNT_STATES)[]
 
-export function LedgerOverview({ balance, reserveFloor }: { balance: Ledger; reserveFloor?: string }) {
+export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { balance: Ledger; reserveFloor?: string; unit?: string }) {
   const floor = BigInt(reserveFloor ?? '0')
   const available = BigInt(balance.available)
   const funded = Number(balance.funded)
@@ -51,11 +57,11 @@ export function LedgerOverview({ balance, reserveFloor }: { balance: Ledger; res
       <dl className="ledger-balances">
         <div className="ledger-available">
           <dt className="label-mono">{floor > 0n ? 'Available balance' : 'Available to reserve'}</dt>
-          <dd><CoinAmount value={balance.available} /></dd>
+          <dd><CoinAmount value={balance.available} unit={unit} /></dd>
         </div>
         <div className="ledger-funded">
           <dt className="label-mono">Total funded</dt>
-          <dd><CoinAmount value={balance.funded} /></dd>
+          <dd><CoinAmount value={balance.funded} unit={unit} /></dd>
         </div>
       </dl>
       <div className="ledger-allocation">
@@ -75,12 +81,14 @@ export function LedgerOverview({ balance, reserveFloor }: { balance: Ledger; res
                 {state === 'reserve-floor' ? <Icon name="shield" size={15} /> : <span className="amount-dot" aria-hidden />}
                 {label}
               </dt>
-              <dd><CoinAmount value={value} /></dd>
+              <dd><CoinAmount value={value} unit={unit} /></dd>
             </div>
           ))}
         </dl>
         {floor > available && (
-          <p className="ledger-floor-target muted">Reserve floor target {formatGnot(String(floor))}</p>
+          <p className="ledger-floor-target muted">
+            Reserve floor target {unit === 'ugnot' ? formatGnot(String(floor)) : formatAssetAmount(String(floor), unit)}
+          </p>
         )}
       </div>
     </div>
@@ -91,6 +99,7 @@ export function PolicyRow({
   lane,
   kind,
   policy,
+  unit = 'ugnot',
   previewAmount,
   onClick,
   active,
@@ -98,6 +107,7 @@ export function PolicyRow({
   lane: PolicyLane
   kind?: PolicyKind
   policy?: Policy
+  unit?: string
   previewAmount?: string
   onClick?: () => void
   active?: boolean
@@ -115,7 +125,7 @@ export function PolicyRow({
         {previewAmount !== undefined && (
           <span className="policy-value">
             <Amount value={previewAmount} />
-            <small>ugnot reserved</small>
+            <small>{unit} reserved</small>
           </span>
         )}
         {onClick && <Icon name="arrow" size={16} className="policy-arrow" />}
@@ -125,7 +135,7 @@ export function PolicyRow({
           <span className="policy-cap-amounts">
             <span>Period cap</span>
             <span>
-              <Amount value={policy.used} /> / <Amount value={policy.periodCap} /> ugnot
+              <Amount value={policy.used} /> / <Amount value={policy.periodCap} /> {unit}
             </span>
           </span>
           <progress

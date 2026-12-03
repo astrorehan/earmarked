@@ -13,7 +13,11 @@ export function isProgramAsset(value: string) {
 }
 
 export function programDenom(program: Pick<Program, 'release' | 'asset'>) {
-  return program.release === '4' ? program.asset : 'ugnot'
+  return program.release === '4' ? program.asset || undefined : 'ugnot'
+}
+
+export function programAssetUnit(program: Pick<Program, 'release' | 'asset'>) {
+  return programDenom(program) ?? 'unknown asset units'
 }
 
 export function formatAssetAmount(value: string, unit: string) {
@@ -21,5 +25,5 @@ export function formatAssetAmount(value: string, unit: string) {
 }
 
 export function formatProgramAmount(value: string, program: Pick<Program, 'release' | 'asset'>) {
-  return formatAssetAmount(value, programDenom(program) ?? '(asset unknown)')
+  return formatAssetAmount(value, programAssetUnit(program))
 }

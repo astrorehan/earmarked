@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { CHAIN_ID, realms, shortenAddress, transactionLink, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, MAX_INT64, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -59,7 +60,7 @@ async function useWallet(page: Page, address: string) {
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
 
-test('v4 spending check uses the program asset for the verdict and all four limits', async ({ page }) => {
+test('v4 spending check, ledger and cap rows use the program asset', async ({ page }) => {
   const current = workspace()
   Object.assign(current.program, {
     status: 'active', reserveFloor: '1200', policyList: [
@@ -73,6 +74,13 @@ test('v4 spending check uses the program asset for the verdict and all four limi
     const view = query.get('view')
     if (view === 'policy') {
       await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (view === 'period') {
+      await route.fulfill({ json: {
+        period: '0', currentPeriod: '0', startHeight: '150', endHeight: '450', status: 'empty',
+        lanes: [{ lane: 'travel', used: '0', periodCap: '1500', capBasis: 'applied' }],
+      } satisfies PeriodReport })
       return
     }
     if (view === 'check') {
@@ -96,6 +104,8 @@ test('v4 spending check uses the program asset for the verdict and all four limi
   const verdict = check.getByRole('status').filter({ has: page.locator('.spend-value') })
   const limits = check.locator('.spend-limits dd')
   const itemMeter = check.getByRole('progressbar', { name: 'Proposed amount against per item' })
+  const balance = page.getByRole('region', { name: 'Program balance' })
+  const policies = page.getByRole('region', { name: 'Spending policies' })
   await expect(input).toHaveValue('125')
   await expect(verdict).toContainText('Short by 25 uother')
   await expect(verdict).toContainText('125 uother')
@@ -103,6 +113,11 @@ test('v4 spending check uses the program asset for the verdict and all four limi
   await expect(limits).toHaveText(['100 uother', '1,500 uother', '2,000 uother', '800 uother'])
   await expect(itemMeter).toHaveAttribute('aria-valuetext', '125 of 100 uother, over limit')
   await expect(check).not.toContainText(/ugnot|GNOT/i)
+  await expect(balance.locator('.ledger-balances dd')).toHaveText(['2,000 uother', '2,000 uother'])
+  await expect(balance.locator('.allocation-legend dd')).toHaveText(['800 uother', '1,200 uother', '0 uother', '0 uother', '0 uother'])
+  await expect(policies).toContainText('0 / 1,500 uother')
+  await expect(balance).not.toContainText(/ugnot|GNOT/i)
+  await expect(policies).not.toContainText(/ugnot|GNOT/i)
 
   await input.fill('100')
   await expect(verdict).toContainText('Fits all four limits')
@@ -111,11 +126,27 @@ test('v4 spending check uses the program asset for the verdict and all four limi
   await expect(check).not.toContainText(/ugnot|GNOT/i)
   expect(checks).toEqual(['125', '100'])
 
-  Object.assign(current.program, { asset: undefined, assetSymbol: undefined, assetDecimals: undefined })
+  await page.getByRole('button', { name: 'Period 0', exact: true }).click()
+  const period = page.getByRole('dialog', { name: 'Period usage' })
+  await expect(period.getByText('0 uother', { exact: true })).toBeVisible()
+  await expect(period.getByText('of 1,500 uother', { exact: true })).toBeVisible()
+  await expect(period).not.toContainText(/ugnot|GNOT/i)
+
+  Object.assign(current.program, { asset: undefined, assetSymbol: undefined, assetDecimals: undefined, reserveFloor: '2100' })
   await page.reload()
   await expect(check.getByRole('spinbutton', { name: 'Proposed amount in unknown asset units' })).toHaveValue('125')
   await expect(verdict).toContainText('Short by 25 unknown asset units')
   await expect(check).not.toContainText(/ugnot|GNOT|uother/i)
+  await expect(balance.locator('.ledger-balances dd')).toHaveText(['2,000 unknown asset units', '2,000 unknown asset units'])
+  await expect(balance).toContainText('Reserve floor target 2,100 unknown asset units')
+  await expect(policies).toContainText('0 / 1,500 unknown asset units')
+  await expect(balance).not.toContainText(/ugnot|GNOT|uother/i)
+  await expect(policies).not.toContainText(/ugnot|GNOT|uother/i)
+
+  current.program.asset = 'ugnot'
+  await page.reload()
+  await expect(balance.locator('.ledger-available').getByText('0.002 GNOT', { exact: true })).toBeVisible()
+  await expect(balance.locator('.ledger-available').getByText('2,000 ugnot', { exact: true })).toBeVisible()
 })
 
 test('v4 wallet follows a non-ugnot budget from creation to withdrawal and receipt', async ({ page }) => {
@@ -123,6 +154,7 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   const current = workspace()
   const submitted: Message[] = []
   let item = { ...expense }
+  const largeAmount = MAX_INT64.toString()
   await page.route('**/wallet-fixture', async (route) => {
     const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
     const [{ value: call }] = messages
@@ -182,6 +214,19 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
       await route.fulfill({ json: { evidence: proof, votes: [item.status === 'reserved' ? '' : 'approved'], reservation: item } })
       return
     }
+    if (view === 'history') {
+      await route.fulfill({ json: {
+        indexedHeight: 160, next: null, transactions: item.paid ? [
+          { hash: receiptHash, height: 160, index: 0, events: [
+            { type: 'Withdrawn', lane: item.lane, item: item.id, amount: item.amount, actor: item.recipient },
+          ] },
+          { hash: 'ac'.repeat(32), height: 149, index: 0, events: [
+            { type: 'ReserveFloorUpdated', amount: largeAmount },
+          ] },
+        ] : [],
+      } satisfies HistoryPage })
+      return
+    }
     if (view === 'adapter') { await route.fulfill({ json: { valid: true } }); return }
     if (view === 'activity') { await route.fulfill({ json: current.activity.travel ?? { items: [], next: null } }); return }
     await route.fulfill({ json: query.get('program') === '9' ? current : {
@@ -237,7 +282,11 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   await dialog.getByRole('button', { name: 'Enter a digest manually' }).click()
   await dialog.getByLabel('Proof digest').fill(proof)
   await sign()
-  await page.getByRole('button', { name: /Expense #1/ }).click()
+  const expenseRow = page.getByRole('button', { name: /Expense #1/ })
+  await expect(expenseRow.getByText('125 uother', { exact: true })).toBeVisible()
+  await expect(expenseRow).not.toContainText(/ugnot|GNOT/i)
+  await expenseRow.click()
+  await expect(dialog.getByText('125 uother', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
 
   await useWallet(page, officer)
@@ -255,6 +304,23 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   await page.getByRole('link', { name: 'Inspect transaction receipt' }).first().click()
   await expect(dialog.getByText('125 uother', { exact: true })).toHaveCount(1)
   await expect(dialog.getByText('Bank transfer', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(expenseRow).toContainText('Paid')
+  await expect(expenseRow.getByText('125 uother', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  const history = page.locator('.history-list')
+  const withdrawal = history.locator('.history-event').filter({ hasText: 'Payment withdrawn' })
+  await expect(withdrawal.getByText('125 uother', { exact: true })).toBeVisible()
+  await expect(history).not.toContainText(/ugnot|GNOT/i)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download page CSV' }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('shared-budget-v4-9.csv')
+  expect((await readFile(await download.path(), 'utf8')).split('\r\n')).toEqual([
+    'block,tx_hash,event,lane,item,amount_raw,program_asset,origin_period,actor,decision',
+    `"160","${receiptHash}","Withdrawn","travel","1","125","uother","","${payee}",""`,
+    `"149","${'ac'.repeat(32)}","ReserveFloorUpdated","","","${largeAmount}","uother","","",""`,
+  ])
   expect(submitted.map(({ caller, func, send, pkg_path, args }) => [caller, func, send, pkg_path, args])).toEqual([
     [sponsor, 'CreateProgram', '', paths.treasury, ['Travel budget', 'uother', '0', '300', '1800', '300', '0']],
     [sponsor, 'AddPolicy', '', paths.treasury, ['9', 'travel', paths.reimbursements, '500', '300', 'false']],
@@ -306,6 +372,7 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
   const asset = 'grc20:credits'
   const tokenRealm = 'gno.land/r/example/credits/v1'
   Object.assign(current.program, { status: 'active', asset, assetSymbol: 'CRED', assetDecimals: 2 })
+  Object.assign(current.program.balance, { funded: '125', available: '125' })
   const submitted: Message[][] = []
   await page.route('**/wallet-fixture', async (route) => {
     const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
@@ -322,6 +389,9 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
     await route.fulfill({ json: current })
   })
   await page.goto('/treasury?program=9&release=4')
+  await expect(page.getByRole('region', { name: 'Program balance' }).locator('.ledger-balances dd')).toHaveText([
+    '125 grc20:credits', '125 grc20:credits',
+  ])
   await page.getByRole('button', { name: 'Add funds' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Amount (grc20:credits)').fill('125')

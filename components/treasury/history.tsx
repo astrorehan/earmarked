@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
+import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import {
   findPolicy,
   formatAmount,
@@ -23,7 +24,6 @@ import {
   type Program,
   type ProgramRoles,
 } from '@/lib/budget'
-import { programDenom } from '@/lib/assets'
 import { Dialog } from './dialog'
 import { useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
@@ -92,7 +92,8 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
     const value = /^[=+@\-\t\r]/.test(raw) ? "'" + raw : raw
     return '"' + value.replaceAll('"', '""') + '"'
   }
-  const lines = ['block,tx_hash,event,lane,item,amount_ugnot,origin_period,actor,decision']
+  const unit = programAssetUnit(program)
+  const lines = ['block,tx_hash,event,lane,item,amount_raw,program_asset,origin_period,actor,decision']
   for (const tx of transactions) {
     for (const event of tx.events) {
       lines.push(
@@ -103,6 +104,7 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
           event.lane,
           event.item,
           event.amount,
+          unit,
           event.period,
           event.actor,
           event.decision,
@@ -131,6 +133,7 @@ export function HistoryPanel({ program, revision, roles, onInspect }: {
   const [pages, setPages] = useState<(Cursor | undefined)[]>([undefined])
   const [retry, setRetry] = useState(0)
   const cursor = pages.at(-1)
+  const unit = programAssetUnit(program)
   const { data, loading, error } = useTreasuryRead<HistoryPage>(
     `view=history&release=${program.release}&program=${program.id}${cursor ? `&height=${cursor.height}&index=${cursor.index}` : ''}`,
     revision + retry,
@@ -217,7 +220,7 @@ export function HistoryPanel({ program, revision, roles, onInspect }: {
                     )}
                   </span>
                   {event.amount !== undefined ? (
-                    <CoinAmount className="history-value" value={event.amount} />
+                    <CoinAmount className="history-value" value={event.amount} unit={unit} />
                   ) : (
                     event.decision && <span className="muted">{event.decision}</span>
                   )}
@@ -256,7 +259,7 @@ export function HistoryPanel({ program, revision, roles, onInspect }: {
 }
 
 function capLabel({ periodCap, capBasis }: LaneUsage, unit: string) {
-  const cap = `${formatAmount(periodCap)} ${unit}`
+  const cap = formatAssetAmount(periodCap, unit)
   if (capBasis === 'changed') return `of ${cap}, the cap at the start of the period`
   if (capBasis === 'current') return `of ${cap}, the current cap. The cap for this period could not be confirmed.`
   return `of ${cap}`
@@ -287,7 +290,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
   const { data, loading, error } = useTreasuryRead<PeriodReport>(
     `view=period&release=${program.release}&program=${program.id}&period=${selected}`,
   )
-  const unit = programDenom(program) ?? 'asset units'
+  const unit = programAssetUnit(program)
   const report = data?.period === selected ? data : undefined
 
   function change(period: string) {
@@ -348,7 +351,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
                 {title} · Period {selected}
               </p>
               <div className="period-cap-values">
-                {used === undefined ? <strong>Usage unknown</strong> : <CoinAmount value={used} />}
+                {used === undefined ? <strong>Usage unknown</strong> : <CoinAmount value={used} unit={unit} />}
                 <small className="muted">{capLabel(row, unit)}</small>
               </div>
               {used !== undefined && (
@@ -369,7 +372,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
               )}
               {row.capChanges?.map(({ height, periodCap }) => (
                 <p className="muted" key={height}>
-                  Cap changed to {formatAmount(periodCap)} {unit} at block {formatAmount(height)}.
+                  Cap changed to {formatAssetAmount(periodCap, unit)} at block {formatAmount(height)}.
                 </p>
               ))}
             </div>

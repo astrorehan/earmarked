@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, Status } from '@/components/ui'
 import { MAX_MEMO_BYTES, readFields, type Action, type Field } from '@/lib/actions'
+import { programAssetUnit } from '@/lib/assets'
 import {
   ADENA_URL,
   CHAIN_ID,
@@ -166,7 +167,10 @@ export function SelectProgramDialog({
                   {STATUS_LABELS[program.status]}
                 </Status>
                 {program.pruned && <Status>Pruned</Status>}
-                <CoinAmount value={program.status === 'closed' ? program.balance.paid : program.balance.available} />
+                <CoinAmount
+                  value={program.status === 'closed' ? program.balance.paid : program.balance.available}
+                  unit={programAssetUnit(program)}
+                />
                 <small>{program.status === 'closed' ? 'Paid out' : 'Available'}</small>
               </span>
             </button>
