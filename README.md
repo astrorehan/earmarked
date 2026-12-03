@@ -76,6 +76,18 @@ flowchart LR
 
 At every state transition, `funded = available + reserved + claimable + paid` (`Ledger.AssertConserved()`), and Treasury's bank/GRC20 custody covers all programs' combined obligations per asset.
 
+### Reimbursements v5 on Treasury v4
+
+`reimbursements/v5` is a separate policy realm for new programs on `treasury/v4`. Each expense records its original clerk as `GetExpense(...).SubmittedBy`. The current finance officer can approve or reject only if their address differs from both that clerk and the recipient. This check applies after any sponsor-authorized role rotation. [Policy source](contracts/reimbursements_v5/reimbursements.gno)
+
+Once both realms are available on the same chain, configure the policy in a draft program.
+
+1. As the sponsor, create a draft with `treasury/v4.CreateProgram`. Attach the lane with `AddPolicy(programID, lane, policyPath, periodCap, itemCap, canBreachFloor)` and use `gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v5` as `policyPath`.
+2. As the sponsor, call `reimbursements/v5.Configure` with the program ID, lane name, clerk, and distinct finance officer. Then open the program through `treasury/v4`.
+3. Use `reimbursements/v5` for submissions, decisions, role rotations, and clerk cancellations. Use `treasury/v4` to expire overdue holds and withdraw approved claims.
+
+Active programs use the policy path pinned during draft setup. For a program already using `reimbursements/v4`, adopt v5 in a new draft. Run `gno -C contracts test -v ./reimbursements_v5` to exercise the policy locally.
+
 ### Privacy-preserving evidence commitments
 
 Receipt and milestone files never leave the browser. The client hashes `32-byte random nonce || raw file bytes` with SHA-256 to produce `proofDigest`, and the contract binds it to its context via `SHA-256("shared-budget/v1\n<programID>\n<lane>\n<itemID>\n<proofDigest>\n")`. Reviewers and Guardians verify the file + nonce locally (or try the 1-click sample receipt / tamper-mismatch check in the app) before signing `Vote`, `Decide`, or `Veto`.
@@ -84,7 +96,7 @@ Receipt and milestone files never leave the browser. The client hashes `32-byte 
 
 ## Verify locally
 
-### 1. Gno smart contracts (lint, 23 unit tests across 7 packages, & full local chain)
+### 1. Gno smart contracts (lint, unit tests, & full local chain)
 
 Requires the [Gno v1.8.0 toolchain and source](https://github.com/gnolang/gno/releases/tag/v1.8.0) and Python 3.11+.
 
@@ -102,7 +114,7 @@ gno -C contracts test -v ./...
 python -B test_local.py $env:GNOROOT
 ```
 
-The pure Gno test suite (`gno -C contracts test -v ./...`) covers `budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `optimistic/v4`, `examples/custom_policy`, and `examples/dao_sponsor`. The self-contained integration script (`test_local.py`) boots an in-memory Gno v1.8.0 node under a clean `sharedbudget` namespace and proves DAO sponsorship + `OpenFromBanker`, GRC20 token custody, multi-lane policy reuse, M-of-N quorum, `RotateCoordinator`/`RotateProposer`, `ResolveDeadlock`, optimistic self-proposal rejection & settlement window, timelocked governance, 2-step sponsor transfer, cutoff-frozen `ClosedPeriod`, paginated `Render("")`, and 4-realm `PruneClosed` storage reclamation (`67,531 bytes` / `6.7531 GNOT` refunded).
+The pure Gno test suite (`gno -C contracts test -v ./...`) covers `budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `reimbursements/v5`, `optimistic/v4`, `examples/custom_policy`, and `examples/dao_sponsor`. The self-contained integration script (`test_local.py`) boots an in-memory Gno v1.8.0 node under a clean `sharedbudget` namespace and proves DAO sponsorship + `OpenFromBanker`, GRC20 token custody, multi-lane policy reuse, M-of-N quorum, `RotateCoordinator`/`RotateProposer`, `ResolveDeadlock`, optimistic self-proposal rejection & settlement window, timelocked governance, 2-step sponsor transfer, cutoff-frozen `ClosedPeriod`, paginated `Render("")`, and 4-realm `PruneClosed` storage reclamation (`67,531 bytes` / `6.7531 GNOT` refunded).
 
 ### 2. Web app & automated browser suite
 
