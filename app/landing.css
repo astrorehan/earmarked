@@ -781,12 +781,12 @@
   color: #fff;
 }
 
-.hero-actions .button > svg {
+.hero-cta-primary > svg {
   transition: translate 200ms var(--ease);
 }
 
 @media (hover: hover) {
-  .hero-actions .button:hover > svg {
+  .hero-cta-primary:hover > svg {
     translate: 2px 0;
   }
 }
@@ -2690,7 +2690,7 @@
     margin-top: 0.75rem;
   }
 
-  .hero-actions .button-large {
+  .hero .button-large {
     min-height: 3.1rem;
     padding-inline: 1.35rem;
     font-size: 0.96rem;

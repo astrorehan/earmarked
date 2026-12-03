@@ -41,9 +41,18 @@ function Hero() {
         </span>
 
         <BlurInWords
-          lines={['One treasury.', 'Pluggable policies.']}
+          lines={['Can the fund cover', 'this expense?']}
           className="text-display hero-title"
         />
+
+        <p className="hero-description">
+          Two committees share one fund. Maintenance approves milestones and Reimbursements approves expenses.
+          Try the recorded check without a wallet.
+        </p>
+
+        <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
+          Check a 200,000 ugnot expense <Icon name="arrow" />
+        </Link>
       </div>
 
       <HeroStage />
@@ -55,9 +64,6 @@ function Hero() {
         </p>
 
         <div className="hero-actions">
-          <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
-            Check a 200,000 ugnot expense <Icon name="arrow" />
-          </Link>
           <Link href={LIVE_PROGRAM_URL} className="button button-large button-outline button-pill">
             Inspect live v3 program (no wallet)
           </Link>

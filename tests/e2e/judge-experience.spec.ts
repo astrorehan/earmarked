@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID, DEMO, realms, RPC_URL, shortenAddress, transactionLink,
+  CHAIN_ID, DEMO, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
   type Program, type ProofDetails, type Workspace,
 } from '../../lib/budget'
 import { SANDBOX_SCENARIO_STEPS } from '../../lib/sandbox-scenarios'
@@ -118,15 +118,40 @@ async function onyxFixture(page: Page, status: Program['status'] = 'closed') {
   })
 }
 
+async function openLandingCheck(page: Page, width: number, height: number) {
+  return test.step(`Open the recorded spending check by keyboard at ${width}×${height}`, async () => {
+    await page.setViewportSize({ width, height })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+
+    const cta = page.getByRole('link', { name: 'Check a 200,000 ugnot expense' })
+    await expect(cta).toBeVisible()
+    const bounds = await cta.evaluate(async (element) => {
+      await document.fonts.ready
+      const { top, right, bottom, left } = element.getBoundingClientRect()
+      return { top, right, bottom, left, scrollY: window.scrollY, scrollWidth: document.documentElement.scrollWidth }
+    })
+    expect(bounds.scrollY).toBe(0)
+    expect(bounds.top).toBeGreaterThanOrEqual(0)
+    expect(bounds.left).toBeGreaterThanOrEqual(0)
+    expect(bounds.bottom).toBeLessThanOrEqual(height)
+    expect(bounds.right).toBeLessThanOrEqual(width)
+    expect(bounds.scrollWidth).toBeLessThanOrEqual(width)
+    await expect(page.getByRole('heading', { level: 1, name: 'Can the fund cover this expense?' })).toBeInViewport({ ratio: 1 })
+
+    const target = new URL(spendingCheckURL('200000'), page.url()).href
+    await cta.press('Enter')
+    await expect(page).toHaveURL(target)
+    const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+    await expect(check.getByRole('heading', { level: 2 })).toBeInViewport()
+    await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+    return check
+  })
+}
+
 test('the landing CTA traces one recorded reimbursement from reservation to bank transfer on a phone', async ({ page }) => {
   await onyxFixture(page)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await page.getByRole('link', { name: 'Check a 200,000 ugnot expense' }).click()
-
-  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
-  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+  const check = await openLandingCheck(page, 390, 844)
   const trail = check.getByRole('region', { name: 'Reimbursements lane · Expense #1 · 300,000 ugnot' })
   const dialog = page.getByRole('dialog', { name: 'On-chain transaction receipt' })
   const decoded = dialog.getByRole('region', { name: 'Decoded events' })
@@ -156,6 +181,10 @@ test('the landing CTA traces one recorded reimbursement from reservation to bank
     await expect(check.getByLabel('Spending lane')).toHaveValue('reimbursements')
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('the landing CTA fits the first viewport and opens the recorded check on desktop', async ({ page }) => {
+  await openLandingCheck(page, 1440, 900)
 })
 
 test('historical spending check accepts custom amounts and opens the Maintenance payout on a phone', async ({ page }) => {
