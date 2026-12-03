@@ -146,7 +146,7 @@ function PhoneScreen() {
         </span>
         <span className="phone-live-chip">
           <span className="amount-dot dot-green" />
-          Onyx · v{CURRENT_RELEASE}
+          Onyx · v{LIVE_PROGRAM.release}
         </span>
       </div>
 

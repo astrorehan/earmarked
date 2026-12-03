@@ -13,7 +13,7 @@ export const RELEASES = ['1', '2', '3', '4'] as const
 export type Release = (typeof RELEASES)[number]
 export type DynamicRelease = '3' | '4'
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '3'
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '4'
 
 export function hasDynamicLanes(release: Release): release is DynamicRelease {
   return release === '3' || release === '4'

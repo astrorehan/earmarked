@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { V3_POLICY_PRESETS } from '../../lib/actions'
-import { CHAIN_ID, CURRENT_RELEASE, DEMO, explorerPath, realms, RELEASES, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, CURRENT_RELEASE, DEMO, explorerPath, realms, RELEASES, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Release, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const guardian = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -25,18 +25,19 @@ test('an implicit URL opens the current release and a shared item stays on the s
     id: '1', lane: 'maintenance', recipient: guardian, status: 'approved', amount: '600', period: '0',
     deadline: '100', paid: true, canExpire: false,
   }
-  const workspace = (release: '1' | '3'): Workspace => ({
+  const current = CURRENT_RELEASE
+  const workspace = (release: Release): Workspace => ({
     height: '101', refund: null,
     program: {
-      id: '1', release, title: release === '3' ? 'Current treasury' : 'Archived treasury', sponsor,
+      id: '1', release, title: release === current ? 'Current treasury' : 'Archived treasury', sponsor,
       status: 'active', reserveFloor: '0', period: '0', startHeight: '100', issueEndHeight: '1900',
       periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '0',
       balance: { funded: '1000000', available: '1000000', reserved: '0', claimable: '0', paid: '0' },
-      policies: release === '3' ? {} : {
+      policies: release !== '1' ? {} : {
         maintenance: { path: realms('1').maintenance, periodCap: '1000000', itemCap: '1000000', registered: true, used: '0' },
         reimbursements: { path: realms('1').reimbursements, periodCap: '1000000', itemCap: '1000000', registered: true, used: '0' },
       },
-      policyList: release === '3' ? [] : undefined,
+      policyList: release !== '1' ? [] : undefined,
     },
     activity: release === '1' ? { maintenance: { items: [milestone], next: null } } : {},
   })
@@ -45,11 +46,11 @@ test('an implicit URL opens the current release and a shared item stays on the s
     const release = query.get('release')
     if (!query.get('view')) {
       releases.push(release ?? '')
-      await route.fulfill({ json: workspace(release === '1' ? '1' : '3') })
+      await route.fulfill({ json: workspace(release === '1' ? '1' : current) })
       return
     }
     if (query.get('view') === 'directory') {
-      await route.fulfill({ json: { programs: [workspace(release === '1' ? '1' : '3').program], next: null } })
+      await route.fulfill({ json: { programs: [workspace(release === '1' ? '1' : current).program], next: null } })
       return
     }
     if (query.get('view') === 'policy') {
@@ -66,11 +67,11 @@ test('an implicit URL opens the current release and a shared item stays on the s
 
   await page.goto('/treasury?program=1')
   await expect(page.getByText('Current treasury')).toBeVisible()
-  expect(releases).toContain('3')
-  await page.getByRole('button', { name: 'Program #1 · v3', exact: true }).click()
+  expect(releases).toContain(current)
+  await page.getByRole('button', { name: `Program #1 · v${current}`, exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Switch program' })
-  await expect(picker.getByLabel('Treasury version')).toHaveValue('3')
-  await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText('v3 · Current')
+  await expect(picker.getByLabel('Treasury version')).toHaveValue(current)
+  await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText(`v${current} · Current`)
   await picker.getByLabel('Treasury version').selectOption('1')
   await picker.getByRole('button', { name: /Archived treasury/ }).click()
   await expect(page).toHaveURL('/treasury?program=1&release=1')
@@ -214,7 +215,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await expect(versions).toHaveText(RELEASES.map((release) => `v${release} · ${release === CURRENT_RELEASE ? 'Current' : 'Archive'}`))
 })
 
-test('the default v3 tour links its proofs and the live check keeps its verdict while typing', async ({ page }) => {
+test('the v3 showcase tour links its proofs and the live check keeps its verdict while typing', async ({ page }) => {
   const emptyActivity = { items: [], next: null }
   const policies: LanePolicy[] = [
     ...V3_POLICY_PRESETS.map(({ lane, path, periodCap, itemCap, canBreachFloor }) => ({
@@ -301,7 +302,7 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
-  await page.goto('/treasury')
+  await page.goto('/treasury?program=1&release=3')
   const tour = page.getByRole('region', { name: 'Wallet-free guided tour' })
   const next = tour.getByRole('button', { name: 'Next step' })
   await expect(tour.getByText('Live v3 showcase · step 1 of 4')).toBeVisible()

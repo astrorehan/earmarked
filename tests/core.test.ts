@@ -153,7 +153,7 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 test('treasury releases keep explicit archive links and the settled showcase uses v2', () => {
   assert.deepEqual(RELEASES, ['1', '2', '3', '4'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '3')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '4')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
   assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')

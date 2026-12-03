@@ -7,13 +7,13 @@ import { EcosystemFan } from '@/components/landing/ecosystem-fan'
 import { FinalCta } from '@/components/landing/final-cta'
 import { GuaranteesSection } from '@/components/landing/guarantees'
 import { HowItWorks } from '@/components/landing/how-it-works'
-import { RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
+import { LIVE_PROGRAM_URL, RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
 import { OnChainDemo } from '@/components/landing/on-chain-demo'
 import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { CURRENT_RELEASE, DEMO, isLane, isPositiveInt64, programURL, spendingCheckURL } from '@/lib/budget'
+import { CURRENT_RELEASE, DEMO, isLane, isPositiveInt64, spendingCheckURL } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -58,7 +58,7 @@ function Hero() {
           <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
             Check a 200,000 ugnot expense <Icon name="arrow" />
           </Link>
-          <Link href={programURL(CURRENT_RELEASE, '1')} className="button button-large button-outline button-pill">
+          <Link href={LIVE_PROGRAM_URL} className="button button-large button-outline button-pill">
             Inspect live v3 program (no wallet)
           </Link>
           <Link href="/treasury?mode=sandbox" className="quiet-link">
