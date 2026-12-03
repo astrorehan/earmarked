@@ -1122,3 +1122,200 @@ test('API rejects malformed view parameters before querying Onyx', async (t) => 
   }
   assert.equal(fetch.mock.callCount(), 0)
 })
+
+const v4 = realms('4')
+const reimbursementsV5 = v4.reimbursements.replace('/v4', '/v5')
+const v4Lanes = [
+  {
+    lane: 'maintenance', path: v4.maintenance, address: sponsor, periodCap: '800000', itemCap: '600000',
+    canBreachFloor: false, registered: true, used: '500000', pendingPeriodCap: '900000', pendingItemCap: '650000', pendingCapsETA: '1563000',
+  },
+  {
+    lane: 'security', path: v4.maintenance, address: sponsor, periodCap: '400000', itemCap: '200000',
+    canBreachFloor: false, registered: true, used: '0', pendingPeriodCap: '0', pendingItemCap: '0', pendingCapsETA: '0',
+  },
+  {
+    lane: 'reimbursements', path: reimbursementsV5, address: clerk, periodCap: '500000', itemCap: '300000',
+    canBreachFloor: false, registered: true, used: '300000', pendingPeriodCap: '0', pendingItemCap: '0', pendingCapsETA: '0',
+  },
+  {
+    lane: 'emergency', path: v4.optimistic, address: officer, periodCap: '250000', itemCap: '200000',
+    canBreachFloor: true, registered: true, used: '0', pendingPeriodCap: '0', pendingItemCap: '0', pendingCapsETA: '0',
+  },
+]
+
+function v4ProgramRecord({
+  id = 1,
+  status = 'active',
+  asset = 'ugnot',
+  assetSymbol = 'ugnot',
+  assetDecimals = 6,
+  pruned = false,
+  currentHeight = 1562800,
+  policies = v4Lanes,
+} = {}) {
+  return record(
+    gnoNumber(id), gnoString('Shared Grant v4'), gnoAddress(sponsor), gnoAddress(''), gnoString(status),
+    gnoString(asset), gnoString(assetSymbol), gnoNumber(assetDecimals, '32'),
+    gnoNumber(100000), gnoNumber(20), gnoNumber(0), gnoNumber(0), gnoNumber(currentHeight),
+    gnoNumber(1562700), gnoNumber(1564500), gnoNumber(0), gnoNumber(1800), gnoNumber(300), gnoNumber(300),
+    gnoNumber(0), gnoNumber(0), gnoNumber(0), gnoBoolean(pruned), gnoNumber(1),
+    record(gnoNumber(1000000), gnoNumber(200000), gnoNumber(500000), gnoNumber(0), gnoNumber(300000)),
+    list(...policies.map((policy) => record(
+      gnoString(policy.lane), gnoString(policy.path), gnoAddress(policy.address),
+      gnoNumber(Number(policy.periodCap)), gnoNumber(Number(policy.itemCap)),
+      gnoBoolean(policy.canBreachFloor), gnoBoolean(policy.registered), gnoNumber(pruned ? 0 : Number(policy.used)),
+      gnoNumber(Number(policy.pendingPeriodCap)), gnoNumber(Number(policy.pendingItemCap)), gnoNumber(Number(policy.pendingCapsETA)),
+    ))),
+  )
+}
+
+test('v4 workspace, directory, and 9-field CheckSpend decode asset metadata, timelocks and atomic height', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data.startsWith(`${v4.treasury}.func()`)) {
+      return qeval(
+        v4ProgramRecord(),
+        emptyClaim(),
+        list(list(v3Reservation({ id: 1, lane: 'maintenance', status: 'reserved', memo: 'Audit' })), list(), list(), list()),
+      )
+    }
+    if (data === `${v4.treasury}.ListPrograms(0, 7)`) {
+      return qeval(list(v4ProgramRecord({ id: 2, asset: 'grc20:credits', assetSymbol: 'CRED', assetDecimals: 2 }), v4ProgramRecord({ id: 1 })))
+    }
+    if (data === `${v4.treasury}.CheckSpend(1, "reimbursements", 150000)`) {
+      return qeval(record(
+        gnoBoolean(false), gnoNumber(150000), gnoNumber(200000), gnoNumber(100000), gnoNumber(50000),
+        gnoString('reserve_floor'), gnoNumber(300000), gnoNumber(200000), gnoNumber(100000),
+      ))
+    }
+    assert.equal(data, `${v4.treasury}.CheckSpend(1, "emergency", 150000)`)
+    return qeval(record(
+      gnoBoolean(true), gnoNumber(150000), gnoNumber(200000), gnoNumber(200000), gnoNumber(0),
+      gnoString(''), gnoNumber(200000), gnoNumber(250000), gnoNumber(200000),
+    ))
+  })
+  const wsResponse = await request('release=4&program=1')
+  assert.equal(wsResponse.status, 200)
+  const ws = await wsResponse.json()
+  assert.equal(ws.height, '1562800')
+  assert.equal(ws.program.asset, 'ugnot')
+  assert.equal(ws.program.assetDecimals, 6)
+  assert.equal(ws.program.govDelay, '20')
+  assert.equal(ws.program.policies.maintenance.pendingPeriodCap, '900000')
+  assert.equal(ws.program.policies.maintenance.pendingCapsETA, '1563000')
+  assert.deepEqual(Object.keys(ws.activity), ['maintenance', 'security', 'reimbursements', 'emergency'])
+  assert.equal(ws.activity.maintenance.items[0].memo, 'Audit')
+
+  const dirResponse = await request('view=directory&release=4')
+  assert.equal(dirResponse.status, 200)
+  const dir = await dirResponse.json()
+  assert.equal(dir.programs[0].asset, 'grc20:credits')
+  assert.equal(dir.programs[0].assetSymbol, 'CRED')
+  assert.equal(dir.programs[0].assetDecimals, 2)
+
+  const blocked = await request('view=check&release=4&program=1&lane=reimbursements&amount=150000')
+  assert.equal(blocked.status, 200)
+  assert.deepEqual(await blocked.json(), {
+    allowed: false, amount: '150000', available: '200000', maxAllowed: '100000', shortfall: '50000',
+    bindingConstraint: 'reserve_floor', itemRoom: '300000', periodRoom: '200000', poolRoom: '100000',
+  })
+  const allowed = await request('view=check&release=4&program=1&lane=emergency&amount=150000')
+  assert.equal(allowed.status, 200)
+  assert.equal((await allowed.json()).allowed, true)
+  assert.equal(fetch.mock.callCount(), 4)
+})
+
+test('v4 policy roles, item views, pruned items, and review queues pass lane arguments and decode variable quorums and v5 submitters', async (t) => {
+  const digest = 'cd'.repeat(32)
+  const reviewer4 = 'g1q0000000000000000000000000000000reviewer4'
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data === `${v4.treasury}.GetProgram(1)`) return qeval(v4ProgramRecord())
+    if (data.startsWith(`${v4.maintenance}.func()`)) {
+      assert.match(data, /GetRoles\(1, "security"\)/)
+      return qeval(record(
+        gnoString('security'),
+        gnoAddress(sponsor),
+        list(gnoAddress(clerk), gnoAddress(officer), gnoAddress(observer), gnoAddress(reviewer4)),
+        gnoNumber(3, '32'),
+      ))
+    }
+    if (data.startsWith(`${reimbursementsV5}.func()`)) {
+      assert.match(data, /GetRoles\(1, "reimbursements"\)/)
+      return qeval(record(gnoString('reimbursements'), gnoAddress(clerk), gnoAddress(officer)))
+    }
+    if (data === `${v4.maintenance}.GetMilestone(1, "security", 1)`) {
+      return qeval(record(
+        gnoString(digest),
+        list(gnoString('approved'), gnoString(''), gnoString(''), gnoString('')),
+        list(gnoAddress(clerk), gnoAddress(''), gnoAddress(''), gnoAddress('')),
+        v3Reservation({ id: 1, lane: 'security', status: 'reserved' }),
+        gnoBoolean(false),
+      ))
+    }
+    if (data === `${reimbursementsV5}.GetExpense(1, "reimbursements", 1)`) {
+      return qeval(record(
+        gnoBoolean(false), gnoString(digest), gnoString(''),
+        v3Reservation({ id: 1, lane: 'reimbursements', status: 'reserved' }),
+        gnoAddress(clerk),
+      ))
+    }
+    if (data === `${v4.optimistic}.GetProposal(1, "emergency", 2)`) {
+      return qeval(record(
+        gnoBoolean(true), gnoString(''), gnoNumber(0), gnoAddress(''), gnoString(''), gnoBoolean(false),
+        v3Reservation({ id: 0, lane: '', status: '' }),
+      ))
+    }
+    if (data.includes('ListReservations(1, "security"')) {
+      return qeval(
+        list(v3Reservation({ id: 1, lane: 'security', status: 'reserved', recipient: observer })),
+        gnoNumber(-1),
+        list(gnoNumber(0)),
+      )
+    }
+    if (data.startsWith(`${v4.maintenance}.[]bool{`)) {
+      assert.match(data, /GetMilestone\(1, "security", 1\)/)
+      assert.match(data, /m\.Voters\[3\]/)
+      return qeval(list(gnoBoolean(true)))
+    }
+    if (data.includes('ListReservations(1, "reimbursements"')) {
+      return qeval(
+        list(v3Reservation({ id: 1, lane: 'reimbursements', status: 'reserved', recipient: observer })),
+        gnoNumber(-1),
+        list(gnoNumber(0)),
+      )
+    }
+    assert.ok(data.startsWith(`${reimbursementsV5}.[]bool{`))
+    assert.match(data, /GetExpense\(1, "reimbursements", 1\)/)
+    assert.match(data, /string\(e\.SubmittedBy\) != /)
+    return qeval(list(gnoBoolean(false)))
+  })
+
+  const securityRoles = await request('view=policy&release=4&program=1&lane=security')
+  assert.equal(securityRoles.status, 200)
+  assert.deepEqual(await securityRoles.json(), {
+    kind: 'maintenance', submitter: sponsor, reviewers: [clerk, officer, observer, reviewer4], quorum: 3,
+  })
+
+  const milestone = await request('view=item&release=4&program=1&lane=security&item=1')
+  assert.equal(milestone.status, 200)
+  const milestoneData = await milestone.json()
+  assert.equal(milestoneData.votes.length, 4)
+  assert.equal(milestoneData.voters[0], clerk)
+
+  const expense = await request('view=item&release=4&program=1&lane=reimbursements&item=1')
+  assert.equal(expense.status, 200)
+  assert.equal((await expense.json()).submittedBy, clerk)
+
+  const pruned = await request('view=item&release=4&program=1&lane=emergency&item=2')
+  assert.equal(pruned.status, 404)
+
+  const secQueue = await request(`view=activity&release=4&program=1&lane=security&filter=review&address=${officer}`)
+  assert.equal(secQueue.status, 200)
+  assert.deepEqual((await secQueue.json()).items.map(({ id }: { id: string }) => id), ['1'])
+
+  const reimbQueue = await request(`view=activity&release=4&program=1&lane=reimbursements&filter=review&address=${officer}`)
+  assert.equal(reimbQueue.status, 200)
+  assert.deepEqual((await reimbQueue.json()).items, [])
+})

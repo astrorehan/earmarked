@@ -111,8 +111,8 @@ export async function GET(request: NextRequest) {
     if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
     if (view === 'check') {
       const amount = query.get('amount')
-      if (release !== '3' || !isPositiveInt64(amount)) {
-        throw new OnyxError('Choose a v3 program and enter a positive amount in ugnot.', 400)
+      if (!hasDynamicLanes(release) || !isPositiveInt64(amount)) {
+        throw new OnyxError('Choose a dynamic-lane program and enter a positive amount in its asset.', 400)
       }
       return dynamicJson(await getSpendCheck(release, id, lane, amount))
     }

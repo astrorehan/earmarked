@@ -56,6 +56,7 @@ export function knownPolicyKind(release: Release, lane: PolicyLane, path: string
   const paths = realms(release)
   if (path === paths.maintenance) return 'maintenance'
   if (path === paths.reimbursements) return 'reimbursements'
+  if (release === '4' && path === paths.reimbursements.replace('/v4', '/v5')) return 'reimbursements'
   if (path === paths.optimistic) return 'optimistic'
   return 'custom'
 }
@@ -86,6 +87,9 @@ export type Policy = {
   itemCap: string
   canBreachFloor?: boolean
   used: string
+  pendingPeriodCap?: string
+  pendingItemCap?: string
+  pendingCapsETA?: string
 }
 
 export type LanePolicy = Policy & { lane: PolicyLane }
@@ -98,6 +102,7 @@ export type Program = {
   release: Release
   title?: string
   sponsor: string
+  pendingSponsor?: string
   sponsorRealm?: string
   status: ProgramStatus
   asset?: string
@@ -105,8 +110,11 @@ export type Program = {
   assetDecimals?: number
   govDelay?: string
   reserveFloor?: string
+  pendingFloor?: string
+  pendingFloorETA?: string
   startHeight: string
   issueEndHeight: string
+  issueClosedHeight?: string
   issueBlocks?: string
   periodBlocks: string
   maxHoldBlocks: string
@@ -178,6 +186,7 @@ export type SpendConstraint = (typeof SPEND_CONSTRAINTS)[number]
 export type SpendCheckResult = {
   allowed: boolean
   amount: string
+  available?: string
   maxAllowed: string
   shortfall: string
   bindingConstraint: SpendConstraint | ''
@@ -204,7 +213,10 @@ export type Workspace = {
   activity: Record<PolicyLane, ActivityPage>
 }
 
-export type ProgramSummary = Pick<Program, 'id' | 'release' | 'title' | 'status' | 'sponsor' | 'balance' | 'pruned'>
+export type ProgramSummary = Pick<
+  Program,
+  'id' | 'release' | 'title' | 'status' | 'sponsor' | 'balance' | 'pruned' | 'asset' | 'assetSymbol' | 'assetDecimals'
+>
 export type Directory = { programs: ProgramSummary[]; next: string | null }
 export type Cursor = { height: number; index: number }
 export type WalletPrograms = { ids: string[]; next: Cursor | null }

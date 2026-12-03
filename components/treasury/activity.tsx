@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
+  hasDynamicLanes,
   isItemFilter,
   knownPolicyKind,
   policyInfo,
@@ -147,7 +148,7 @@ export function Activity({
               .filter(([key]) => (key !== 'mine' || address) && (key !== 'review' || canReviewLane))
               .map(([value, label]) => (
                 <option key={value} value={value}>
-                  {value === 'closed' && program.release === '3' ? 'Rejected, expired, or canceled' : label}
+                  {value === 'closed' && hasDynamicLanes(program.release) ? 'Rejected, expired, or canceled' : label}
                 </option>
               ))}
           </select>

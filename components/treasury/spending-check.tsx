@@ -3,7 +3,8 @@
 import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
+import { formatAmount, hasDynamicLanes, isPositiveInt64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
+import { programDenom } from '@/lib/assets'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
 import { Skeleton } from './states'
@@ -24,15 +25,16 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     policies.find((entry) => entry.lane === 'reimbursements') ?? policies[0]
   const lane = policy?.lane
   const valid = isPositiveInt64(amount)
-  const onChain = program.release === '3' && program.status === 'active' && policy?.registered === true
+  const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
+  const unit = programDenom(program) ?? 'asset units'
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
   const route = useSearchParams().toString()
   const context = `${program.release}:${program.id}:${revision}:${route}`
   const request = useMemo(() => onChain && valid && lane ? {
-    query: new URLSearchParams({ view: 'check', release: '3', program: program.id, lane, amount }).toString(),
+    query: new URLSearchParams({ view: 'check', release: program.release, program: program.id, lane, amount }).toString(),
     lane, available, protectedPool, context,
-  } : null, [onChain, valid, lane, program.id, amount, available, protectedPool, context])
+  } : null, [onChain, valid, lane, program.release, program.id, amount, available, protectedPool, context])
   const [read, setRead] = useState<{
     context: string
     request?: NonNullable<typeof request>
@@ -55,7 +57,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       try {
         const data = await readTreasury<SpendCheckResult>(request.query, controller.signal)
         if (!isCurrent()) return
-        const check = onChainSpendView(data, request.protectedPool, request.available)
+        const check = onChainSpendView(data, request.protectedPool, data.available ?? request.available)
         setRead({ context, request, result: { lane: request.lane, amount: data.amount, check } })
       } catch (error) {
         if (!isCurrent()) return
@@ -83,7 +85,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const checkedAmount = result?.amount ?? amount
   const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
   const description = chainLimit && check
-    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAmount(String(check.maxAllowed))} ugnot.`
+    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAmount(String(check.maxAllowed))} ${unit}.`
     : undefined
   const closed = !policy.registered
     ? 'This policy needs setup.'
@@ -121,7 +123,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           )}
         </div>
         <div className="spend-assessment">
-          {!valid && <p role="status" className="muted">Enter a positive whole amount in ugnot.</p>}
+          {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}.</p>}
           {error && <p role="alert" className="form-error">{error}</p>}
           {result && (result.lane !== lane || !valid || error) && (
             <p className="spend-previous muted">Last Onyx check · {policyInfo(result.lane).title}</p>

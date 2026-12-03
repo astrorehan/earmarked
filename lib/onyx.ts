@@ -13,6 +13,7 @@ import {
   type ActivityPage,
   type Claim,
   type Directory,
+  type DynamicRelease,
   type ItemDetails,
   type ItemFilter,
   type ItemStatus,
@@ -160,7 +161,7 @@ function policy(value: Value): Policy {
 
 function policyLane(value: Value, release: Release) {
   const lane = string(value)
-  if (!(release === '3' ? isPolicyLane(lane) : isLane(lane))) {
+  if (!(hasDynamicLanes(release) ? isPolicyLane(lane) : isLane(lane))) {
     throw new OnyxError('Onyx returned an unexpected spending policy.')
   }
   return lane
@@ -177,6 +178,24 @@ function v3Policy(value: Value): LanePolicy {
     canBreachFloor: boolean(canBreachFloor),
     registered: boolean(registered),
     used: number(used),
+  }
+}
+
+function v4Policy(value: Value): LanePolicy {
+  const [lane, path, address, periodCap, itemCap, canBreachFloor, registered, used,
+    pendingPeriodCap, pendingItemCap, pendingCapsETA] = fields(value, 11)
+  return {
+    lane: policyLane(lane, '4'),
+    path: string(path),
+    address: string(address),
+    periodCap: number(periodCap),
+    itemCap: number(itemCap),
+    canBreachFloor: boolean(canBreachFloor),
+    registered: boolean(registered),
+    used: number(used),
+    pendingPeriodCap: number(pendingPeriodCap),
+    pendingItemCap: number(pendingItemCap),
+    pendingCapsETA: number(pendingCapsETA),
   }
 }
 
@@ -221,8 +240,51 @@ function v3Program(value: Value): Program & { policyList: LanePolicy[] } {
   }
 }
 
+function v4Program(value: Value): Program & { policyList: LanePolicy[]; currentHeight: string } {
+  const [id, title, sponsor, pendingSponsor, status, asset, assetSymbol, assetDecimals,
+    reserveFloor, govDelay, pendingFloor, pendingFloorETA, currentHeight, startHeight,
+    issueEndHeight, issueClosedHeight, issueBlocks, periodBlocks, maxHoldBlocks,
+    currentPeriod, closedHeight, closedPeriod, pruned, activeReservations, balance, policies] = fields(value, 26)
+  const policyList = sliceValues(policies).map(v4Policy)
+  const nextSponsor = string(pendingSponsor)
+  return {
+    id: number(id),
+    release: '4',
+    title: string(title),
+    sponsor: string(sponsor),
+    ...(nextSponsor && { pendingSponsor: nextSponsor }),
+    status: string(status) as ProgramStatus,
+    asset: string(asset),
+    assetSymbol: string(assetSymbol),
+    assetDecimals: Number(number(assetDecimals, '32')),
+    govDelay: number(govDelay),
+    reserveFloor: number(reserveFloor),
+    pendingFloor: number(pendingFloor),
+    pendingFloorETA: number(pendingFloorETA),
+    currentHeight: number(currentHeight),
+    startHeight: number(startHeight),
+    issueEndHeight: number(issueEndHeight),
+    issueClosedHeight: number(issueClosedHeight),
+    issueBlocks: number(issueBlocks),
+    periodBlocks: number(periodBlocks),
+    maxHoldBlocks: number(maxHoldBlocks),
+    period: number(currentPeriod),
+    closedHeight: number(closedHeight),
+    closedPeriod: number(closedPeriod),
+    pruned: boolean(pruned),
+    activeReservations: number(activeReservations),
+    balance: ledger(balance),
+    policies: Object.fromEntries(policyList.map((rule) => [rule.lane, rule])),
+    policyList,
+  }
+}
+
 function program(value: Value, release: Release): Program {
   if (release === '3') return v3Program(value)
+  if (release === '4') {
+    const { currentHeight: _, ...summary } = v4Program(value)
+    return summary
+  }
   const [
     id,
     sponsor,
@@ -254,9 +316,9 @@ function program(value: Value, release: Release): Program {
 }
 
 function reservation(value: Value, release: Release): Reservation {
-  const v3 = release === '3'
-  const [id, lane, recipient, amount, status, period, deadline, ...rest] = fields(value, v3 ? 10 : 9)
-  const [canExpire, paid] = v3 ? rest.slice(1) : rest
+  const memoRelease = hasDynamicLanes(release)
+  const [id, lane, recipient, amount, status, period, deadline, ...rest] = fields(value, memoRelease ? 10 : 9)
+  const [canExpire, paid] = memoRelease ? rest.slice(1) : rest
   return {
     id: number(id),
     lane: policyLane(lane, release),
@@ -265,7 +327,7 @@ function reservation(value: Value, release: Release): Reservation {
     status: string(status) as ItemStatus,
     period: number(period),
     deadline: number(deadline),
-    ...(v3 && { memo: string(rest[0]) }),
+    ...(memoRelease && { memo: string(rest[0]) }),
     canExpire: boolean(canExpire),
     paid: boolean(paid),
   }
@@ -305,6 +367,29 @@ function activityPage(value: Value, offset: number, release: Release): ActivityP
 
 export async function getWorkspace(release: Release, id: string): Promise<Workspace> {
   const treasury = realms(release).treasury
+  if (release === '4') {
+    const [summary, refund, reservations] = await evaluate(
+      treasury,
+      `func() (ProgramView, ClaimView, [][]ReservationView) {
+        program := GetProgram(${id})
+        pages := make([][]ReservationView, 0, len(program.Policies))
+        for _, policy := range program.Policies {
+          pages = append(pages, ListReservations(${id}, policy.Lane, 0, ${PAGE_SIZE + 1}))
+        }
+        return program, GetClaim(${id}, "refund", 0), pages
+      }()`,
+    )
+    const { currentHeight, ...decoded } = v4Program(summary)
+    const pages = sliceValues(reservations)
+    return {
+      height: isPositiveInt64(currentHeight) ? currentHeight : '0',
+      program: decoded,
+      refund: claim(refund),
+      activity: Object.fromEntries(decoded.policyList.map(({ lane }, index) => [
+        lane, activityPage(pages[index], 0, release),
+      ])),
+    }
+  }
   if (release === '3') {
     const { values: [summary, refund, reservations], height } = await evaluateWithHeight(
       treasury, 3,
@@ -421,7 +506,7 @@ export async function getActivity(
   if (filter === 'review') {
     const policy = findPolicy(await getProgram(release, id), lane)
     if (!policy?.registered || !address) return { items: [], next: null }
-    if (release === '3') return getV3ReviewQueue(id, lane, policy.path, offset, address)
+    if (hasDynamicLanes(release)) return getDynamicReviewQueue(release, id, lane, policy.path, offset, address)
     if (!isLane(lane)) return { items: [], next: null }
     const { reviewers } = await readLegacyPolicyRoles(policy.path, id, lane)
     const index = reviewers.indexOf(address)
@@ -455,7 +540,7 @@ async function scanFilteredActivity(
   const condition =
     filter === 'mine'
       ? `r.Status == "approved" && !r.Paid && string(r.Recipient) == ${JSON.stringify(address ?? '')}`
-      : filter === 'closed' && release === '3'
+      : filter === 'closed' && hasDynamicLanes(release)
         ? `${filters.closed} || r.Status == "canceled"`
         : filters[filter]
   const [page, next, positions] = await evaluate(
@@ -524,7 +609,7 @@ export async function getLatestProgram(release: Release) {
 
 export async function getDirectory(release: Release, before?: string): Promise<Directory> {
   let expression: string
-  if (release === '3') {
+  if (hasDynamicLanes(release)) {
     let offset = '0'
     if (before !== undefined) {
       // Program IDs are contiguous. Compute the cursor against the height of the list query.
@@ -547,14 +632,17 @@ export async function getDirectory(release: Release, before?: string): Promise<D
   const [data] = await evaluate(realms(release).treasury, expression)
   const items = sliceValues(data)
   const programs = items.slice(0, PAGE_SIZE).map((record) => {
-    const { id, sponsor, status, balance, title, pruned } = program(record, release)
-    return { id, release, sponsor, status, balance, title, pruned }
+    const { id, sponsor, status, balance, title, pruned, asset, assetSymbol, assetDecimals } = program(record, release)
+    return {
+      id, release, sponsor, status, balance, title, pruned,
+      ...(asset && { asset, assetSymbol, assetDecimals }),
+    }
   })
   return { programs, next: items.length > PAGE_SIZE ? programs.at(-1)!.id : null }
 }
 
 export async function getPeriodUsage(release: Release, id: string, period: string): Promise<PeriodUsage> {
-  if (release === '3') {
+  if (hasDynamicLanes(release)) {
     const [data] = await evaluate(realms(release).treasury, `GetPeriodUsage(${id}, ${period})`)
     return sliceValues(data).map((entry): LaneUsage => {
       const [lane, used, periodCap] = fields(entry, 3)
@@ -572,16 +660,21 @@ export async function getPeriodUsage(release: Release, id: string, period: strin
 }
 
 export async function getSpendCheck(
-  release: '3', id: string, lane: PolicyLane, amount: string,
+  release: DynamicRelease, id: string, lane: PolicyLane, amount: string,
 ): Promise<SpendCheckResult> {
   const [data] = await evaluate(realms(release).treasury, `CheckSpend(${id}, "${lane}", ${amount})`)
-  const [allowed, requested, maxAllowed, shortfall, binding, itemRoom, periodRoom, poolRoom] = fields(data, 8)
+  const entries = fields(data, release === '4' ? 9 : 8)
+  const [allowed, requested, available, maxAllowed, shortfall, binding, itemRoom, periodRoom, poolRoom] =
+    release === '4'
+      ? [entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7], entries[8]]
+      : [entries[0], entries[1], undefined, entries[2], entries[3], entries[4], entries[5], entries[6], entries[7]]
   const constraint = string(binding)
   const bindingConstraint = constraint === '' ? '' : SPEND_CONSTRAINTS.find((key) => key === constraint)
   if (bindingConstraint === undefined) throw new OnyxError('Onyx returned an unexpected spending constraint.')
   return {
     allowed: boolean(allowed),
     amount: number(requested),
+    ...(available && { available: number(available) }),
     maxAllowed: number(maxAllowed),
     shortfall: number(shortfall),
     bindingConstraint,
@@ -798,10 +891,10 @@ export async function getPolicyDetails(
   const program = await getProgram(release, id)
   const policy = findPolicy(program, lane)
   if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
-  if (release === '3') {
-    const kind = await v3PolicyKind(policy.path, lane)
+  if (hasDynamicLanes(release)) {
+    const kind = await dynamicPolicyKind(release, policy.path, lane)
     if (!policy.registered || kind === 'custom') return { kind, submitter: '', reviewers: [] }
-    return readV3PolicyRoles(policy.path, id, lane, kind)
+    return readDynamicPolicyRoles(release, policy.path, id, lane, kind)
   }
   if (!policy.registered) throw new OnyxError('This policy is still awaiting setup.', 404)
   if (!isLane(lane)) throw new OnyxError('This legacy policy lane is invalid.', 400)
@@ -824,48 +917,77 @@ async function readLegacyPolicyRoles(path: string, id: string, lane: Lane): Prom
 }
 
 type ManagedPolicyKind = Exclude<PolicyKind, 'custom'>
-const v3PolicyFunctions: Record<ManagedPolicyKind, [string, number][]> = {
-  maintenance: [
-    ['Configure', 7], ['SubmitMilestone', 7], ['Vote', 5], ['CancelMilestone', 3],
-    ['RotateReviewer', 4], ['GetRoles', 1], ['GetMilestone', 2],
-  ],
-  reimbursements: [
-    ['Configure', 5], ['SubmitExpense', 7], ['Decide', 5], ['CancelExpense', 3],
-    ['RotateRoles', 4], ['GetRoles', 1], ['GetExpense', 2],
-  ],
-  optimistic: [
-    ['Configure', 7], ['Propose', 7], ['Veto', 4], ['Settle', 3], ['CancelProposal', 3],
-    ['RotateGuardian', 4], ['GetConfig', 1], ['GetProposal', 2],
-  ],
+const dynamicPolicyFunctions: Record<DynamicRelease, Record<ManagedPolicyKind, [string, number][]>> = {
+  '3': {
+    maintenance: [
+      ['Configure', 7], ['SubmitMilestone', 7], ['Vote', 5], ['CancelMilestone', 3],
+      ['RotateReviewer', 4], ['GetRoles', 1], ['GetMilestone', 2],
+    ],
+    reimbursements: [
+      ['Configure', 5], ['SubmitExpense', 7], ['Decide', 5], ['CancelExpense', 3],
+      ['RotateRoles', 4], ['GetRoles', 1], ['GetExpense', 2],
+    ],
+    optimistic: [
+      ['Configure', 7], ['Propose', 7], ['Veto', 4], ['Settle', 3], ['CancelProposal', 3],
+      ['RotateGuardian', 4], ['GetConfig', 1], ['GetProposal', 2],
+    ],
+  },
+  '4': {
+    maintenance: [
+      ['Configure', 6], ['SubmitMilestone', 8], ['Vote', 6], ['CancelMilestone', 4],
+      ['RotateReviewer', 5], ['GetRoles', 2], ['GetMilestone', 3],
+    ],
+    reimbursements: [
+      ['Configure', 5], ['SubmitExpense', 8], ['Decide', 6], ['CancelExpense', 4],
+      ['RotateRoles', 5], ['GetRoles', 2], ['GetExpense', 3],
+    ],
+    optimistic: [
+      ['Configure', 7], ['Propose', 8], ['Veto', 5], ['Settle', 4], ['CancelProposal', 4],
+      ['RotateGuardian', 5], ['GetConfig', 2], ['GetProposal', 3],
+    ],
+  },
 }
 
-async function v3PolicyKind(path: string, lane: PolicyLane): Promise<PolicyKind> {
-  const kind = knownPolicyKind('3', lane, path)
+async function dynamicPolicyKind(release: DynamicRelease, path: string, lane: PolicyLane): Promise<PolicyKind> {
+  const kind = knownPolicyKind(release, lane, path)
   if (kind !== 'custom') return kind
   const functions = await realmFunctions(path).catch(() => [])
-  const kinds = Object.keys(v3PolicyFunctions) as ManagedPolicyKind[]
-  return kinds.find((candidate) => hasFunctions(functions, v3PolicyFunctions[candidate])) ?? 'custom'
+  const signatures = dynamicPolicyFunctions[release]
+  const kinds = Object.keys(signatures) as ManagedPolicyKind[]
+  return kinds.find((candidate) => hasFunctions(functions, signatures[candidate])) ?? 'custom'
 }
 
-const v3RoleViews = {
-  maintenance: {
-    method: 'GetRoles',
-    shape: 'struct { Lane string; Coordinator address; Reviewers [3]address }',
-    projection: 'r.Lane, r.Coordinator, [3]address{r.Reviewers[0], r.Reviewers[1], r.Reviewers[2]}',
-    size: 3,
-  },
-  reimbursements: {
-    method: 'GetRoles',
-    shape: 'struct { Lane string; Clerk address; FinanceOfficer address }',
-    projection: 'r.Lane, r.Clerk, r.FinanceOfficer',
-    size: 3,
-  },
-  optimistic: {
+function roleViewSpec(release: DynamicRelease, kind: ManagedPolicyKind) {
+  if (kind === 'maintenance' && release === '4') {
+    return {
+      method: 'GetRoles',
+      shape: 'struct { Lane string; Coordinator address; Reviewers []address; Quorum int }',
+      projection: 'r.Lane, r.Coordinator, r.Reviewers, r.Quorum',
+      size: 4,
+    }
+  }
+  if (kind === 'maintenance') {
+    return {
+      method: 'GetRoles',
+      shape: 'struct { Lane string; Coordinator address; Reviewers [3]address }',
+      projection: 'r.Lane, r.Coordinator, [3]address{r.Reviewers[0], r.Reviewers[1], r.Reviewers[2]}',
+      size: 3,
+    }
+  }
+  if (kind === 'reimbursements') {
+    return {
+      method: 'GetRoles',
+      shape: 'struct { Lane string; Clerk address; FinanceOfficer address }',
+      projection: 'r.Lane, r.Clerk, r.FinanceOfficer',
+      size: 3,
+    }
+  }
+  return {
     method: 'GetConfig',
     shape: 'struct { Lane string; Proposer address; Guardians [2]address; ChallengeBlocks int64 }',
     projection: 'r.Lane, r.Proposer, [2]address{r.Guardians[0], r.Guardians[1]}, r.ChallengeBlocks',
     size: 4,
-  },
+  }
 }
 
 function arrayStrings(value: Value, length: number) {
@@ -874,21 +996,28 @@ function arrayStrings(value: Value, length: number) {
   return list.map(string)
 }
 
-async function readV3PolicyRoles(
-  path: string, id: string, lane: PolicyLane, kind: ManagedPolicyKind,
+async function readDynamicPolicyRoles(
+  release: DynamicRelease, path: string, id: string, lane: PolicyLane, kind: ManagedPolicyKind,
 ): Promise<PolicyDetails> {
   // Stored role structs can be returned as Amino references. Copy them in the query.
-  const { method, shape, projection, size } = v3RoleViews[kind]
+  const { method, shape, projection, size } = roleViewSpec(release, kind)
+  const callArgs = release === '4' ? `${id}, ${JSON.stringify(lane)}` : id
   const [data] = await evaluate(path, `func() ${shape} {
-    r := ${method}(${id})
+    r := ${method}(${callArgs})
     return ${shape}{${projection}}
   }()`)
-  const [configuredLane, submitter, role, challengeBlocks] = fields(data, size)
-  if (policyLane(configuredLane, '3') !== lane) throw new OnyxError('Onyx returned an unexpected policy lane.')
+  const [configuredLane, submitter, role, extra] = fields(data, size)
+  if (policyLane(configuredLane, release) !== lane) throw new OnyxError('Onyx returned an unexpected policy lane.')
   if (kind === 'optimistic') {
     return {
       kind, submitter: string(submitter), reviewers: [], guardians: arrayStrings(role, 2),
-      challengeBlocks: number(challengeBlocks),
+      challengeBlocks: number(extra),
+    }
+  }
+  if (kind === 'maintenance' && release === '4') {
+    return {
+      kind, submitter: string(submitter), reviewers: sliceValues(role).map(string),
+      quorum: Number(number(extra, '32')),
     }
   }
   const reviewers = kind === 'maintenance' ? arrayStrings(role, 3) : [string(role)]
@@ -905,7 +1034,9 @@ export async function getItemDetails(
   if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
   const { path, registered } = policy
   if (!registered) throw new OnyxError('This policy is still awaiting setup.', 404)
-  if (release === '3') return readV3ItemDetails(path, id, lane, item, await v3PolicyKind(path, lane))
+  if (hasDynamicLanes(release)) {
+    return readDynamicItemDetails(release, path, id, lane, item, await dynamicPolicyKind(release, path, lane))
+  }
   if (!isLane(lane)) throw new OnyxError('This legacy policy lane is invalid.', 400)
   const method = lane === 'maintenance' ? 'GetMilestone' : 'GetExpense'
   const [result] = await evaluate(path, `${method}(${id}, ${item})`)
@@ -915,19 +1046,58 @@ export async function getItemDetails(
   return { evidence: string(evidence), votes, reservation: reservation(record, release) }
 }
 
-const v3ItemViews = { maintenance: 'GetMilestone', reimbursements: 'GetExpense', optimistic: 'GetProposal' }
+const dynamicItemViews = { maintenance: 'GetMilestone', reimbursements: 'GetExpense', optimistic: 'GetProposal' }
 
-async function readV3ItemDetails(
-  path: string, id: string, lane: PolicyLane, item: string, kind: PolicyKind,
+async function readDynamicItemDetails(
+  release: DynamicRelease, path: string, id: string, lane: PolicyLane, item: string, kind: PolicyKind,
 ): Promise<ItemDetails & { reservation: Reservation }> {
   if (kind === 'custom') {
-    const [data] = await evaluate(realms('3').treasury, `GetReservation(${id}, "${lane}", ${item})`)
-    return { evidence: '', votes: [], reservation: reservation(data, '3') }
+    const [data] = await evaluate(realms(release).treasury, `GetReservation(${id}, "${lane}", ${item})`)
+    return { evidence: '', votes: [], reservation: reservation(data, release) }
   }
-  const method = v3ItemViews[kind]
-  const [result] = await evaluate(path, `${method}(${id}, ${item})`)
+  const method = dynamicItemViews[kind]
+  const callArgs = release === '4' ? `${id}, ${JSON.stringify(lane)}, ${item}` : `${id}, ${item}`
+  const [result] = await evaluate(path, `${method}(${callArgs})`)
+  if (release === '4') {
+    if (kind === 'optimistic') {
+      const [pruned, evidence, challengeEnd, vetoedBy, vetoReason, settled, entry] = fields(result, 7)
+      if (boolean(pruned)) throw new OnyxError('This proposal was pruned after the program closed.', 404)
+      return {
+        evidence: string(evidence),
+        votes: [],
+        challengeEnd: number(challengeEnd),
+        vetoedBy: string(vetoedBy),
+        vetoReason: string(vetoReason),
+        settled: boolean(settled),
+        reservation: reservation(entry, release),
+      }
+    }
+    if (kind === 'maintenance') {
+      const [evidence, votes, voters, entry, pruned] = fields(result, 5)
+      if (boolean(pruned)) throw new OnyxError('This milestone was pruned after the program closed.', 404)
+      return {
+        evidence: string(evidence),
+        votes: sliceValues(votes).map(string),
+        voters: sliceValues(voters).map(string),
+        reservation: reservation(entry, release),
+      }
+    }
+    const entries = result?.V?.Fields
+    if (!entries || (entries.length !== 4 && entries.length !== 5)) {
+      throw new OnyxError('Onyx returned an unexpected record.')
+    }
+    const [pruned, evidence, decision, entry, submittedBy] = entries
+    if (boolean(pruned)) throw new OnyxError('This expense was pruned after the program closed.', 404)
+    const clerk = submittedBy ? string(submittedBy) : ''
+    return {
+      evidence: string(evidence),
+      ...(clerk && { submittedBy: clerk }),
+      votes: [string(decision)],
+      reservation: reservation(entry, release),
+    }
+  }
   if (kind === 'optimistic') {
-    const [evidence, challengeEnd, vetoedBy, vetoReason, settled, item] = fields(result, 6)
+    const [evidence, challengeEnd, vetoedBy, vetoReason, settled, entry] = fields(result, 6)
     return {
       evidence: string(evidence),
       votes: [],
@@ -935,35 +1105,46 @@ async function readV3ItemDetails(
       vetoedBy: string(vetoedBy),
       vetoReason: string(vetoReason),
       settled: boolean(settled),
-      reservation: reservation(item, '3'),
+      reservation: reservation(entry, release),
     }
   }
   if (kind === 'maintenance') {
-    const [evidence, votes, voters, item] = fields(result, 4)
+    const [evidence, votes, voters, entry] = fields(result, 4)
     return {
       evidence: string(evidence), votes: arrayStrings(votes, 3), voters: arrayStrings(voters, 3),
-      reservation: reservation(item, '3'),
+      reservation: reservation(entry, release),
     }
   }
   const [evidence, decision, entry] = fields(result, 3)
-  return { evidence: string(evidence), votes: [string(decision)], reservation: reservation(entry, '3') }
+  return { evidence: string(evidence), votes: [string(decision)], reservation: reservation(entry, release) }
 }
 
-async function getV3ReviewQueue(
-  id: string, lane: PolicyLane, path: string, offset: number, address: string,
+async function getDynamicReviewQueue(
+  release: DynamicRelease, id: string, lane: PolicyLane, path: string, offset: number, address: string,
 ): Promise<ActivityPage> {
-  const kind = await v3PolicyKind(path, lane)
+  const kind = await dynamicPolicyKind(release, path, lane)
   if (kind === 'custom') return { items: [], next: null }
-  const roles = await readV3PolicyRoles(path, id, lane, kind)
+  const roles = await readDynamicPolicyRoles(release, path, id, lane, kind)
   const index = (roles.guardians ?? roles.reviewers).indexOf(address)
   if (index < 0) return { items: [], next: null }
+  const checksSubmitter = release === '4' && kind === 'reimbursements' &&
+    path === realms('4').reimbursements.replace('/v4', '/v5')
 
-  return collectReviewPage('3', id, lane, offset, kind === 'optimistic' ? undefined : address, async (items) => {
+  return collectReviewPage(release, id, lane, offset, kind === 'optimistic' ? undefined : address, async (items) => {
     const conditions = items.map(({ id: item }) => {
-      const view = `${v3ItemViews[kind]}(${id}, ${item})`
+      const view = release === '4'
+        ? `${dynamicItemViews[kind]}(${id}, ${JSON.stringify(lane)}, ${item})`
+        : `${dynamicItemViews[kind]}(${id}, ${item})`
       if (kind === 'optimistic') return `${view}.ChallengeEnd > height`
-      if (kind === 'reimbursements') return `${view}.Decision == ""`
-      const unvoted = [0, 1, 2].map((seat) => `string(m.Voters[${seat}]) != ${JSON.stringify(address)}`)
+      if (kind === 'reimbursements') {
+        return checksSubmitter
+          ? `func() bool { e := ${view}; return e.Decision == "" && string(e.SubmittedBy) != ${JSON.stringify(address)} }()`
+          : `${view}.Decision == ""`
+      }
+      const unvoted = Array.from(
+        { length: roles.reviewers.length },
+        (_, seat) => `string(m.Voters[${seat}]) != ${JSON.stringify(address)}`,
+      )
       return `func() bool { m := ${view}; return m.Votes[${index}] == "" && ${unvoted.join(' && ')} }()`
     })
     const matches = `[]bool{${conditions.join(', ')}}`

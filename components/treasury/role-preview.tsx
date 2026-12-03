@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
-import { canOpenProgram, explorerPath, knownPolicyKind, policyInfo, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyInfo, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
 
 const labels = {
   observer: 'Observer',
@@ -85,7 +85,7 @@ export function RolePreview({ workspace, roles, loading, error }: {
       assigned: sponsor,
       ready: sponsor && (canIssue || program.status === 'draft'),
       reason: !sponsor ? 'Only the sponsor can configure or fund this program.'
-        : program.status === 'draft' && !setupReady ? (program.release === '3'
+        : program.status === 'draft' && !setupReady ? (hasDynamicLanes(program.release)
           ? 'Add and configure spending policies before opening and funding.' : 'Configure both policies before opening and funding.')
           : canIssue || program.status === 'draft' ? 'The sponsor can fund this program.' : 'This program is closed to new funds.',
     },

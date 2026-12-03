@@ -1,4 +1,5 @@
 import {
+  hasDynamicLanes,
   isLane,
   isNonNegativeInt64,
   isPolicyLane,
@@ -122,7 +123,7 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
       if (!event.type || !event.pkg_path || !paths.includes(event.pkg_path)) continue
       const attrs = attributes(event)
       if (attrs.program !== program.id) continue
-      const eventLane = program.release === '3' ? isPolicyLane(attrs.lane) : isLane(attrs.lane)
+      const eventLane = hasDynamicLanes(program.release) ? isPolicyLane(attrs.lane) : isLane(attrs.lane)
       const lane = eventLane || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
       const amount = attrs.amount ?? attrs.refund ?? attrs.reserve_floor
       events.push({
