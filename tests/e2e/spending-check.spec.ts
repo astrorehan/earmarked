@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { DEMO, spendingCheckURL, transactionLink } from '../../lib/budget'
 
-test('a visitor can compare, share and verify a historical expense without a wallet', async ({
+test('a visitor can compare and share a proposed expense alongside the recorded reimbursement', async ({
   page, context,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -9,8 +9,16 @@ test('a visitor can compare, share and verify a historical expense without a wal
   await page.goto('/')
   await page.getByRole('link', { name: 'Check a 200,000 ugnot expense' }).click()
   const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
-  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
-  await expect(check.getByText(/Onyx simulation · shared balance exceeded/)).toBeVisible()
+  const verdict = check.getByRole('status').filter({ hasText: 'Short by 100,000 ugnot' })
+  await expect(verdict).toContainText('Onyx simulation · shared balance exceeded. The proposed next bill')
+  await expect(verdict.getByRole('link')).toHaveCount(0)
+  const trail = check.getByRole('region', { name: 'Reimbursements lane · Expense #1 · 300,000 ugnot' })
+  await expect(trail.getByText(/original expense in v2 Program 1 was already reserved/)).toBeVisible()
+  await expect(trail.getByRole('listitem')).toHaveText([
+    /expense clerk submitted the bill and reserved the funds/,
+    /finance officer approved the expense, making the funds claimable/,
+    /recipient withdrew the funds by bank transfer and the expense was marked paid/,
+  ])
 
   const smaller = check.getByRole('link', { name: '100,000 ugnot', exact: true })
   await smaller.focus()
@@ -18,7 +26,7 @@ test('a visitor can compare, share and verify a historical expense without a wal
   await expect(smaller).toHaveAttribute('aria-current', 'true')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(check.getByText(/What if · At this block/)).toBeVisible()
-  await expect(check.getByRole('link', { name: 'Verify the 600,000 payout' })).toHaveAttribute(
+  await expect(check.getByRole('link', { name: 'Inspect the 600,000 ugnot Maintenance payout' })).toHaveAttribute(
     'href', transactionLink(DEMO.payoutTx),
   )
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)

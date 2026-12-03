@@ -10,9 +10,50 @@ const coordinator = 'g1zmjt6e8yxu6fnte5kwakj8v8twuc54eqmt94ln'
 const reviewer = 'g1act22s2s2vwfq44r9nlg0vrwycrud8yucldsq8'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
 const finance = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
+const expenseRecipient = 'g15d6xutfpf8vmk8uymle29606y68c0k8gc8v9jj'
+const treasuryV2 = 'g1fwl2pd8ry93x37esz7qpvekxng5553ry6pn45x'
 const paths = realms('2')
 
+const expenseId = [{ key: 'program', value: '1' }, { key: 'item', value: '1' }]
+const expenseAttrs = [
+  ...expenseId,
+  { key: 'lane', value: 'reimbursements' },
+  { key: 'recipient', value: expenseRecipient },
+  { key: 'amount', value: '300000' },
+]
+const expenseProofs: Record<string, Pick<ProofDetails, 'height' | 'events' | 'transfers'>> = {
+  [DEMO.reserveTx]: {
+    height: DEMO.block,
+    events: [
+      { type: 'Reserved', pkg_path: paths.treasury, attrs: expenseAttrs },
+      {
+        type: 'ExpenseSubmitted', pkg_path: paths.reimbursements,
+        attrs: [...expenseId, { key: 'actor', value: clerk }],
+      },
+    ],
+    transfers: [],
+  },
+  [DEMO.expenseDecisionTx]: {
+    height: '1468632',
+    events: [
+      { type: 'Approved', pkg_path: paths.treasury, attrs: expenseAttrs },
+      {
+        type: 'ExpenseDecided', pkg_path: paths.reimbursements,
+        attrs: [...expenseId, { key: 'officer', value: finance }, { key: 'decision', value: 'approved' }],
+      },
+    ],
+    transfers: [],
+  },
+  [DEMO.expensePayoutTx]: {
+    height: '1468633',
+    events: [{ type: 'Withdrawn', pkg_path: paths.treasury, attrs: expenseAttrs }],
+    transfers: [{ amount: '300000', denom: 'ugnot', source: 'bank', sender: treasuryV2, recipient: expenseRecipient }],
+  },
+}
+
 function proof(hash: string): ProofDetails {
+  const expense = expenseProofs[hash]
+  if (expense) return { hash, status: 'success', rawRpcUrl: transactionLink(hash), ...expense }
   const payout = hash === DEMO.payoutTx
   const amount = payout ? '600000' : '1000000'
   return {
@@ -77,7 +118,47 @@ async function onyxFixture(page: Page, status: Program['status'] = 'closed') {
   })
 }
 
-test('historical spending check accepts custom amounts and opens a decoded payout on a phone', async ({ page }) => {
+test('the landing CTA traces one recorded reimbursement from reservation to bank transfer on a phone', async ({ page }) => {
+  await onyxFixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Check a 200,000 ugnot expense' }).click()
+
+  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+  const trail = check.getByRole('region', { name: 'Reimbursements lane · Expense #1 · 300,000 ugnot' })
+  const dialog = page.getByRole('dialog', { name: 'On-chain transaction receipt' })
+  const decoded = dialog.getByRole('region', { name: 'Decoded events' })
+  const receipts = [
+    { link: 'Inspect the expense reservation', hash: DEMO.reserveTx, event: 'Reserved', actor: clerk },
+    { link: 'Inspect the finance approval', hash: DEMO.expenseDecisionTx, event: 'Approved', actor: finance },
+    { link: 'Inspect the expense payout', hash: DEMO.expensePayoutTx, event: 'Withdrawn', actor: expenseRecipient },
+  ]
+
+  for (const receipt of receipts) {
+    const link = trail.getByRole('link', { name: receipt.link })
+    await link.click()
+    await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(receipt.hash))
+    const event = decoded.getByRole('listitem').filter({ has: page.getByText(receipt.event, { exact: true }) })
+    await expect(event.getByText('reimbursements', { exact: true })).toBeVisible()
+    const item = event.locator('dl > div').filter({ has: page.getByText('item', { exact: true }) })
+    await expect(item.locator('dd')).toHaveText('1')
+    await expect(decoded.getByText(receipt.actor, { exact: true })).toBeVisible()
+    if (receipt.hash === DEMO.expensePayoutTx) {
+      const transfer = dialog.getByRole('region', { name: 'Bank and ledger transfers' })
+      await expect(transfer.getByText('Bank transfer', { exact: true })).toBeVisible()
+      await expect(transfer.getByText('300,000 ugnot (0.30 GNOT)', { exact: true })).toBeVisible()
+    }
+    await dialog.getByRole('button', { name: 'Close dialog' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('200000')
+    await expect(check.getByLabel('Spending lane')).toHaveValue('reimbursements')
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('historical spending check accepts custom amounts and opens the Maintenance payout on a phone', async ({ page }) => {
   await onyxFixture(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -96,7 +177,7 @@ test('historical spending check accepts custom amounts and opens a decoded payou
   await check.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
   await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
 
-  const payout = check.getByRole('link', { name: 'Verify the 600,000 payout' })
+  const payout = check.getByRole('link', { name: 'Inspect the 600,000 ugnot Maintenance payout' })
   await expect(payout).toHaveAttribute('href', transactionLink(DEMO.payoutTx))
   await payout.focus()
   await page.keyboard.press('Enter')
@@ -109,6 +190,9 @@ test('historical spending check accepts custom amounts and opens a decoded payou
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(payout).toBeFocused()
+  await expect(amount).toHaveValue('50000')
+  await expect(check.getByLabel('Spending lane')).toHaveValue('maintenance')
+  await expect(check.getByLabel('Include 100,000 ugnot emergency reserve floor')).toBeChecked()
 })
 
 test('the guided tour, preview roles, history receipts and live sharing work without a wallet', async ({ page, context }) => {

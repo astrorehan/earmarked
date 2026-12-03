@@ -16,6 +16,23 @@ const demoCaps = {
   maintenance: { item: DEMO.maintenanceItemCap, period: DEMO.maintenancePeriodCap },
   reimbursements: { item: DEMO.reimbursementItemCap, period: DEMO.reimbursementPeriodCap },
 }
+const expenseReceipts = [
+  {
+    hash: DEMO.reserveTx,
+    label: 'Inspect the expense reservation',
+    description: 'The expense clerk submitted the bill and reserved the funds.',
+  },
+  {
+    hash: DEMO.expenseDecisionTx,
+    label: 'Inspect the finance approval',
+    description: 'The finance officer approved the expense, making the funds claimable.',
+  },
+  {
+    hash: DEMO.expensePayoutTx,
+    label: 'Inspect the expense payout',
+    description: 'The recipient withdrew the funds by bank transfer and the expense was marked paid.',
+  },
+]
 
 export function SpendingCheck({ initial, onInspect }: {
   initial: RecordedCheck | null
@@ -57,7 +74,7 @@ function RecordedSpendingCheck({ initial, onInspect }: {
   })
   const description = lane === 'reimbursements' && !protect
     ? amount === '200000'
-      ? 'Onyx simulation · shared balance exceeded. The expense fits both policy limits, but only 100,000 ugnot remained in the fund.'
+      ? 'Onyx simulation · shared balance exceeded. The proposed next bill fits both policy limits, but only 100,000 ugnot remained in the fund.'
       : amount === '100000'
         ? 'What if · At this block the clerk could have reserved 100,000 ugnot, using the last of the available balance.'
         : undefined
@@ -140,20 +157,42 @@ function RecordedSpendingCheck({ initial, onInspect }: {
           </p>
         </div>
       </div>
-      <div className="section-actions">
-        <ProofLink className="button button-pill" hash={DEMO.payoutTx} onInspect={onInspect}>
-          Verify the 600,000 payout <Icon name="receipt" size={16} />
-        </ProofLink>
-        <Link className="quiet-link" href={LIVE_SPENDING_CHECK_URL}>
-          Try live CheckSpend on v3 Program #1 <Icon name="arrow" size={16} />
-        </Link>
-        {valid && <CopyCheck key={sharePath} sharePath={sharePath} />}
+      <div className="spend-assessment">
+        {lane === 'reimbursements' && (
+          <section className="spend-assessment" aria-labelledby="recorded-expense-title">
+            <h3 id="recorded-expense-title">Reimbursements lane · Expense #1 · {formatAmount(DEMO.reimbursements)} ugnot</h3>
+            <p className="spend-context">The original expense in v2 Program 1 was already reserved at the snapshot block.</p>
+            <ol className="mini-timeline" role="list">
+              {expenseReceipts.map(({ hash, label, description }, index) => (
+                <li key={hash} className="mini-step">
+                  {index < expenseReceipts.length - 1 && <span className="mini-step-line" aria-hidden />}
+                  <span className="mini-step-dot candy-green" aria-hidden><Icon name="receipt" size={16} /></span>
+                  <div className="mini-step-body spend-note">
+                    <ProofLink hash={hash} onInspect={onInspect}>{label}</ProofLink>
+                    <p>{description}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        <div className="section-actions">
+          <ProofLink className="quiet-link" hash={DEMO.payoutTx} onInspect={onInspect}>
+            Inspect the 600,000 ugnot Maintenance payout <Icon name="receipt" size={16} />
+          </ProofLink>
+          <Link className="quiet-link" href={LIVE_SPENDING_CHECK_URL}>
+            Try live CheckSpend on v3 Program #1 <Icon name="arrow" size={16} />
+          </Link>
+          {valid && <CopyCheck key={sharePath} sharePath={sharePath} />}
+        </div>
+        {lane === 'maintenance' && (
+          <p className="spend-note">
+            The <ProofLink hash={DEMO.firstVoteTx} onInspect={onInspect}>first vote</ProofLink> kept the milestone pending.
+            The <ProofLink hash={DEMO.quorumTx} onInspect={onInspect}>second vote</ProofLink> approved the claim.
+            At block 1,468,696 the recipient withdrew the funds.
+          </p>
+        )}
       </div>
-      <p className="spend-note">
-        The <ProofLink hash={DEMO.firstVoteTx} onInspect={onInspect}>first vote</ProofLink> kept the milestone pending.
-        The <ProofLink hash={DEMO.quorumTx} onInspect={onInspect}>second vote</ProofLink> approved the claim.
-        At block 1,468,696 the recipient withdrew the funds.
-      </p>
     </div>
   )
 }
