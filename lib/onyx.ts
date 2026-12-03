@@ -732,7 +732,7 @@ function eventTransfers(events: ProofEvent[]) {
     const attrs = Object.fromEntries(event.attrs.map(({ key, value }) => [key, value]))
     if (/^(?:\/bank\.|bank[./])?transfer(?:event)?$/i.test(event.type)) {
       for (const coin of (attrs.coins ?? attrs.amount ?? '').split(',')) {
-        const match = /^(\d+)([a-zA-Z][\w./:-]*)$/.exec(coin.trim())
+        const match = /^(\d+)([a-zA-Z/][\w./:-]*)$/.exec(coin.trim())
         if (match && isPositiveInt64(match[1])) {
           bank.push({
             amount: match[1],
@@ -747,13 +747,14 @@ function eventTransfers(events: ProofEvent[]) {
       ['Withdrawn', 'ProgramOpened', 'ProgramFunded'].includes(event.type) &&
       isPositiveInt64(attrs.amount)
     ) {
-      const topUp = event.type === 'ProgramFunded'
-      const funder = topUp ? attrs.funder : undefined
+      const fundingAsset = event.type === 'Withdrawn' ? undefined : attrs.asset
+      const funder = event.type === 'ProgramFunded' ? attrs.funder : undefined
+      const treasuryPath = fundingAsset || funder ? event.pkg_path : undefined
       ledger.push({
         amount: attrs.amount,
-        denom: (topUp ? attrs.asset : undefined) ?? 'ugnot',
+        denom: fundingAsset ?? 'ugnot',
         sender: funder ?? attrs.sender ?? attrs.from ?? attrs.sponsor,
-        recipient: attrs.recipient ?? attrs.to ?? (funder && event.pkg_path ? realmAddress(event.pkg_path) : undefined),
+        recipient: attrs.recipient ?? attrs.to ?? (treasuryPath ? realmAddress(treasuryPath) : undefined),
         source: 'ledger',
       })
     }

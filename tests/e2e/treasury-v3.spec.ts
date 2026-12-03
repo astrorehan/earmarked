@@ -19,8 +19,12 @@ const proposalNonce = '73'.repeat(32)
 const proposalDigest = createHash('sha256').update(Buffer.from(proposalNonce, 'hex')).update(proposalReceipt.buffer).digest('hex')
 const proposalEvidence = createHash('sha256').update(`shared-budget/v1\n9\nemergency\n7\n${proposalDigest}\n`).digest('hex')
 
-test('an implicit program URL opens the current release while an explicit archive release stays authoritative', async ({ page }) => {
+test('an implicit URL opens the current release and a shared item stays on the selected v1 archive', async ({ page, context }) => {
   const releases: string[] = []
+  const milestone: Reservation = {
+    id: '1', lane: 'maintenance', recipient: guardian, status: 'approved', amount: '600', period: '0',
+    deadline: '100', paid: true, canExpire: false,
+  }
   const workspace = (release: '1' | '3'): Workspace => ({
     height: '101', refund: null,
     program: {
@@ -34,7 +38,7 @@ test('an implicit program URL opens the current release while an explicit archiv
       },
       policyList: release === '3' ? [] : undefined,
     },
-    activity: {},
+    activity: release === '1' ? { maintenance: { items: [milestone], next: null } } : {},
   })
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
@@ -52,6 +56,11 @@ test('an implicit program URL opens the current release while an explicit archiv
       await route.fulfill({ json: { submitter: '', reviewers: [] } })
       return
     }
+    if (query.get('view') === 'item') {
+      expect(release).toBe('1')
+      await route.fulfill({ json: { reservation: milestone, votes: [], evidence: '' } })
+      return
+    }
     await route.fulfill({ json: {} })
   })
 
@@ -62,10 +71,23 @@ test('an implicit program URL opens the current release while an explicit archiv
   const picker = page.getByRole('dialog', { name: 'Switch program' })
   await expect(picker.getByLabel('Treasury version')).toHaveValue('3')
   await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText('v3 · Current')
-  await page.goto('/treasury?program=1&release=1')
+  await picker.getByLabel('Treasury version').selectOption('1')
+  await picker.getByRole('button', { name: /Archived treasury/ }).click()
   await expect(page).toHaveURL('/treasury?program=1&release=1')
   await expect(page.getByText('Archived treasury')).toBeVisible()
   expect(releases).toContain('1')
+
+  await page.getByRole('button', { name: /Milestone #1/ }).click()
+  const itemPath = '/treasury?program=1&release=1&lane=maintenance&item=1'
+  await expect(page).toHaveURL(itemPath)
+  const item = page.getByRole('dialog', { name: 'Milestone #1' })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await item.getByRole('button', { name: 'Copy item link' }).click()
+  await expect(item.getByRole('button', { name: 'Link copied' })).toBeVisible()
+  const shared = await page.evaluate(() => navigator.clipboard.readText())
+  expect(shared).toBe(page.url())
+  await page.goto(shared)
+  await expect(item.getByRole('link', { name: 'View item on Onyx' })).toHaveAttribute('href', /\/treasury\/v1:1\/maintenance\/1$/)
 })
 
 test('v3 uses the on-chain spending verdict and exposes optimistic and pruning actions at the right times', async ({ page }) => {

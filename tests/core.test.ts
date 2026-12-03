@@ -153,7 +153,7 @@ test('v3 is selectable with explicit dynamic lane links and the showcase uses v2
   assert.equal(CURRENT_RELEASE, configured === '1' || configured === '2' ? configured : '3')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
-  assert.equal(programURL('1', '1'), '/treasury?program=1')
+  assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')
   assert.equal(programURL('2', '1'), '/treasury?program=1&release=2')
   assert.equal(programURL('3', '1'), '/treasury?program=1&release=3')
   assert.equal(programURL('3', '12', proposal), '/treasury?program=12&release=3&lane=emergency&item=6')

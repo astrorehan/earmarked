@@ -477,7 +477,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
 test('a visitor can read transaction history and period usage on a phone', async ({ page }) => {
   await treasuryFixture(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/treasury?program=1')
+  await page.goto('/treasury?program=1&release=1')
   await page.getByRole('button', { name: 'Transactions', exact: true }).click()
   await expect(page.getByText('Program opened and funded')).toBeVisible()
   const download = page.waitForEvent('download')

@@ -392,8 +392,7 @@ export function programURL(
   program: string,
   item?: Pick<Reservation, 'lane' | 'id'>,
 ) {
-  const params = new URLSearchParams({ program })
-  if (release !== '1') params.set('release', release)
+  const params = new URLSearchParams({ program, release })
   if (item) {
     params.set('lane', item.lane)
     params.set('item', item.id)

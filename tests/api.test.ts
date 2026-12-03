@@ -221,6 +221,29 @@ test('proof endpoint uses the funder and declared asset for ledger-only v4 fundi
   }])
 })
 
+for (const asset of ['uother', '/gno.land/r/example/credits:credit', 'grc20:work_credit']) {
+  test(`proof endpoint reports a v4 program opening in ${asset} once`, async (t) => {
+    const opening = {
+      type: 'ProgramOpened', pkg_path: topUpFunded.pkg_path,
+      attrs: [
+        { key: 'program', value: '2' }, { key: 'sponsor', value: sponsor },
+        { key: 'asset', value: asset }, { key: 'amount', value: '600' },
+      ],
+    }
+    const token = asset.startsWith('grc20:')
+    const bank = { '@type': '/bank.TransferEvent', from: sponsor, to: treasuryV4Address, coins: `600${asset}` }
+    const events = token ? [opening] : [bank, opening]
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+      result: { height: '1562782', tx_result: { ResponseBase: { Events: events } } },
+    }))
+    const response = await request(`view=proof&hash=${'a3'.repeat(32)}`)
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).transfers, [{
+      source: token ? 'ledger' : 'bank', amount: '600', denom: asset, sender: sponsor, recipient: treasuryV4Address,
+    }])
+  })
+}
+
 test('proof endpoint matches each bank movement once and retains a distinct transfer of the same amount', async (t) => {
   const payment = { ...topUpBank, to: officer }
   t.mock.method(globalThis, 'fetch', async () => Response.json({
