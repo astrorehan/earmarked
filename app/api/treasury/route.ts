@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import {
   DEMO,
+  hasDynamicLanes,
   isItemFilter,
   isLane,
   isNonNegativeInt64,
@@ -21,6 +22,7 @@ import {
   getProgram,
   getProof,
   getSpendCheck,
+  getTokenFunding,
   getTransaction,
   getWorkspace,
   getWalletBalance,
@@ -79,17 +81,23 @@ export async function GET(request: NextRequest) {
       }
       return dynamicJson(await getDirectory(release, before))
     }
-    const validLane = release === '3' ? isPolicyLane(lane) : isLane(lane)
+    const validLane = hasDynamicLanes(release) ? isPolicyLane(lane) : isLane(lane)
     if (view === 'adapter') {
       if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
       const path = query.get('path') ?? ''
-      if (!(release === '3' ? isPolicyRealmPath(path) : isRealmPath(path))) {
+      if (!(hasDynamicLanes(release) ? isPolicyRealmPath(path) : isRealmPath(path))) {
         throw new OnyxError('Enter a valid versioned policy realm.', 400)
       }
       await checkPolicyAdapter(path, lane, release)
       return dynamicJson({ valid: true })
     }
     if (!isPositiveInt64(id)) throw new OnyxError('Enter a valid program ID.', 400)
+    if (view === 'token-funding') {
+      if (release !== '4' || !isAddress(address)) {
+        throw new OnyxError('Choose a v4 program and enter a valid wallet address.', 400)
+      }
+      return dynamicJson(await getTokenFunding(id, address))
+    }
     if (!view) return dynamicJson(await getWorkspace(release, id))
     if (view === 'history') {
       const cursor = readCursor(query)

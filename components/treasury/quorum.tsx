@@ -3,13 +3,13 @@ import { shortenAddress } from '@/lib/budget'
 
 type Slot = { address?: string; signer?: string; vote?: string; blocked?: boolean; alreadyVoted?: boolean; current?: boolean }
 
-export function QuorumStepper({ slots, resolved }: { slots: Slot[]; resolved: boolean }) {
+export function QuorumStepper({ slots, quorum = 2, resolved }: { slots: Slot[]; quorum?: number | null; resolved: boolean }) {
   const approvals = slots.filter((slot) => slot.vote === 'approved').length
   const rejections = slots.filter((slot) => slot.vote === 'rejected').length
   return (
     <div className="quorum" aria-label="Maintenance quorum">
       <div className="quorum-heading">
-        <h3>2 of 3 matching votes</h3>
+        <h3>{quorum ? `${quorum} of ${slots.length} matching votes` : 'Reviewer votes'}</h3>
         <span>{approvals} approved · {rejections} rejected</span>
       </div>
       <ol className="quorum-steps">

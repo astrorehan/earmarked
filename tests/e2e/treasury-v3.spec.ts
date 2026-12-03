@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { V3_POLICY_PRESETS } from '../../lib/actions'
-import { CHAIN_ID, DEMO, explorerPath, realms, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, CURRENT_RELEASE, DEMO, explorerPath, realms, RELEASES, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const guardian = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -211,7 +211,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
 
   await page.getByRole('button', { name: 'Program #9 · v3' }).click()
   const versions = page.getByLabel('Treasury version').locator('option')
-  await expect(versions).toHaveText(['v1 · Archive', 'v2 · Archive', 'v3 · Current'])
+  await expect(versions).toHaveText(RELEASES.map((release) => `v${release} · ${release === CURRENT_RELEASE ? 'Current' : 'Archive'}`))
 })
 
 test('the default v3 tour links its proofs and the live check keeps its verdict while typing', async ({ page }) => {

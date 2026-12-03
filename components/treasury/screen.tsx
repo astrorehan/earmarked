@@ -7,14 +7,14 @@ import { LedgerOverview, PolicyRow } from '@/components/budget-card'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { addPolicy, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
+import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
 import {
-  canOpenProgram,
   CHAIN_ID,
   CURRENT_RELEASE,
   DEMO,
   explorerPath,
   formatAmount,
+  hasDynamicLanes,
   isLane,
   isPolicyLane,
   isPositiveInt64,
@@ -35,13 +35,13 @@ import {
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
-import { adena, readWallet, signBatch, type Receipt, type WalletAccount } from '@/lib/wallet'
+import { adena, readWallet, signBatch, verifiedSponsorRealm, type Receipt, type WalletAccount } from '@/lib/wallet'
 import { Activity } from './activity'
 import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
 import { HistoryPanel, PeriodDialog } from './history'
 import { JudgeGuide } from './judge-guide'
-import { ProofDrawer } from './proof-drawer'
+import { ProofDrawer, ProofLink } from './proof-drawer'
 import { useProgramRoles, useTreasuryRead } from './read'
 import { RolePreview } from './role-preview'
 import { Sandbox } from './sandbox'
@@ -100,7 +100,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
   const itemLane = params.get('lane') ?? ''
-  const hasItem = isPositiveInt64(itemId) && (release === '3' ? isPolicyLane(itemLane) : isLane(itemLane))
+  const hasItem = isPositiveInt64(itemId) && (hasDynamicLanes(release) ? isPolicyLane(itemLane) : isLane(itemLane))
   const programKey = `${release}:${id}`
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((current) => current + 1), [])
@@ -115,6 +115,10 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const checkWallet = useRef(false)
   const program = workspace?.program
   const policies = program ? programPolicies(program) : []
+  const [resolvedSponsor, setResolvedSponsor] = useState<{ address: string; realm?: string }>()
+  const sponsorAddress = program?.sponsor
+  const sponsorHint = program?.sponsorRealm
+  const sponsorRealm = release === '4' && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
   const { roles, loading: rolesLoading, error: rolesError } = useProgramRoles(program, revision)
   const address = account?.address
   const closeDialog = () => {
@@ -124,6 +128,15 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const openWallet = () => setOverlay({ type: 'wallet' })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const inspect = (hash: string) => setOverlay({ type: 'proof', hash })
+
+  useEffect(() => {
+    if (!sponsorAddress) return
+    let current = true
+    void verifiedSponsorRealm({ release, sponsor: sponsorAddress, sponsorRealm: sponsorHint })
+      .then((realm) => { if (current) setResolvedSponsor({ address: sponsorAddress, realm }) })
+      .catch(() => { if (current) setResolvedSponsor({ address: sponsorAddress }) })
+    return () => { current = false }
+  }, [release, sponsorAddress, sponsorHint])
 
   useEffect(() => {
     try {
@@ -195,13 +208,14 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
     track(result)
   }
 
-  const sponsor = Boolean(program && program.sponsor === address)
-  const canFund =
-    program && sponsor && (program.status === 'active' || canOpenProgram(program))
-  const canAdd = sponsor && program?.release === '3' && program.status === 'draft' && policies.length < MAX_POLICIES
-  const canQuickAdd = canAdd && policies.length < 3
+  const sponsor = Boolean(program && program.sponsor === address && !sponsorRealm)
+  const canFund = program && canFundProgram(program, sponsorRealm && program.sponsor === address ? undefined : address)
+  const canAdd = sponsor && program && hasDynamicLanes(program.release) &&
+    program.status === 'draft' && policies.length < MAX_POLICIES
+  const standardCalls = canAdd ? standardPoliciesBatch(program) : []
+  const canQuickAdd = standardCalls.length > 0
   const pendingDraftTransaction = canQuickAdd && receipts.some((receipt) =>
-    receipt.release === '3' && receipt.program === program?.id && receipt.method === 'AddPolicy' && receipt.status === 'submitted',
+    receipt.release === program?.release && receipt.program === program.id && receipt.method === 'AddPolicy' && receipt.status === 'submitted',
   )
   const quickAddStatus = pendingDraftTransaction
     ? 'Waiting for Onyx confirmation.'
@@ -213,18 +227,16 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
       setOverlay({ type: 'wallet', returnToProgram: programKey })
       return
     }
-    const calls = standardPoliciesBatch(program)
-    if (!calls.length) throw new Error('The standard policy lanes and realms are already in use.')
-    completeAction(await signBatch(calls, account.address))
+    completeAction(await signBatch(standardCalls, account.address))
   }
 
   const policyToConfigure =
     sponsor && program?.status === 'draft'
       ? policies.find((policy) => !policy.registered)?.lane
       : undefined
-  const create = () => requestAction(createProgram(release === '2' ? '2' : CURRENT_RELEASE))
+  const create = () => requestAction(createProgram(release))
   const emptyError = validId ? error : 'Enter a valid program ID and treasury version.'
-  const context = program && { program, address, onAction: requestAction, onClose: closeDialog, revision }
+  const context = program && { program, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay =
     overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
 
@@ -252,6 +264,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                     {STATUS_LABELS[program.status]}
                   </Status>
                   {program.pruned && <Status>Pruned</Status>}
+                  {sponsorRealm && <Status>DAO sponsor</Status>}
                   {program.status !== 'draft' && !program.pruned && (
                     <button
                       type="button"
@@ -374,7 +387,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 )
               })}
               {program && policies.length === 0 && <p className="muted">This program has no spending policies yet.</p>}
-              {!program && !loading && release !== '3' && LANES.map((lane) => <PolicyRow key={lane} lane={lane} />)}
+              {!program && !loading && !hasDynamicLanes(release) && LANES.map((lane) => <PolicyRow key={lane} lane={lane} />)}
             </div>
             <div className="policy-actions">
               {account?.chainId !== CHAIN_ID ? (
@@ -440,6 +453,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
             release={release}
             program={id}
             onOpen={openProgram}
+            onInspect={inspect}
             live
           />
         )}
@@ -453,6 +467,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 release={release}
                 program={id}
                 onOpen={openProgram}
+                onInspect={inspect}
               />
             ))}
           </details>
@@ -576,12 +591,14 @@ function ReceiptCard({
   release,
   program,
   onOpen,
+  onInspect,
   live,
 }: {
   receipt: Receipt
   release: Release
   program: string
   onOpen: (release: Release, program: string) => void
+  onInspect: (hash: string) => void
   live?: boolean
 }) {
   const created =
@@ -599,7 +616,12 @@ function ReceiptCard({
           : receipt.status === 'submitted'
             ? 'Transaction submitted. Waiting for Onyx confirmation.'
             : (receipt.error ?? 'Onyx rejected the transaction.')}
-        {receipt.hash && (
+        {receipt.hash && receipt.status !== 'submitted' && (
+          <ProofLink className="quiet-link" hash={receipt.hash} onInspect={onInspect}>
+            Inspect transaction receipt <Icon name="receipt" size={14} />
+          </ProofLink>
+        )}
+        {receipt.hash && receipt.status === 'submitted' && (
           <a
             className="quiet-link"
             href={transactionLink(receipt.hash)}

@@ -9,21 +9,26 @@ export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
 
 const namespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
-export const RELEASES = ['1', '2', '3'] as const
+export const RELEASES = ['1', '2', '3', '4'] as const
 export type Release = (typeof RELEASES)[number]
+export type DynamicRelease = '3' | '4'
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
 export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '3'
 
+export function hasDynamicLanes(release: Release): release is DynamicRelease {
+  return release === '3' || release === '4'
+}
+
 type RealmPaths = { treasury: string; maintenance: string; reimbursements: string; optimistic?: string }
 
-export function realms(release: '3'): RealmPaths & { optimistic: string }
+export function realms(release: DynamicRelease): RealmPaths & { optimistic: string }
 export function realms(release: Release): RealmPaths
 export function realms(release: Release): RealmPaths {
   return {
     treasury: `${namespace}/treasury/v${release}`,
     maintenance: `${namespace}/maintenance/v${release}`,
     reimbursements: `${namespace}/reimbursements/v${release}`,
-    ...(release === '3' && { optimistic: `${namespace}/optimistic/v3` }),
+    ...(hasDynamicLanes(release) && { optimistic: `${namespace}/optimistic/v${release}` }),
   }
 }
 
@@ -47,7 +52,7 @@ export const POLICIES = {
 } as const
 
 export function knownPolicyKind(release: Release, lane: PolicyLane, path: string): PolicyKind {
-  if (release !== '3') return isLane(lane) ? lane : 'custom'
+  if (!hasDynamicLanes(release)) return isLane(lane) ? lane : 'custom'
   const paths = realms(release)
   if (path === paths.maintenance) return 'maintenance'
   if (path === paths.reimbursements) return 'reimbursements'
@@ -93,7 +98,12 @@ export type Program = {
   release: Release
   title?: string
   sponsor: string
+  sponsorRealm?: string
   status: ProgramStatus
+  asset?: string
+  assetSymbol?: string
+  assetDecimals?: number
+  govDelay?: string
   reserveFloor?: string
   startHeight: string
   issueEndHeight: string
@@ -112,13 +122,13 @@ export type Program = {
 
 export function programPolicies(program: Program): LanePolicy[] {
   if (program.policyList) return program.policyList
-  if (program.release === '3') return Object.entries(program.policies).map(([lane, policy]) => ({ ...policy, lane }))
+  if (hasDynamicLanes(program.release)) return Object.entries(program.policies).map(([lane, policy]) => ({ ...policy, lane }))
   return LANES.map((lane) => ({ ...program.policies[lane], lane }))
 }
 
 export function findPolicy(program: Program, lane: PolicyLane): Policy | undefined {
   if (program.policyList) return program.policyList.find((policy) => policy.lane === lane)
-  if (program.release === '3') return Object.hasOwn(program.policies, lane) ? program.policies[lane] : undefined
+  if (hasDynamicLanes(program.release)) return Object.hasOwn(program.policies, lane) ? program.policies[lane] : undefined
   return isLane(lane) ? program.policies[lane] : undefined
 }
 
@@ -145,6 +155,7 @@ export type Claim = Pick<Reservation, 'recipient' | 'amount' | 'paid'>
 export type PolicyDetails = {
   submitter: string
   reviewers: string[]
+  quorum?: number
   kind?: PolicyKind
   challengeBlocks?: string
   guardians?: string[]
@@ -153,6 +164,7 @@ export type ProgramRoles = Partial<Record<PolicyLane, PolicyDetails>>
 
 export type ItemDetails = {
   evidence: string
+  submittedBy?: string
   votes: string[]
   voters?: string[]
   challengeEnd?: string
@@ -218,10 +230,10 @@ export type ProofAttribute = { key: string; value: string }
 export type ProofEvent = { type: string; pkg_path?: string; attrs: ProofAttribute[] }
 export type ProofTransfer = {
   amount: string
-  denom: string
+  denom?: string
   sender?: string
   recipient?: string
-  source: 'bank' | 'ledger'
+  source: 'bank' | 'grc20' | 'ledger'
 }
 export type ProofDetails = {
   hash: string

@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
-import { bech32 } from 'bech32'
+import { isTokenAsset } from './assets'
 import {
   findPolicy,
+  hasDynamicLanes,
   isNonNegativeInt64,
   isLane,
   isPolicyLane,
@@ -30,7 +30,6 @@ import {
   type ProofAttribute,
   type ProofDetails,
   type ProofEvent,
-  type ProofTransfer,
   type Release,
   type Reservation,
   type SpendCheckResult,
@@ -40,6 +39,8 @@ import {
   RPC_URL,
   SPEND_CONSTRAINTS,
 } from './budget'
+import { eventTransfers, realmAddress, tokenOrigin } from './transfer-proof'
+import type { TokenFundingState } from './wallet'
 
 type Value = {
   T: { '@type': string; value?: string; ID?: string }
@@ -607,6 +608,32 @@ async function realmFunctions(path: string): Promise<RealmFunction[]> {
   return functions
 }
 
+export async function getTokenFunding(id: string, owner: string): Promise<TokenFundingState> {
+  const treasury = realms('4').treasury
+  const spender = realmAddress(treasury)
+  const [assetValue, idValue, allowanceValue] = await evaluate(treasury, `func() (string, string, int64) {
+    asset := GetProgram(${id}).Asset
+    if len(asset) <= 6 || asset[:6] != "grc20:" { return asset, "", 0 }
+    token := GetRegisteredToken(asset[6:])
+    if token == nil { return asset, "", 0 }
+    return asset, token.ID(), token.Allowance(address("${owner}"), address("${spender}"))
+  }()`, true)
+  const asset = string(assetValue)
+  if (!isTokenAsset(asset)) throw new OnyxError('This program accepts bank coins.', 400)
+  const origin = tokenOrigin(string(idValue))
+  if (!origin) throw new OnyxError('Onyx could not identify the registered token.')
+  const allowance = number(allowanceValue)
+  const functions = origin.subpath ? [] : await realmFunctions(origin.realm).catch(() => [])
+  // GRC20 publishes a ledger, so the issuer must expose its own approval entry point.
+  const approvalMethod = (['Approve', 'Allow'] as const).find((method) => functions.some((fn) => {
+    if (fn.FuncName !== method || fn.Params?.length !== 3) return false
+    const [realm, address, amount] = fn.Params.map((param) => record(param)?.Type)
+    return typeof realm === 'string' && (realm === 'realm' || realm.includes('PkgPath func() string')) &&
+      (address === 'string' || address === '.uverse.address' || address === 'address') && amount === 'int64'
+  }))
+  return { asset, allowance, spender, tokenRealm: origin.realm, approvalMethod }
+}
+
 function hasFunctions(functions: RealmFunction[], required: [string, number][]) {
   return required.every(([name, count]) =>
     functions.some((fn) => fn.FuncName === name && fn.Params?.length === count),
@@ -615,13 +642,14 @@ function hasFunctions(functions: RealmFunction[], required: [string, number][]) 
 
 export async function checkPolicyAdapter(path: string, lane: PolicyLane, release: Release) {
   const expected = realms(release)
-  if (release === '3' ? knownPolicyKind(release, lane, path) !== 'custom' : isLane(lane) && path === expected[lane]) return
+  const laneRelease = hasDynamicLanes(release)
+  if (laneRelease ? knownPolicyKind(release, lane, path) !== 'custom' : isLane(lane) && path === expected[lane]) return
   if (RELEASES.some((version) => Object.values(realms(version)).includes(path))) {
     throw new OnyxError('Choose the matching policy for this treasury version.', 400)
   }
   const metadata = JSON.parse(await queryOnyx('vm/qpkgmeta_json', path))
   if (metadata?.status !== 'live') throw new OnyxError('This policy is not active on Onyx.', 400)
-  if (release === '3') return
+  if (laneRelease) return
   const maintenance = lane === 'maintenance'
   const required: [string, number][] = [
     ['Configure', maintenance ? 6 : 4],
@@ -720,57 +748,15 @@ function decodeEvents(value: unknown): ProofEvent[] {
   })
 }
 
-function realmAddress(path: string) {
-  const bytes = createHash('sha256').update(`pkgPath:${path}`).digest().subarray(0, 20)
-  return bech32.encode('g', bech32.toWords(bytes))
+async function programAssetForProof(path: string, program: string) {
+  const [asset] = await evaluate(path, `GetProgram(${program}).Asset`)
+  return string(asset)
 }
 
-function eventTransfers(events: ProofEvent[]) {
-  const bank: ProofTransfer[] = []
-  const ledger: ProofTransfer[] = []
-  for (const event of events) {
-    const attrs = Object.fromEntries(event.attrs.map(({ key, value }) => [key, value]))
-    if (/^(?:\/bank\.|bank[./])?transfer(?:event)?$/i.test(event.type)) {
-      for (const coin of (attrs.coins ?? attrs.amount ?? '').split(',')) {
-        const match = /^(\d+)([a-zA-Z/][\w./:-]*)$/.exec(coin.trim())
-        if (match && isPositiveInt64(match[1])) {
-          bank.push({
-            amount: match[1],
-            denom: match[2],
-            sender: attrs.from ?? attrs.sender,
-            recipient: attrs.to ?? attrs.recipient,
-            source: 'bank',
-          })
-        }
-      }
-    } else if (
-      ['Withdrawn', 'ProgramOpened', 'ProgramFunded'].includes(event.type) &&
-      isPositiveInt64(attrs.amount)
-    ) {
-      const fundingAsset = event.type === 'Withdrawn' ? undefined : attrs.asset
-      const funder = event.type === 'ProgramFunded' ? attrs.funder : undefined
-      const treasuryPath = fundingAsset || funder ? event.pkg_path : undefined
-      ledger.push({
-        amount: attrs.amount,
-        denom: fundingAsset ?? 'ugnot',
-        sender: funder ?? attrs.sender ?? attrs.from ?? attrs.sponsor,
-        recipient: attrs.recipient ?? attrs.to ?? (treasuryPath ? realmAddress(treasuryPath) : undefined),
-        source: 'ledger',
-      })
-    }
-  }
-  const matched = new Set<number>()
-  const unmatched = ledger.filter((transfer) => {
-    const index = bank.findIndex((coin, index) =>
-      !matched.has(index) && coin.amount === transfer.amount && coin.denom === transfer.denom &&
-      (!transfer.sender || transfer.sender === coin.sender) &&
-      (!transfer.recipient || transfer.recipient === coin.recipient),
-    )
-    if (index === -1) return true
-    matched.add(index)
-    return false
-  })
-  return [...bank, ...unmatched]
+async function tokenIdForProof(path: string, asset: string) {
+  const [id] = await evaluate(path, `GetTokenMetadata(${JSON.stringify(asset.slice(6))}).ID`)
+  const token = string(id)
+  return tokenOrigin(token) ? token : undefined
 }
 
 export async function getProof(hash: string): Promise<ProofDetails> {
@@ -799,7 +785,7 @@ export async function getProof(hash: string): Promise<ProofDetails> {
         textValue(receipt?.Log ?? result.log) || 'Onyx rejected the transaction.'
       : undefined,
     events,
-    transfers: failed ? [] : eventTransfers(events),
+    transfers: failed ? [] : await eventTransfers(events, programAssetForProof, tokenIdForProof),
     rawRpcUrl: transactionLink(hash),
   }
 }

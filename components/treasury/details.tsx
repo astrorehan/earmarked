@@ -5,6 +5,7 @@ import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
   addPolicy,
+  canFundProgram,
   cancelItem,
   configurePolicy,
   decideItem,
@@ -20,11 +21,13 @@ import {
   vetoProposal,
   type Action,
 } from '@/lib/actions'
+import { formatProgramAmount, programDenom } from '@/lib/assets'
 import {
   canOpenProgram,
   explorerPath,
   findPolicy,
   formatAmount,
+  hasDynamicLanes,
   knownPolicyKind,
   MAX_POLICIES,
   percentageOf,
@@ -51,9 +54,14 @@ import { Skeleton } from './states'
 type Context = {
   program: Program
   address?: string
+  sponsorRealm?: string
   onAction: (action: Action) => void
   onClose: () => void
   revision: number
+}
+
+function ProgramAmount({ value, program }: { value: string; program: Program }) {
+  return programDenom(program) === 'ugnot' ? <CoinAmount value={value} /> : <span>{formatProgramAmount(value, program)}</span>
 }
 
 function Facts({ rows }: { rows: { label: string; value: ReactNode }[] }) {
@@ -79,6 +87,7 @@ export function ItemStatus({ item }: { item: Reservation }) {
 export function ProgramDialog({
   program,
   address,
+  sponsorRealm,
   onAction,
   onClose,
   onPolicy,
@@ -92,12 +101,13 @@ export function ProgramDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
-  const sponsor = address === program.sponsor
-  const v3 = program.release === '3'
+  const sponsor = address === program.sponsor && !sponsorRealm
+  const v4 = program.release === '4'
+  const laneRelease = hasDynamicLanes(program.release)
   const policies = programPolicies(program)
   const nextLane = policies.find((policy) => !policy.registered)?.lane
   const draftReady = canOpenProgram(program)
-  const canPrune = v3 && sponsor && program.status === 'closed' && !program.pruned &&
+  const canPrune = laneRelease && sponsor && program.status === 'closed' && !program.pruned &&
     program.balance.claimable === '0' && program.activeReservations === '0'
 
   async function quickAddPolicies() {
@@ -121,6 +131,12 @@ export function ProgramDialog({
         {STATUS_LABELS[program.status]}
       </Status>
       {program.pruned && <Status>Pruned</Status>}
+      {sponsorRealm && (
+        <p className="muted">
+          This DAO authorizes sponsor actions through its realm.{' '}
+          <a className="quiet-link" href={explorerPath(sponsorRealm)}>View sponsor realm <Icon name="external" size={15} /></a>
+        </p>
+      )}
       {program.status === 'draft' && (
         <div className="setup-steps">
           <h3>Set up this program</h3>
@@ -152,7 +168,7 @@ export function ProgramDialog({
                 <Icon name="layers" size={16} /> {busy ? 'Waiting for Adena…' : 'Quick-add standard policies (1 tx)'}
               </button>
             )}
-            {v3 && sponsor && policies.length < MAX_POLICIES && (
+            {laneRelease && sponsor && policies.length < MAX_POLICIES && (
               <button type="button" className="quiet-link" disabled={busy} onClick={() => onAction(addPolicy(program))}>
                 <Icon name="plus" size={15} /> Add a policy
               </button>
@@ -165,7 +181,8 @@ export function ProgramDialog({
       <Facts
         rows={[
           { label: 'Sponsor', value: <Address address={program.sponsor} /> },
-          ...(program.reserveFloor !== undefined ? [{ label: 'Protected reserve floor', value: <CoinAmount value={program.reserveFloor} /> }] : []),
+          ...(v4 ? [{ label: 'Program asset', value: programDenom(program) ?? 'Unknown' }] : []),
+          ...(program.reserveFloor !== undefined ? [{ label: 'Protected reserve floor', value: <ProgramAmount value={program.reserveFloor} program={program} /> }] : []),
           {
             label: 'Opening block',
             value: program.startHeight === '0' ? '—' : <Amount value={program.startHeight} />,
@@ -197,7 +214,7 @@ export function ProgramDialog({
           ] : []),
         ]}
       />
-      {sponsor && (draftReady || program.status === 'active') && (
+      {canFundProgram(program, sponsorRealm && address === program.sponsor ? undefined : address) && (
         <button
           type="button"
           className="button button-wide"
@@ -226,7 +243,7 @@ export function ProgramDialog({
           Close issuance
         </button>
       )}
-      {v3 && sponsor && program.status === 'active' && (
+      {laneRelease && sponsor && program.status === 'active' && (!v4 || program.govDelay === '0') && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(updateReserveFloor(program))}>
           Update reserve floor
         </button>
@@ -271,15 +288,17 @@ export function PolicyDialog({
   program,
   lane,
   address,
+  sponsorRealm,
   onAction,
   onClose,
   revision,
 }: Context & { lane: PolicyLane }) {
   const policy = findPolicy(program, lane)
-  const v3 = program.release === '3'
+  const v4 = program.release === '4'
+  const laneRelease = hasDynamicLanes(program.release)
   const knownKind = policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom'
   const details = useTreasuryRead<PolicyDetails>(
-    policy && (policy.registered || (v3 && knownKind === 'custom'))
+    policy && (policy.registered || (laneRelease && knownKind === 'custom'))
       ? `view=policy&release=${program.release}&program=${program.id}&lane=${lane}`
       : null,
     revision,
@@ -287,15 +306,19 @@ export function PolicyDialog({
   const kind = details.data?.kind ?? knownKind
   const info = policyInfo(lane, kind)
   if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This policy could not be found.</p></Dialog>
-  const sponsor = address === program.sponsor
+  const sponsor = address === program.sponsor && !sponsorRealm
   const canConfigure =
     !policy.registered && program.status === 'draft' && sponsor
   const canSubmit = Boolean(
-    kind !== 'custom' && address && !details.loading && details.data?.submitter === address && program.status === 'active',
+    policy.registered && kind !== 'custom' && address && !details.loading && details.data?.submitter === address && program.status === 'active',
   )
   const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
   const percent = percentageOf(policy.used, policy.periodCap)
   const detailsData = details.data
+  const rule = v4 && kind === 'maintenance'
+    ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} reviewer votes` : 'Reviewer quorum'
+    : info.rule
+  const missingSettlementWindow = v4 && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
   const roleNames = { maintenance: 'Coordinator', reimbursements: 'Expense clerk', optimistic: 'Proposer', custom: '' }
   const rotations = { maintenance: rotateReviewer, reimbursements: rotateRoles, optimistic: rotateGuardian }
   const rotateLabels = { maintenance: 'Rotate reviewer', reimbursements: 'Rotate roles', optimistic: 'Rotate guardian' }
@@ -305,7 +328,7 @@ export function PolicyDialog({
       <div className="wallet-tile">
         <PolicyTile lane={lane} kind={kind} />
         <span>
-          <strong>{info.rule}</strong>
+          <strong>{rule}</strong>
           <small>Program #{program.id}</small>
         </span>
         <Status tone={policy.registered ? 'green' : 'amber'}>
@@ -316,12 +339,12 @@ export function PolicyDialog({
       {!program.pruned && <div className="policy-cap" data-lane={kind}>
         <p className="label-mono">Period {program.period} usage</p>
         <div className="period-cap-values">
-          <CoinAmount value={policy.used} />
-          <small className="muted">of {formatAmount(policy.periodCap)} ugnot</small>
+          <ProgramAmount value={policy.used} program={program} />
+          <small className="muted">of {formatProgramAmount(policy.periodCap, program)}</small>
         </div>
         <progress className="policy-meter" value={percent} max={100} aria-label="Period cap used" />
         <p className="muted">
-          Item cap <Amount value={policy.itemCap} /> ugnot
+          Item cap {formatProgramAmount(policy.itemCap, program)}
         </p>
       </div>}
       {details.loading && <Skeleton label="Reading policy roles…" />}
@@ -351,7 +374,7 @@ export function PolicyDialog({
           ]}
         />
       )}
-      {canConfigure && kind !== 'custom' && (
+      {canConfigure && kind !== 'custom' && !missingSettlementWindow && (
         <button
           type="button"
           className="button button-wide"
@@ -360,6 +383,7 @@ export function PolicyDialog({
           Configure policy
         </button>
       )}
+      {canConfigure && missingSettlementWindow && <p className="muted">This policy needs a maximum hold of at least 4 blocks.</p>}
       {canConfigure && kind === 'custom' && !details.loading && (
         <p className="muted">Configure this lane in its Onyx policy realm.</p>
       )}
@@ -375,8 +399,10 @@ export function PolicyDialog({
         ) : (
           <p className="muted">No spending room is available for this lane.</p>
         ))}
-      {v3 && sponsor && policy.registered && kind !== 'custom' && (
-        <button type="button" className="button button-outline button-wide" onClick={() => onAction(rotations[kind](program, lane))}>
+      {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' &&
+        (!v4 || (detailsData && !details.loading)) && (
+        <button type="button" className="button button-outline button-wide" onClick={() =>
+          onAction(rotations[kind](program, lane, detailsData?.reviewers.length))}>
           {rotateLabels[kind]}
         </button>
       )}
@@ -393,6 +419,7 @@ export function ItemDialog({
   itemId,
   height,
   address,
+  sponsorRealm,
   onAction,
   onClose,
   onWallet,
@@ -432,22 +459,28 @@ export function ItemDialog({
     )
   }
   const item = data.reservation
+  const v4 = program.release === '4'
+  const daoRecipient = sponsorRealm && item.recipient === program.sponsor
   const openHold = item.status === 'reserved' && !item.canExpire
   const pending = openHold && !details.loading && !details.error
   const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
+  const reimbursementV5 = v4 && policy?.path === realms('4').reimbursements.replace(/\/v4$/, '/v5')
+  const blockedClerk = kind === 'reimbursements' && Boolean(address && data.submittedBy === address)
   const canReview =
     pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
+    (!reimbursementV5 || Boolean(data.submittedBy)) && !blockedClerk &&
     address !== item.recipient &&
     reviewerIndex >= 0 &&
     data.votes[reviewerIndex] === '' &&
     !data.voters?.includes(address ?? '')
-  const canCancel = program.release === '3' && pending && !roles.loading && kind !== 'custom' &&
+  const canCancel = hasDynamicLanes(program.release) && pending && !roles.loading && kind !== 'custom' &&
     Boolean(address && roles.data?.submitter === address) && data.votes.every((vote) => !vote)
   const challengeOpen = data.challengeEnd !== undefined && height !== '0' && BigInt(height) < BigInt(data.challengeEnd)
   const canVeto = pending && !roles.loading && challengeOpen && Boolean(address && roles.data?.guardians?.includes(address))
   const canSettle = pending && kind === 'optimistic' && data.challengeEnd !== undefined && height !== '0' &&
     !challengeOpen && !data.settled && !data.vetoedBy && Boolean(address)
-  const canWithdraw = item.status === 'approved' && !item.paid && address === item.recipient
+  const claimable = item.status === 'approved' && !item.paid
+  const canWithdraw = claimable && address === item.recipient && !daoRecipient
   const blocksLeft = BigInt(item.deadline) - BigInt(height)
 
   return (
@@ -465,7 +498,7 @@ export function ItemDialog({
           { label: 'Recipient', value: <Address address={item.recipient} /> },
           {
             label: 'Amount',
-            value: <CoinAmount value={item.amount} />,
+            value: <ProgramAmount value={item.amount} program={program} />,
           },
           { label: 'Origin period', value: <Amount value={item.period} /> },
           ...(item.memo ? [{ label: 'Memo', value: item.memo }] : []),
@@ -499,8 +532,9 @@ export function ItemDialog({
       )}
       {kind === 'maintenance' && (
         <QuorumStepper
+          quorum={v4 ? roles.data?.quorum ?? null : 2}
           resolved={item.status !== 'reserved' || item.canExpire}
-          slots={Array.from({ length: 3 }, (_, index) => {
+          slots={Array.from({ length: v4 ? roles.data?.reviewers.length ?? data.votes.length : 3 }, (_, index) => {
             const reviewer = roles.data?.reviewers[index]
             return {
               address: reviewer,
@@ -581,7 +615,7 @@ export function ItemDialog({
               treasuryAction(
                 program,
                 'Expire reservation',
-                `Return ${formatAmount(item.amount)} ugnot to the program’s available balance.`,
+                `Return ${formatProgramAmount(item.amount, program)} to the program’s available balance.`,
                 'Expire',
                 [program.id, lane, item.id],
               ),
@@ -600,7 +634,7 @@ export function ItemDialog({
               treasuryAction(
                 program,
                 'Withdraw payment',
-                `Withdraw ${formatAmount(item.amount)} ugnot to the approved recipient address.`,
+                `Withdraw ${formatProgramAmount(item.amount, program)} to the approved recipient address.`,
                 'Withdraw',
                 [program.id, lane, item.id],
               ),
@@ -610,7 +644,10 @@ export function ItemDialog({
           Withdraw payment
         </button>
       )}
-      {!address && (item.status === 'reserved' || (item.status === 'approved' && !item.paid)) && (
+      {claimable && daoRecipient && (
+        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Claim through the DAO sponsor realm <Icon name="external" size={15} /></a>
+      )}
+      {!address && (item.status === 'reserved' || (claimable && !daoRecipient)) && (
         <button type="button" className="button button-outline button-wide" onClick={onWallet}>
           <Icon name="wallet" size={17} /> Connect wallet to act
         </button>
@@ -644,9 +681,11 @@ export function RefundDialog({
   program,
   refund,
   address,
+  sponsorRealm,
   onAction,
   onClose,
 }: Context & { refund: Claim }) {
+  const daoRecipient = sponsorRealm && refund.recipient === program.sponsor
   return (
     <Dialog title="Sponsor refund" onClose={onClose}>
       <Status tone={refund.paid ? 'green' : 'violet'}>{refund.paid ? 'Paid' : 'Claimable'}</Status>
@@ -655,11 +694,14 @@ export function RefundDialog({
           { label: 'Recipient', value: <Address address={refund.recipient} /> },
           {
             label: 'Amount',
-            value: <CoinAmount value={refund.amount} />,
+            value: <ProgramAmount value={refund.amount} program={program} />,
           },
         ]}
       />
-      {!refund.paid && address === refund.recipient && (
+      {!refund.paid && daoRecipient && (
+        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Claim through the DAO sponsor realm <Icon name="external" size={15} /></a>
+      )}
+      {!refund.paid && address === refund.recipient && !daoRecipient && (
         <button
           type="button"
           className="button button-wide"
@@ -668,7 +710,7 @@ export function RefundDialog({
               treasuryAction(
                 program,
                 'Withdraw refund',
-                `Withdraw ${formatAmount(refund.amount)} ugnot to the program sponsor.`,
+                `Withdraw ${formatProgramAmount(refund.amount, program)} to the program sponsor.`,
                 'Withdraw',
                 [program.id, 'refund', '0'],
               ),

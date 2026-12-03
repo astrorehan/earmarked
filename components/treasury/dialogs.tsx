@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, Status } from '@/components/ui'
-import { MAX_MEMO_BYTES, readFields, V3_POLICY_PRESETS, type Action, type Field } from '@/lib/actions'
+import { MAX_MEMO_BYTES, readFields, type Action, type Field } from '@/lib/actions'
 import {
   ADENA_URL,
   CHAIN_ID,
   CURRENT_RELEASE,
   DEMO,
   FAUCET_URL,
+  explorerPath,
   formatAmount,
   formatBlocksDuration,
   formatGnot,
@@ -32,9 +33,11 @@ import {
   adena,
   connectWallet,
   gnokeyCommand,
-  signCall,
+  signBatch,
   switchToOnyx,
+  tokenFundingCalls,
   type Receipt,
+  type TokenFundingState,
   type WalletAccount,
 } from '@/lib/wallet'
 import { readTreasury, useTreasuryRead } from './read'
@@ -44,6 +47,8 @@ import { EmptyState, Skeleton } from './states'
 
 const fieldLengths: Partial<Record<Field['kind'], number>> = {
   address: 40,
+  addresses: 320,
+  asset: 274,
   digest: 64,
   text: MAX_MEMO_BYTES,
   lane: 32,
@@ -107,7 +112,7 @@ export function SelectProgramDialog({
           {RELEASES.map((version) => (
             <option key={version} value={version}>
               v{version}
-              {version === CURRENT_RELEASE ? ' · Current' : version === '3' ? ' · Next / Custom' : ' · Archive'}
+              {version === CURRENT_RELEASE ? ' · Current' : ' · Archive'}
             </option>
           ))}
         </select>
@@ -391,6 +396,7 @@ export function ActionDialog({
   const [error, setError] = useState('')
   const [command, setCommand] = useState('')
   const [commandMessage, setCommandMessage] = useState('')
+  const [commandError, setCommandError] = useState('')
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -398,23 +404,41 @@ export function ActionDialog({
   const fieldId = useId()
   const fields = action.fields ?? []
   const advanced = fields.filter((field) => field.kind === 'realm')
+  const token = action.tokenFunding
+  const tokenQuery = token ? new URLSearchParams({
+    view: 'token-funding', release: '4', program: token.program, address: account.address,
+  }).toString() : null
+  const funding = useTreasuryRead<TokenFundingState>(tokenQuery)
+  const assetField = fields.find(({ kind }) => kind === 'asset')
 
   const updateCommand = useCallback(() => {
     if (!formRef.current || !commandDetails.current?.open) return
     setCommandMessage('')
+    setCommandError('')
+    let call
     try {
-      const call = action.prepare(readFields(new FormData(formRef.current), action.fields ?? []))
-      setCommand(gnokeyCommand(call, account.address))
+      call = action.prepare(readFields(new FormData(formRef.current), action.fields ?? []))
     } catch {
       setCommand('')
+      return
     }
-  }, [action, account.address])
+    try {
+      if (token && !funding.data) throw new Error(funding.error ?? 'Reading the token allowance…')
+      const calls = token && funding.data ? tokenFundingCalls(call, token.asset, funding.data) : [call]
+      setCommand(calls.map((entry) => gnokeyCommand(entry, account.address)).join(' &&\n'))
+    } catch (error) {
+      setCommand('')
+      setCommandError(error instanceof Error ? error.message : 'The command could not be prepared.')
+    }
+  }, [action, account.address, funding.data, funding.error, token])
+
+  useEffect(updateCommand, [updateCommand])
 
   function updateForm() {
     if (!formRef.current) return
     const form = new FormData(formRef.current)
     setFieldValues(Object.fromEntries(fields
-      .filter(({ kind }) => kind === 'amount' || kind === 'blocks')
+      .filter(({ kind }) => kind === 'amount' || kind === 'blocks' || kind === 'asset')
       .map(({ name }) => [name, String(form.get(name) ?? '')]),
     ))
     updateCommand()
@@ -437,8 +461,11 @@ export function ActionDialog({
   function renderField(field: Field) {
     const id = `${fieldId}-${field.name}`
     const value = (fieldValues[field.name] ?? field.defaultValue ?? '').trim()
+    const unit = assetField
+      ? (fieldValues[assetField.name] ?? assetField.defaultValue ?? '').trim()
+      : field.unit ?? 'ugnot'
     let preview: string | undefined
-    if (field.kind === 'amount' && isNonNegativeInt64(value)) preview = formatGnot(value)
+    if (field.kind === 'amount' && unit === 'ugnot' && isNonNegativeInt64(value)) preview = formatGnot(value)
     if (field.kind === 'blocks' && isPositiveInt64(value)) preview = `${formatBlocksDuration(value)} at ~2.5s/block`
 
     return (
@@ -459,10 +486,10 @@ export function ActionDialog({
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
         {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
-        {field.min && <small className="muted">Minimum {formatAmount(field.min)} blocks</small>}
+        {field.min && <small className="muted">Minimum {formatAmount(field.min)}{field.kind === 'blocks' && ' blocks'}</small>}
         {field.max && (
           <small className="muted">
-            Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ' ugnot' : ''}
+            Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ` ${unit}` : ''}
           </small>
         )}
       </label>
@@ -479,7 +506,7 @@ export function ActionDialog({
       )
       pending.current = true
       setBusy(true)
-      if (call.method === 'CreateProgram' && call.release !== '3') {
+      if (call.method === 'CreateProgram' && (call.release === '1' || call.release === '2')) {
         await Promise.all(
           LANES.map((lane, index) => {
             const path = call.args[index]
@@ -499,7 +526,10 @@ export function ActionDialog({
         const [, lane, path] = call.args
         await readTreasury(new URLSearchParams({ view: 'adapter', release: call.release, lane, path }).toString())
       }
-      onComplete(await signCall(call, account.address))
+      const calls = token && tokenQuery
+        ? tokenFundingCalls(call, token.asset, await readTreasury<TokenFundingState>(tokenQuery))
+        : [call]
+      onComplete(await signBatch(calls, account.address))
     } catch (error) {
       setError(error instanceof Error ? error.message : 'The transaction could not be signed.')
     } finally {
@@ -511,19 +541,30 @@ export function ActionDialog({
   return (
     <Dialog title={action.title} onClose={onClose} busy={busy}>
       <p className="dialog-intro">{action.description}</p>
+      {token && funding.data && (
+        <p className="muted">
+          Treasury allowance {formatAmount(funding.data.allowance)} {funding.data.asset}.{funding.data.approvalMethod
+            ? ' Adena will include an approval if this payment needs more allowance.' : ' Approve any additional allowance through the token realm.'}{' '}
+          {funding.data.tokenRealm && (
+            <a className="quiet-link" href={explorerPath(funding.data.tokenRealm)}>
+              View token realm <Icon name="external" size={15} />
+            </a>
+          )}
+        </p>
+      )}
       <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
             {action.title === 'Create a program'
               ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample program settings' : 'Fill sample caps and block windows'
-              : 'Use 1 test GNOT'}
+              : fields.length === 1 && fields[0].unit === 'ugnot' ? 'Use 1 test GNOT' : 'Fill sample amounts'}
           </button>
         )}
-        {action.title === 'Add a policy' && (
+        {action.presets?.length ? (
           <div className="action-presets" role="group" aria-label="Policy presets">
             <p className="label-mono" aria-hidden="true">Policy presets</p>
             <div className="dialog-shortcuts">
-              {V3_POLICY_PRESETS.map(({ id, label, lane, path, periodCap, itemCap, canBreachFloor }) => (
+              {action.presets.map(({ id, label, lane, path, periodCap, itemCap, canBreachFloor }) => (
                 <button
                   key={id}
                   className="button button-small button-outline"
@@ -536,7 +577,7 @@ export function ActionDialog({
               ))}
             </div>
           </div>
-        )}
+        ) : null}
         {fields
           .filter((field) => field.kind !== 'realm')
           .map((field) =>
@@ -623,7 +664,7 @@ export function ActionDialog({
               </button>
               <span aria-live="polite">{commandMessage}</span>
             </>
-          ) : <p className="muted">Complete the action fields to build the command.</p>}
+          ) : <p className="muted">{commandError || 'Complete the action fields to build the command.'}</p>}
         </details>
         <div className="dialog-footer">
           <button className="button button-wide" disabled={busy} type="submit">

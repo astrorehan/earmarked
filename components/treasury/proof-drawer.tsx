@@ -75,14 +75,16 @@ export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => vo
       )}
       {data?.error && <p className="form-error" role="alert">{data.error}</p>}
       {data && data.transfers.length > 0 && (
-        <section className="proof-transfers" aria-label="Bank and ledger transfers">
+        <section className="proof-transfers" aria-label="Transaction movements">
           {data.transfers.map((transfer, index) => (
             <div className="proof-transfer" key={index}>
               <span className="candy-tile candy-green"><Icon name="bank" /></span>
               <div>
-                <p className="label-mono">{transfer.source === 'bank' ? 'Bank transfer' : 'Ledger transfer event'}</p>
+                <p className="label-mono">{
+                  transfer.source === 'bank' ? 'Bank transfer' : transfer.source === 'grc20' ? 'GRC20 transfer' : 'Treasury ledger event'
+                }</p>
                 <strong>
-                  {formatAmount(transfer.amount)} {transfer.denom}
+                  {formatAmount(transfer.amount)} {transfer.denom ?? '· Asset unknown'}
                   {transfer.denom === 'ugnot' && ` (${formatGnot(transfer.amount)})`}
                 </strong>
                 {transfer.sender && <p>From <code>{transfer.sender}</code></p>}

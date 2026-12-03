@@ -1,15 +1,38 @@
 import { bech32 } from 'bech32'
-import { CHAIN_ID, isPositiveInt64, normalizeHash, realms, RPC_URL, type Release } from './budget'
+import { CHAIN_ID, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
+import { isBankDenom } from './assets'
 
 export type Call = {
   realm: string
   method: string
   args: string[]
   amount?: string
+  denom?: string
   release: Release
   program?: string
 }
 export type WalletAccount = { address: string; chainId: string }
+
+export type TokenFundingState = {
+  asset: string
+  allowance: string
+  spender: string
+  tokenRealm?: string
+  approvalMethod?: 'Approve' | 'Allow'
+}
+
+export function tokenFundingCalls(call: Call, asset: string, state: TokenFundingState): Call[] {
+  const amount = call.args[1]
+  if (call.release !== '4' || (call.method !== 'OpenToken' && call.method !== 'FundToken') ||
+    state.asset !== asset || !isNonNegativeInt64(state.allowance) || !isPositiveInt64(amount)) {
+    throw new Error('The token funding details changed. Reopen the action to refresh them.')
+  }
+  if (BigInt(state.allowance) >= BigInt(amount)) return [call]
+  if (!state.tokenRealm || !isOnyxRealmPath(state.tokenRealm) || !state.approvalMethod || !isAddress(state.spender)) {
+    throw new Error(`Approve ${amount} units of ${asset} for ${state.spender} through the token realm, then try again.`)
+  }
+  return [{ realm: state.tokenRealm, method: state.approvalMethod, args: [state.spender, amount], release: call.release }, call]
+}
 
 const lightMethods = new Set(['Vote', 'Decide', 'Veto', 'Withdraw', 'Expire', 'Settle'])
 
@@ -23,8 +46,17 @@ function gasForCall({ method }: Call) {
   return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
 }
 
+function attachedCoins(call: Call) {
+  if (call.amount === undefined) return ''
+  const denom = call.denom ?? (call.release === '4' ? undefined : 'ugnot')
+  if (!isPositiveInt64(call.amount) || !denom || !isBankDenom(denom) || (call.release === '4' && denom.startsWith('grc20:')))
+    throw new Error('Enter a positive amount of the program’s bank asset.')
+  return `${call.amount}${denom}`
+}
+
 export function gnokeyCommand(call: Call, address: string) {
   const { gasFee, gasWanted, maxDeposit } = gasForCall(call)
+  const send = attachedCoins(call)
   // Free-form text must reach gnokey as one literal argument in a POSIX shell.
   const quote = (value: string) => /^[a-zA-Z0-9_./-]+$/.test(value)
     ? value
@@ -33,15 +65,15 @@ export function gnokeyCommand(call: Call, address: string) {
     'gnokey maketx call',
     `-remote ${RPC_URL}`,
     `-chainid ${CHAIN_ID}`,
-    `-pkgpath ${call.realm}`,
-    `-func ${call.method}`,
+    `-pkgpath ${quote(call.realm)}`,
+    `-func ${quote(call.method)}`,
     ...call.args.map((arg) => `-args ${quote(arg)}`),
     `-gas-fee ${gasFee}ugnot`,
     `-gas-wanted ${gasWanted}`,
     `-max-deposit ${maxDeposit}`,
-    ...(call.amount ? [`-send ${call.amount}ugnot`] : []),
+    ...(send ? [`-send ${quote(send)}`] : []),
     '-broadcast=true',
-    address,
+    quote(address),
   ].join(' ')
 }
 
@@ -125,6 +157,22 @@ export function isAddress(input: string) {
   return decoded?.prefix === 'g' && decoded.words.length === 32
 }
 
+export function isOnyxRealmPath(path: string) {
+  return path.length <= 256 && /^gno\.land\/r(?:\/[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*){2,}$/.test(path)
+}
+
+const exampleDaoRealm = realms('4').treasury.replace('/treasury/v4', '/dao_sponsor/v1')
+const exampleDaoAddress = 'g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs'
+
+export async function verifiedSponsorRealm({ release, sponsor, sponsorRealm }: Pick<Program, 'release' | 'sponsor' | 'sponsorRealm'>) {
+  if (release !== '4') return
+  const path = sponsor === exampleDaoAddress ? exampleDaoRealm : sponsorRealm
+  if (!path || !isOnyxRealmPath(path)) return
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pkgPath:${path}`))
+  const derived = bech32.encode('g', bech32.toWords(new Uint8Array(digest, 0, 20)))
+  if (derived === sponsor) return path
+}
+
 export async function readWallet(): Promise<WalletAccount> {
   const wallet = requireWallet()
   const account = check(await wallet.GetAccount(), 'Unlock Adena and connect your wallet.')
@@ -158,7 +206,7 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
 }
 
 export async function signBatch(calls: Call[], expectedAddress: string): Promise<Receipt> {
-  const receiptCall = calls.find(({ method }) => method === 'CreateProgram') ?? calls[0]
+  const receiptCall = calls.find(({ method }) => ['CreateProgram', 'OpenToken', 'FundToken'].includes(method)) ?? calls[0]
   if (!receiptCall) throw new Error('Choose at least one action to sign.')
 
   let gasFee = 0
@@ -171,7 +219,7 @@ export async function signBatch(calls: Call[], expectedAddress: string): Promise
       type: '/vm.m_call' as const,
       value: {
         caller: expectedAddress,
-        send: call.amount ? `${call.amount}ugnot` : '',
+        send: attachedCoins(call),
         max_deposit: budget.maxDeposit,
         pkg_path: call.realm,
         func: call.method,

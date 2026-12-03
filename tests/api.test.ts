@@ -122,9 +122,10 @@ test('transaction lookup reports pending and discovers a confirmed v2 program by
 })
 
 test('proof endpoint decodes native Onyx bank and Gno events without counting a payout twice', async (t) => {
+  const treasury = 'g1fwl2pd8ry93x37esz7qpvekxng5553ry6pn45x'
   const bank = {
     '@type': '/bank.TransferEvent',
-    from: sponsor,
+    from: treasury,
     to: clerk,
     coins: '600000ugnot',
   }
@@ -132,7 +133,10 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
     '@type': '/tm.Event',
     type: 'Withdrawn',
     pkg_path: realms('2').treasury,
-    attrs: [{ key: 'recipient', value: clerk }, { key: 'amount', value: '600000' }],
+    attrs: [
+      { key: 'program', value: '1' }, { key: 'lane', value: 'maintenance' }, { key: 'item', value: '1' },
+      { key: 'recipient', value: clerk }, { key: 'amount', value: '600000' },
+    ],
   }
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     assert.equal(String(input), transactionLink(DEMO.payoutTx))
@@ -155,7 +159,7 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
     type: 'Withdrawn', pkg_path: realms('2').treasury, attrs: withdrawal.attrs,
   })
   assert.deepEqual(result.transfers, [{
-    source: 'bank', amount: '600000', denom: 'ugnot', sender: sponsor, recipient: clerk,
+    source: 'bank', amount: '600000', denom: 'ugnot', sender: treasury, recipient: clerk,
   }])
 })
 
@@ -260,6 +264,139 @@ test('proof endpoint matches each bank movement once and retains a distinct tran
   ])
 })
 
+const creditsToken = 'gno.land/r/example/credits/v1.CRED.0000000'
+
+function movementEvent(type: string, attrs: Record<string, string>, pkg_path = realms('4').treasury) {
+  return { type, pkg_path, attrs: Object.entries(attrs).map(([key, value]) => ({ key, value })) }
+}
+
+function withdrawal(program: string, amount: string, recipient: string, lane = 'grants') {
+  return movementEvent('Withdrawn', { program, amount, recipient, lane, item: lane === 'refund' ? '0' : '1' })
+}
+
+function payoutBank(denom: string, recipient: string, sender = treasuryV4Address) {
+  return { '@type': '/bank.TransferEvent', from: sender, to: recipient, coins: `125${denom}` }
+}
+
+function proofResult(Events: unknown[]) {
+  return Response.json({ result: { height: '1562815', tx_result: { ResponseBase: { Events } } } })
+}
+
+test('v4 proof reports a bank payout and sponsor refund in the bank asset, once each', async (t) => {
+  const denom = '/gno.land/r/example/credits:credit'
+  const hash = '34'.repeat(32)
+  const payment = payoutBank(denom, clerk)
+  const refund = payoutBank(denom, sponsor)
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (String(input) === transactionLink(hash)) return proofResult([
+      payment, withdrawal('2', '125', clerk), refund, withdrawal('2', '125', sponsor, 'refund'),
+    ])
+    assert.equal(rpcInput(input).data, `${realms('4').treasury}.GetProgram(2).Asset`)
+    return qeval(gnoString(denom))
+  })
+  const result = await (await request(`view=proof&hash=${hash}`)).json()
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.deepEqual(result.transfers, [clerk, sponsor].map((recipient) => ({
+    source: 'bank', amount: '125', denom, sender: treasuryV4Address, recipient,
+  })))
+})
+
+test('v4 proof correlates duplicate amounts by program asset and endpoints', async (t) => {
+  const hash = '35'.repeat(32)
+  const decoy = payoutBank('uother', observer)
+  const second = payoutBank('ugnot', clerk)
+  const first = payoutBank('uother', clerk)
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (String(input) === transactionLink(hash)) return proofResult([
+      decoy, second, first, withdrawal('8', '125', clerk), withdrawal('2', '125', clerk),
+    ])
+    const { data } = rpcInput(input)
+    if (data === `${realms('4').treasury}.GetProgram(8).Asset`) return qeval(gnoString('uother'))
+    assert.equal(data, `${realms('4').treasury}.GetProgram(2).Asset`)
+    return qeval(gnoString('ugnot'))
+  })
+  const result = await (await request(`view=proof&hash=${hash}`)).json()
+  assert.equal(fetch.mock.callCount(), 3)
+  assert.deepEqual(result.transfers, [
+    { source: 'bank', amount: '125', denom: 'uother', sender: treasuryV4Address, recipient: observer },
+    { source: 'bank', amount: '125', denom: 'ugnot', sender: treasuryV4Address, recipient: clerk },
+    { source: 'bank', amount: '125', denom: 'uother', sender: treasuryV4Address, recipient: clerk },
+  ])
+})
+
+test('v4 proof verifies GRC20 payouts and refunds against the registered token ID', async (t) => {
+  const hash = '36'.repeat(32)
+  const transfer = (to: string, path = 'gno.land/p/nt/grc20/v0') => movementEvent('Transfer', {
+    token: creditsToken, value: '125', from: treasuryV4Address, to,
+  }, path)
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (String(input) === transactionLink(hash)) return proofResult([
+      transfer(clerk), withdrawal('6', '125', clerk),
+      transfer(clerk, 'gno.land/r/example/credits/v1'),
+      transfer(sponsor), withdrawal('6', '125', sponsor, 'refund'),
+    ])
+    const { data } = rpcInput(input)
+    if (data === `${realms('4').treasury}.GetProgram(6).Asset`) return qeval(gnoString('grc20:credits'))
+    assert.equal(data, `${realms('4').treasury}.GetTokenMetadata("credits").ID`)
+    return qeval(gnoString(creditsToken))
+  })
+  const result = await (await request(`view=proof&hash=${hash}`)).json()
+  assert.equal(fetch.mock.callCount(), 3)
+  assert.deepEqual(result.transfers, [clerk, sponsor].map((recipient) => ({
+    source: 'grc20', amount: '125', denom: 'grc20:credits', sender: treasuryV4Address, recipient,
+  })))
+})
+
+test('v4 proof distinguishes verified bank, ledger metadata and unknown asset evidence', async (t) => {
+  const hash = '37'.repeat(32)
+  const otherProgram = movementEvent('ProgramCreated', { program: '8', asset: 'ugnot' }, realms('3').treasury)
+  const unrelated = payoutBank('ugnot', officer, observer)
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (String(input) === transactionLink(hash)) return proofResult([
+      payoutBank('uother', clerk), withdrawal('4', '125', clerk),
+      otherProgram, unrelated, withdrawal('8', '125', officer),
+      withdrawal('6', '125', sponsor, 'refund'),
+    ])
+    const { data } = rpcInput(input)
+    if (data === `${realms('4').treasury}.GetProgram(6).Asset`) return qeval(gnoString('grc20:credits'))
+    return new Response(null, { status: 503 })
+  })
+  const result = await (await request(`view=proof&hash=${hash}`)).json()
+  assert.deepEqual(result.transfers, [
+    { source: 'bank', amount: '125', denom: 'uother', sender: treasuryV4Address, recipient: clerk },
+    { source: 'bank', amount: '125', denom: 'ugnot', sender: observer, recipient: officer },
+    { source: 'ledger', amount: '125', sender: treasuryV4Address, recipient: officer },
+    { source: 'ledger', amount: '125', denom: 'grc20:credits', sender: treasuryV4Address, recipient: sponsor },
+  ])
+})
+
+test('token funding reads the exact registered token and resolves its callable approval', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { path, data } = rpcInput(input)
+    if (path === 'vm/qeval_json') {
+      assert.ok(data.startsWith(`${realms('4').treasury}.func()`))
+      assert.match(data, /GetProgram\(6\)\.Asset/)
+      assert.match(data, /GetRegisteredToken\(asset\[6:\]\)/)
+      assert.ok(data.includes(`token.Allowance(address("${observer}"), address("${treasuryV4Address}"))`))
+      return qeval(gnoString('grc20:credits'), gnoString(creditsToken), gnoNumber(19))
+    }
+    assert.equal(path, 'vm/qfuncs')
+    assert.equal(data, 'gno.land/r/example/credits/v1')
+    return rpcData([
+      { FuncName: 'Approve', Params: [{ Type: 'realm' }, { Type: 'string' }, { Type: 'string' }] },
+      { FuncName: 'Allow', Params: [{ Type: 'interface { PkgPath func() string }' }, { Type: 'string' }, { Type: 'int64' }] },
+    ])
+  })
+  const response = await request(`view=token-funding&release=4&program=6&address=${observer}`)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.deepEqual(await response.json(), {
+    asset: 'grc20:credits', allowance: '19', spender: treasuryV4Address,
+    tokenRealm: 'gno.land/r/example/credits/v1', approvalMethod: 'Allow',
+  })
+})
+
 test('proof endpoint reads base64 ABCI attributes and labels unmatched funding as a ledger event', async (t) => {
   const encode = (text: string) => Buffer.from(text).toString('base64')
   t.mock.method(globalThis, 'fetch', async () => Response.json({
@@ -288,7 +425,7 @@ test('proof endpoint reads base64 ABCI attributes and labels unmatched funding a
   assert.deepEqual(result.transfers, [
     { source: 'bank', amount: '10', denom: 'ugnot', sender: clerk, recipient: officer },
     { source: 'bank', amount: '2', denom: 'uother', sender: clerk, recipient: officer },
-    { source: 'ledger', amount: '1000000', denom: 'ugnot', sender: sponsor },
+    { source: 'ledger', amount: '1000000', denom: 'ugnot', sender: sponsor, recipient: 'g1ad7svdx3f9fh09ypyp980pf2tl472n336cgt3s' },
   ])
 })
 
@@ -960,10 +1097,12 @@ test('concurrent identical VM reads share fetches and a failed read can be retri
 test('API rejects malformed view parameters before querying Onyx', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected Onyx request'))
   for (const query of [
-    'release=4',
+    'release=5',
     'release=3&program=0',
     'view=transaction&hash=wrong',
     'view=balance&address=g1bad',
+    'view=token-funding&release=4&address=g1bad',
+    `view=token-funding&release=3&address=${officer}`,
     'view=directory&before=0',
     `view=wallet-programs&address=${officer}&height=1552700`,
     'view=history&height=1552700&index=-1',

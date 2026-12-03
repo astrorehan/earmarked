@@ -1,0 +1,281 @@
+import { expect, test, type Page } from '@playwright/test'
+import { CHAIN_ID, realms, shortenAddress, transactionLink, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+
+const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
+const officer = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
+const payee = 'g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt'
+const treasury = 'g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm'
+const dao = 'g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs'
+const paths = realms('4')
+const proof = 'd1'.repeat(32)
+const receiptHash = 'ad'.repeat(32)
+const expense: Reservation = {
+  id: '1', lane: 'travel', recipient: payee, amount: '125', status: 'reserved', period: '0', deadline: '180',
+  canExpire: false, paid: false,
+}
+const lane = {
+  lane: 'travel', path: paths.reimbursements, registered: false, periodCap: '500', itemCap: '300', used: '0',
+  address: treasury, canBreachFloor: false, pendingPeriodCap: '0', pendingItemCap: '0', pendingCapsETA: '0',
+}
+type Message = { caller: string; send: string; pkg_path: string; func: string; args: string[] }
+
+function workspace() {
+  return {
+    height: '150', refund: null, activity: {} as Workspace['activity'],
+    program: {
+      id: '9', release: '4' as const, title: 'Travel budget', sponsor, status: 'draft' as ProgramStatus,
+      asset: 'uother', assetSymbol: 'uother', assetDecimals: 0, govDelay: '0', pendingSponsor: '', pendingFloor: '0', pendingFloorETA: '0',
+      startHeight: '0', issueEndHeight: '0', issueClosedHeight: '0', currentHeight: '150',
+      periodBlocks: '300', maxHoldBlocks: '300', period: '0', activeReservations: '0', reserveFloor: '0', pruned: false,
+      balance: { funded: '0', available: '0', reserved: '0', claimable: '0', paid: '0' },
+      policies: {}, policyList: [] as (typeof lane)[],
+    },
+  }
+}
+
+async function stubWallet(page: Page, address: string) {
+  await page.addInitScript(({ address, chainId }) => {
+    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    const provider = {
+      address,
+      GetNetwork: () => ({ status: 'success', data: { chainId } }),
+      GetAccount: () => ({ status: 'success', data: { chainId, address: provider.address } }),
+      DoContract: async (tx: unknown) => {
+        const response = await fetch('/wallet-fixture', { method: 'POST', body: JSON.stringify(tx) })
+        return response.json()
+      },
+    }
+    Object.assign(window, { adena: provider })
+  }, { address, chainId: CHAIN_ID })
+}
+
+async function useWallet(page: Page, address: string) {
+  await page.evaluate((address) => {
+    const { adena } = window as unknown as { adena: { address: string } }
+    adena.address = address
+    window.dispatchEvent(new Event('focus'))
+  }, address)
+  await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
+}
+
+test('v4 wallet follows a non-ugnot budget from creation to withdrawal and receipt', async ({ page }) => {
+  await stubWallet(page, sponsor)
+  const current = workspace()
+  const submitted: Message[] = []
+  let item = { ...expense }
+  await page.route('**/wallet-fixture', async (route) => {
+    const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
+    const [{ value: call }] = messages
+    submitted.push(call)
+    switch (call.func) {
+      case 'AddPolicy':
+        current.program.policyList = [{ ...lane }]
+        break
+      case 'Configure':
+        current.program.policyList = [{ ...lane, registered: true }]
+        break
+      case 'Open':
+        Object.assign(current.program, { status: 'active', startHeight: '150', issueEndHeight: '1950' })
+        Object.assign(current.program.balance, { funded: '600', available: '600' })
+        break
+      case 'Fund':
+        Object.assign(current.program.balance, { funded: '750', available: '750' })
+        break
+      case 'SubmitExpense':
+        current.program.activeReservations = '1'
+        current.activity.travel = { items: [item], next: null }
+        Object.assign(current.program.balance, { available: '625', reserved: '125' })
+        break
+      case 'Decide':
+        current.program.activeReservations = '0'
+        item = { ...item, status: 'approved' }
+        current.activity.travel.items = [item]
+        Object.assign(current.program.balance, { reserved: '0', claimable: '125' })
+        break
+      case 'Withdraw':
+        item = { ...item, paid: true }
+        current.activity.travel.items = [item]
+        Object.assign(current.program.balance, { claimable: '0', paid: '125' })
+        break
+    }
+    const Events = call.func === 'CreateProgram'
+      ? [{ type: 'ProgramCreated', pkg_path: paths.treasury, attrs: [{ key: 'program', value: '9' }] }]
+      : []
+    const hash = call.func === 'Withdraw' ? receiptHash : submitted.length.toString(16).padStart(64, '0')
+    await route.fulfill({ json: { status: 'success', data: { hash, deliver_tx: { ResponseBase: { Events } } } } })
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    if (view === 'proof') {
+      const hash = query.get('hash')!
+      const transfers = hash === receiptHash ? [{ source: 'bank', amount: '125', denom: 'uother', sender: treasury, recipient: payee }]
+        : [{ source: 'ledger', amount: '125', sender: treasury, recipient: payee }]
+      await route.fulfill({ json: { hash, height: '160', status: 'success', rawRpcUrl: transactionLink(hash), events: [], transfers } })
+      return
+    }
+    if (view === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (view === 'item') {
+      await route.fulfill({ json: { evidence: proof, votes: [item.status === 'reserved' ? '' : 'approved'], reservation: item } })
+      return
+    }
+    if (view === 'adapter') { await route.fulfill({ json: { valid: true } }); return }
+    if (view === 'activity') { await route.fulfill({ json: current.activity.travel ?? { items: [], next: null } }); return }
+    await route.fulfill({ json: query.get('program') === '9' ? current : {
+      ...current, program: { ...current.program, id: '1', status: 'closed', title: 'Previous program' },
+    } })
+  })
+
+  await page.goto('/treasury?program=1&release=4')
+  const dialog = page.getByRole('dialog')
+  const sign = async () => {
+    await dialog.getByRole('button', { name: 'Review in Adena' }).click()
+    await expect(dialog).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Create a program' }).click()
+  await dialog.getByRole('button', { name: 'Fill sample program settings' }).click()
+  await dialog.getByLabel('Program title').fill('Travel budget')
+  await dialog.getByLabel('Asset (bank denom or grc20:key)').fill('uother')
+  await dialog.getByLabel('Protected reserve floor (asset units)').fill('0')
+  await sign()
+  await page.getByRole('button', { name: 'Open program #9' }).click()
+  await page.getByRole('button', { name: 'Add a policy' }).click()
+  await dialog.getByRole('button', { name: 'Reimbursements · Dual-Control' }).click()
+  await dialog.getByLabel('Lane name').fill('travel')
+  await dialog.getByLabel('Period cap (uother)').fill('500')
+  await dialog.getByLabel('Item cap (uother)').fill('300')
+  await sign()
+  await page.getByRole('button', { name: 'Configure Travel', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Configure policy' }).click()
+  await dialog.getByLabel('Expense clerk address').fill(clerk)
+  await dialog.getByLabel('Finance officer address').fill(officer)
+  await sign()
+
+  await useWallet(page, payee)
+  await expect(page.getByRole('button', { name: 'Open and fund program' })).toHaveCount(0)
+  await useWallet(page, sponsor)
+  await page.getByRole('button', { name: 'Open and fund program' }).click()
+  await dialog.getByLabel('Amount (uother)').fill('600')
+  await dialog.getByText('Copy gnokey CLI command').click()
+  await expect(dialog.locator('.cli-disclosure code')).toContainText('-send 600uother')
+  await sign()
+
+  await useWallet(page, payee)
+  await page.getByRole('button', { name: 'Add funds' }).click()
+  await dialog.getByLabel('Amount (uother)').fill('150')
+  await sign()
+
+  await useWallet(page, clerk)
+  await page.getByRole('button', { name: 'Submit expense' }).click()
+  await dialog.getByRole('button', { name: 'Submit expense' }).click()
+  await dialog.getByLabel('Recipient address').fill(payee)
+  await dialog.getByLabel('Amount (uother)').fill('125')
+  await dialog.getByLabel('Hold length (blocks)').fill('30')
+  await dialog.getByRole('button', { name: 'Enter a digest manually' }).click()
+  await dialog.getByLabel('Proof digest').fill(proof)
+  await sign()
+  await page.getByRole('button', { name: /Expense #1/ }).click()
+  await expect(dialog.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+
+  await useWallet(page, officer)
+  await dialog.getByRole('button', { name: 'Approve', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Use an externally verified commitment' }).click()
+  await dialog.getByLabel('Commitment verified outside this app').fill(proof)
+  await sign()
+
+  await page.getByRole('button', { name: /Expense #1/ }).click()
+  await expect(dialog.getByRole('button', { name: 'Withdraw payment' })).toHaveCount(0)
+  await useWallet(page, payee)
+  await dialog.getByRole('button', { name: 'Withdraw payment' }).click()
+  await expect(dialog.getByText(/Withdraw 125 uother/)).toBeVisible()
+  await sign()
+  await page.getByRole('link', { name: 'Inspect transaction receipt' }).first().click()
+  await expect(dialog.getByText('125 uother', { exact: true })).toHaveCount(1)
+  await expect(dialog.getByText('Bank transfer', { exact: true })).toBeVisible()
+  expect(submitted.map(({ caller, func, send, pkg_path, args }) => [caller, func, send, pkg_path, args])).toEqual([
+    [sponsor, 'CreateProgram', '', paths.treasury, ['Travel budget', 'uother', '0', '300', '1800', '300', '0']],
+    [sponsor, 'AddPolicy', '', paths.treasury, ['9', 'travel', paths.reimbursements, '500', '300', 'false']],
+    [sponsor, 'Configure', '', paths.reimbursements, ['9', 'travel', clerk, officer]],
+    [sponsor, 'Open', '600uother', paths.treasury, ['9']],
+    [payee, 'Fund', '150uother', paths.treasury, ['9']],
+    [clerk, 'SubmitExpense', '', paths.reimbursements, ['9', 'travel', payee, '125', '30', proof, '']],
+    [officer, 'Decide', '', paths.reimbursements, ['9', 'travel', '1', proof, 'true']],
+    [payee, 'Withdraw', '', paths.treasury, ['9', 'travel', '1']],
+  ])
+})
+
+test('v4 links DAO sponsor actions and blocks v5 finance review by the original clerk', async ({ page }) => {
+  await stubWallet(page, clerk)
+  const current = workspace()
+  const policy = { ...lane, registered: true, path: paths.reimbursements.replace(/\/v4$/, '/v5') }
+  Object.assign(current.program, { sponsor: dao, status: 'active', activeReservations: '1', policyList: [policy] })
+  current.activity.travel = { items: [expense], next: null }
+  let currentOfficer = clerk
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    await route.fulfill({ json: view === 'policy' ? { kind: 'reimbursements', submitter: sponsor, reviewers: [currentOfficer] }
+      : view === 'item' ? { evidence: proof, votes: [''], submittedBy: clerk, reservation: expense }
+      : current })
+  })
+
+  await page.goto('/treasury?program=9&release=4')
+  await expect(page.getByText('DAO sponsor', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Program settings' }).click()
+  const settings = page.getByRole('dialog')
+  await expect(settings.getByRole('link', { name: 'View sponsor realm' })).toHaveAttribute('href', /\/dao_sponsor\/v1$/)
+  await expect(settings.getByRole('button', { name: 'Close issuance' })).toHaveCount(0)
+  await expect(settings.getByRole('button', { name: 'Add funds' })).toBeVisible()
+  await settings.getByRole('button', { name: 'Close dialog' }).click()
+  await page.getByRole('button', { name: /Expense #1/ }).click()
+  const item = page.getByRole('dialog', { name: 'Expense #1' })
+  await expect(item.getByText('Finance officer · ' + shortenAddress(clerk) + ' · You')).toBeVisible()
+  await expect(item.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+
+  currentOfficer = officer
+  await page.reload()
+  await useWallet(page, officer)
+  await expect(item.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
+})
+
+test('v4 previews and signs approval before a token top-up', async ({ page }) => {
+  await stubWallet(page, payee)
+  const current = workspace()
+  const asset = 'grc20:credits'
+  const tokenRealm = 'gno.land/r/example/credits/v1'
+  Object.assign(current.program, { status: 'active', asset, assetSymbol: 'CRED', assetDecimals: 2 })
+  const submitted: Message[][] = []
+  await page.route('**/wallet-fixture', async (route) => {
+    const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
+    submitted.push(messages.map(({ value }) => value))
+    await route.fulfill({ json: { status: 'success', data: { hash: receiptHash, height: '150' } } })
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'token-funding') {
+      expect(Object.fromEntries(query)).toEqual({ view: 'token-funding', release: '4', program: '9', address: payee })
+      await route.fulfill({ json: { asset, tokenRealm, approvalMethod: 'Allow', allowance: '0', spender: treasury } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+  await page.goto('/treasury?program=9&release=4')
+  await page.getByRole('button', { name: 'Add funds' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Amount (grc20:credits)').fill('125')
+  await dialog.getByText('Copy gnokey CLI command').click()
+  const command = dialog.locator('.cli-disclosure code')
+  await expect(command).toContainText(`-func Allow -args ${treasury} -args 125`)
+  await expect(command).toContainText('-func FundToken -args 9 -args 125')
+  await expect(command).not.toContainText(' -send ')
+  await dialog.getByRole('button', { name: 'Review in Adena' }).click()
+  await expect(page.getByText('Transaction confirmed.')).toBeVisible()
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0].map(({ caller, send, func, pkg_path, args }) => [caller, send, func, pkg_path, args])).toEqual([
+    [payee, '', 'Allow', tokenRealm, [treasury, '125']],
+    [payee, '', 'FundToken', paths.treasury, ['9', '125']],
+  ])
+})
