@@ -2,7 +2,7 @@
 
 Verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 
-The current checkout represents the `v4` contract tree. The `v3` deployment source is pinned to the immutable [v3 activation commit](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794), so its hashes are verified against that historical snapshot rather than the current files. Run `node scripts/verify-release-hashes.mjs` from the repository root to check both release manifests.
+On 3 December 2026, `vm/qfile` matched 8 v3 files and 12 v4 files to the Git snapshots below after LF normalization. Run `node scripts/verify-release-hashes.mjs` with full Git history to check the pinned manifests. The public app has its own release verification. [v3 snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [v4 snapshot](https://github.com/astrorehan/shared-budget/tree/7e8e96a4e430602140463dcac8311dc4d2efa899) · [Public smoke results](release-verification.md)
 
 ## Current v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
 
@@ -18,9 +18,9 @@ The current checkout represents the `v4` contract tree. The `v3` deployment sour
 | Custom Policy v1 (Example) | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/custom_policy/v1$source) | [1,562,628](https://rpc.onyx.testnets.gno.land/tx?hash=0x515828edbd5f374e685a095ae47286999393d1ea58c18c9b1a81c75df24f2b6b) |
 | DAO Sponsor v1 (Example) | [Source](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/dao_sponsor/v1$source) | [1,562,722](https://rpc.onyx.testnets.gno.land/tx?hash=0x93ce1ddf9103f81fcfa60d089badaa6223e8bc4d3a346631142cfa4f594ca3c7) |
 
-### v4 Program 1 · Live Active 4-Lane Showcase (`Gno Core Q4 Multi-Lane Grant`)
+### v4 Program 1 · Four-lane showcase (`Gno Core Q4 Multi-Lane Grant`)
 
-Demonstrates **multi-lane policy reuse** (`maintenance/v4` powers BOTH `maintenance` and `security` inside the same program), a **100,000 ugnot protected reserve floor**, **10-block governance timelock (`govDelay = 10`)**, and **open third-party funding** (`1,000,000` sponsor open + `100,000` observer top-up = `1,100,000 ugnot` funded). Currently holds `500,000` (`maintenance`, 1/2 votes) + `100,000` (`security`) reserved, `300,000` (`reimbursements`) paid, and `200,000` available (`100,000` free + `100,000` protected reserve floor).
+The same `maintenance/v4` realm serves the `maintenance` and `security` lanes. The program has a **100,000 ugnot protected reserve floor** and a **10-block governance timelock**. A sponsor deposited 1,000,000 ugnot and a third-party contributor topped up 100,000 ugnot. At the 3 December smoke check, the program was active with **600,000 ugnot reserved**, **300,000 ugnot paid** and **200,000 ugnot available**, including the reserve floor.
 
 - **Live `gnoweb` SVG ledger:** [treasury/v4:1](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1)
 - **Live on-chain `CheckSpend` (FAIL · Reserve floor):** [150,000 ugnot on Reimbursements](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000)
@@ -31,13 +31,13 @@ Demonstrates **multi-lane policy reuse** (`maintenance/v4` powers BOTH `maintena
 | Create program (`ugnot`, 100k floor, 10-block `govDelay`) | [1,562,755](https://rpc.onyx.testnets.gno.land/tx?hash=0x356cb9b6c722586e396b3b224431d6814380423e7a8ad3144a1353dccc9c62a7) |
 | Add 4 lanes (`maintenance` + `security` reusing `maintenance/v4`, `reimbursements`, priority `emergency`) | [1,562,756](https://rpc.onyx.testnets.gno.land/tx?hash=0x69952e26d0caeca5378c0b472f13e53f78c95e547ff05f680387998c9436727f) · [1,562,757](https://rpc.onyx.testnets.gno.land/tx?hash=0x9afe7cdc5f29a67167a324a9855cb39924f19f0443cc0837d72a0299da522b86) · [1,562,758](https://rpc.onyx.testnets.gno.land/tx?hash=0x89bf106e8f4ac7b280190728ba4b6cf49cbae0e31e722b902d82915777406aec) · [1,562,759](https://rpc.onyx.testnets.gno.land/tx?hash=0x5d3e422d22429d402869d1e9afda6751d291273d97841f87646ff762948b9190) |
 | Configure & register all 4 lanes via `cross(cur)` | [1,562,774](https://rpc.onyx.testnets.gno.land/tx?hash=0x7e244fadad213286cb1ad98ab2efc95cd67c9f042a3c424a8d8fac234a7cb0cb) · [1,562,775](https://rpc.onyx.testnets.gno.land/tx?hash=0xb6e65eb3c21bbdc84453d0bd91251ec7b1f03357644d67d520c5aae669e87359) · [1,562,776](https://rpc.onyx.testnets.gno.land/tx?hash=0x9551e673c58271094fde4db8a6648f15fee505ba0e9fca1d4b60fc9e1a2de41c) · [1,562,777](https://rpc.onyx.testnets.gno.land/tx?hash=0x3fec628ec0e62fae5a80899a112633264d60e99a5767f4df47ce747a92fc337e) |
-| Sponsor opens with 1,000,000 ugnot + **third-party `Fund` top-up (100,000 ugnot by observer)** | [1,562,778](https://rpc.onyx.testnets.gno.land/tx?hash=0x3a167008e5b063e68c36d593f2e87aa214f779493ea84e74ecff29ffa0647248) · [1,562,779](https://rpc.onyx.testnets.gno.land/tx?hash=0x67ee1470da74c9186511c09bd44df0a89245eff8cb2a97c84045ada04bd669bd) |
+| Sponsor opens with 1,000,000 ugnot and a contributor adds 100,000 ugnot with `Fund` | [1,562,778](https://rpc.onyx.testnets.gno.land/tx?hash=0x3a167008e5b063e68c36d593f2e87aa214f779493ea84e74ecff29ffa0647248) · [1,562,779](https://rpc.onyx.testnets.gno.land/tx?hash=0x67ee1470da74c9186511c09bd44df0a89245eff8cb2a97c84045ada04bd669bd) |
 | Maintenance Milestone #1 (500k + 1st approval vote) & Security Milestone #1 (100k) | [1,562,780](https://rpc.onyx.testnets.gno.land/tx?hash=0x39a7990c19f33d7f9db88887806e9c30be79370de1553c15b2153d2c479a43ac) · [1,562,781](https://rpc.onyx.testnets.gno.land/tx?hash=0x6e7b6735ea1b4299e646e153665f25c34dbfe01ad3097bcd9b681052bb5e11f9) · [1,562,782](https://rpc.onyx.testnets.gno.land/tx?hash=0x860740fe891adc8f6d37b3d790ab57db59b9f16e2b3108085a86d6dcd4e18d20) |
 | Expense #1 (300k): submit → finance approve → recipient withdraw | [1,562,783](https://rpc.onyx.testnets.gno.land/tx?hash=0x0cf6e45394124876e8d90683bef2bf27a72dd62300161b6f455dc9781e017148) · [1,562,784](https://rpc.onyx.testnets.gno.land/tx?hash=0x4e5cdcf0874da81e329cd1b58a4c7b57adb623ecbb9554acb17f0f1274a097eb) · [1,562,785](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) |
 
-### v4 Program 2 · Full Audit & 4-Realm Storage Reclamation (`-40,068 bytes` / `4.01 GNOT` refunded)
+### v4 Program 2 · Settled audit and storage reclamation
 
-Executes 2-of-3 quorum payout (`500k`), dual-control payout (`300k`), 1–1 deadlock auto-release (`100k`), Guardian veto (`150k`, `-865 B` refunded), Emergency floor breach + permissionless settlement (`150k`), cutoff-frozen `ClosedPeriod = 0`, sponsor refund (`50k`), and **`PruneClosed` across ALL FOUR realms live on Onyx**, reclaiming **`40,068 bytes` (`4,006,800 ugnot` / `4.0068 GNOT`)** in storage deposits! [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:2)
+The program records a 500,000 ugnot quorum payout, a 300,000 ugnot dual-control payout, a 1–1 deadlock release, a Guardian veto, a 150,000 ugnot Emergency payout after permissionless settlement, and a 50,000 ugnot sponsor refund. Its `ClosedPeriod` is 0. The four `PruneClosed` receipts below contain `StorageUnlockEvent` records totaling **40,068 bytes freed** and **4,006,800 ugnot refunded (4.0068 GNOT)**. The local integration fixture reclaimed **67,531 bytes** and refunded **6.7531 GNOT**. [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:2) · [Local fixture](../test_local.py)
 
 | Action | Onyx block and transaction |
 | --- | ---: |
@@ -51,9 +51,9 @@ Executes 2-of-3 quorum payout (`500k`), dual-control payout (`300k`), 1–1 dead
 | **`reimbursements/v4.PruneClosed(2, "reimbursements")` (`-2,771 B` / `0.2771 GNOT` refunded)** | [1,562,818](https://rpc.onyx.testnets.gno.land/tx?hash=0xe70b2f354c25f3fe77c3915756dc8d62c963eb33ea2b7a22612b2bb14cd0d1ec) |
 | **`optimistic/v4.PruneClosed(2, "emergency")` (`-6,050 B` / `0.6050 GNOT` refunded)** | [1,562,819](https://rpc.onyx.testnets.gno.land/tx?hash=0x8950de0a17abb25bb9831fae70f141adba35f65081e9325bfb9ead24f09d6be5) |
 
-### v4 Program 3 · Live DAO Realm Sponsorship (`DAO Core Engineering Pool`)
+### v4 Program 3 · DAO realm sponsorship (`DAO Core Engineering Pool`)
 
-Proves real realm-to-realm DAO sponsorship on Onyx: `dao_sponsor/v1` (`g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs`) creates Program #3, configures `maintenance/v4`, funds `250,000 ugnot` atomically via `treasury.OpenFromBanker` (`banker.IsCanonical`), and rotates the lane coordinator (`RotateCoordinator`) via `cross(cur)`. [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:3)
+The `dao_sponsor/v1` realm (`g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs`) created Program #3, configured `maintenance/v4` and funded it with **250,000 ugnot** through `treasury.OpenFromBanker` in one transaction. The realm then rotated the Maintenance coordinator. The issuance window ended at block **1,563,821**. On 3 December, `GetProgram(3).Status` returned **`issuance_closed`** and the ledger still named the DAO realm as sponsor. [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:3)
 
 | Action | Onyx block and transaction |
 | --- | ---: |
@@ -61,26 +61,28 @@ Proves real realm-to-realm DAO sponsorship on Onyx: `dao_sponsor/v1` (`g1kfjhxtl
 | `dao_sponsor/v1.CreateAndOpen` (creates Program #3, pins `maintenance/v4`, calls `OpenFromBanker`) | [1,562,821](https://rpc.onyx.testnets.gno.land/tx?hash=0x955ee80d11011cb846f1a84a25036821d839fe4fa10d409f10b1b8f6e4b34a06) |
 | `dao_sponsor/v1.RotateCoordinator` (DAO realm rotates Maintenance coordinator) | [1,562,822](https://rpc.onyx.testnets.gno.land/tx?hash=0x1a115a85ab8c8359fec9b281879ba378b4acec61a5226a7de7d932e1a0ea8ff7) |
 
-After all three `v4` programs, `treasury/v4.GetTreasuryBalance()` returns `(1050000 int64, 1050000 int64)`—exact bank/obligation parity (`800,000` in Program #1 + `250,000` in DAO Program #3).
+At the 3 December check, `treasury/v4.GetTreasuryBalance()` returned **1,050,000 ugnot** in both bank custody and obligations. Program #1 accounted for 800,000 ugnot and Program #3 for 250,000 ugnot.
 
 ### v4 Source verification (LF SHA-256)
 
+These digests describe the deployed v4 files pinned to the [v4 source snapshot](https://github.com/astrorehan/shared-budget/tree/7e8e96a4e430602140463dcac8311dc4d2efa899).
+
 | Source | SHA-256 |
 | --- | --- |
-| [contracts/budget/budget.gno](../contracts/budget/budget.gno) | `b4eff15e1d822d677c524e2112fb08cf93612871fe5d46684d30caf587f742c0` |
-| [contracts/budget/presentation.gno](../contracts/budget/presentation.gno) | `6d7c2546117e9c00436bc83d1240febca15d9e94a9f76458b9a9b013fe295eca` |
-| [contracts/treasury/treasury.gno](../contracts/treasury/treasury.gno) | `8cfd4cc679d0ecd88487387e95fe10fbf95813830d7c5346eda9a7340fa7c75b` |
-| [contracts/treasury/funding.gno](../contracts/treasury/funding.gno) | `1689f0e1f2d0e8e25d28546e6f0e8236828a99987eb27a8ae98abad1999f4fcb` |
-| [contracts/treasury/governance.gno](../contracts/treasury/governance.gno) | `86925c148ece1b647a87234d8cebe14871ac5cf5073155fcae842a0bff9a7ffe` |
-| [contracts/treasury/views.gno](../contracts/treasury/views.gno) | `fa4093ec1032594816a5ac598e6ab4cef797836c4229901280c5b8c6c5867235` |
-| [contracts/treasury/render.gno](../contracts/treasury/render.gno) | `26403dfe8d55c822ea156df56a5320f6498607a685e2c04e1e99570cf010da77` |
-| [contracts/maintenance/maintenance.gno](../contracts/maintenance/maintenance.gno) | `0215ecf229e67d169fefb56475770815d793322b7ba0b5f058b252265fab21a6` |
-| [contracts/reimbursements/reimbursements.gno](../contracts/reimbursements/reimbursements.gno) | `ec009c17bf9d4bb6b02dfd60be192051a0f19d31b6f35873624f79dea1c5897c` |
-| [contracts/optimistic/optimistic.gno](../contracts/optimistic/optimistic.gno) | `d5d8d8eb609709da09b314bb5dbcc3826f6dc7f95f7e7276ad398c3f0d9831bd` |
-| [examples/custom_policy/custom_policy.gno](../examples/custom_policy/custom_policy.gno) | `914dfe910c1d95c4616d7690041118eea2e17383fd25f9a0085c15c842bb0f72` |
-| [examples/dao_sponsor/dao_sponsor.gno](../examples/dao_sponsor/dao_sponsor.gno) | `14ef9ea8c00c91eb88b1b727ef4a1133b2f704dcd7dd6bd2150bfa92796d1a3c` |
+| [contracts/budget/budget.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/budget/budget.gno) | `b4eff15e1d822d677c524e2112fb08cf93612871fe5d46684d30caf587f742c0` |
+| [contracts/budget/presentation.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/budget/presentation.gno) | `6d7c2546117e9c00436bc83d1240febca15d9e94a9f76458b9a9b013fe295eca` |
+| [contracts/treasury/treasury.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/treasury/treasury.gno) | `8cfd4cc679d0ecd88487387e95fe10fbf95813830d7c5346eda9a7340fa7c75b` |
+| [contracts/treasury/funding.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/treasury/funding.gno) | `1689f0e1f2d0e8e25d28546e6f0e8236828a99987eb27a8ae98abad1999f4fcb` |
+| [contracts/treasury/governance.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/treasury/governance.gno) | `86925c148ece1b647a87234d8cebe14871ac5cf5073155fcae842a0bff9a7ffe` |
+| [contracts/treasury/views.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/treasury/views.gno) | `fa4093ec1032594816a5ac598e6ab4cef797836c4229901280c5b8c6c5867235` |
+| [contracts/treasury/render.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/treasury/render.gno) | `26403dfe8d55c822ea156df56a5320f6498607a685e2c04e1e99570cf010da77` |
+| [contracts/maintenance/maintenance.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/maintenance/maintenance.gno) | `0215ecf229e67d169fefb56475770815d793322b7ba0b5f058b252265fab21a6` |
+| [contracts/reimbursements/reimbursements.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/reimbursements/reimbursements.gno) | `ec009c17bf9d4bb6b02dfd60be192051a0f19d31b6f35873624f79dea1c5897c` |
+| [contracts/optimistic/optimistic.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/contracts/optimistic/optimistic.gno) | `d5d8d8eb609709da09b314bb5dbcc3826f6dc7f95f7e7276ad398c3f0d9831bd` |
+| [examples/custom_policy/custom_policy.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/examples/custom_policy/custom_policy.gno) | `914dfe910c1d95c4616d7690041118eea2e17383fd25f9a0085c15c842bb0f72` |
+| [examples/dao_sponsor/dao_sponsor.gno](https://github.com/astrorehan/shared-budget/blob/7e8e96a4e430602140463dcac8311dc4d2efa899/examples/dao_sponsor/dao_sponsor.gno) | `14ef9ea8c00c91eb88b1b727ef4a1133b2f704dcd7dd6bd2150bfa92796d1a3c` |
 
-## v3 release (live web app default)
+## v3 release (public app workspace at the 3 December check)
 
 `v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors ("Dana Darurat"), on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://shared-budget-onyx.vercel.app) · [Live Active v3 Program 1](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
 

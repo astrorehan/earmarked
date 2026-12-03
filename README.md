@@ -2,17 +2,18 @@
 
 **A composable, DAO-ready multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once (in native `ugnot`, bank denoms, or GRC20 tokens) and plug in up to 8 independent approval lanes—each with its own governance paradigm, spending caps, and protected emergency reserve floor ("Dana Darurat")—competing atomically over the same pool.
 
-[Watch the 1:44 captioned demo (WebM)](docs/demo/earmarked.webm) · [Read the timecoded transcript](docs/demo/transcript.md)
+[1:44 captioned demo (WebM)](public/demo/earmarked.webm) · [Timecoded transcript](docs/demo/transcript.md)
 
-[Inspect live active v3 program](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Try the 1-minute spending check (no wallet)](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Launch interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) · [Onyx gnoweb (`treasury/v4` live)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [DAO-sponsored Program #3 (`v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:3)
+[Public treasury workspace (v3)](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) · [Onyx gnoweb directory (v4)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Release verification](docs/release-verification.md)
 
 ---
 
 ## 1-minute judge path (no wallet required)
 
-1. **Inspect the live active `v3` program on Onyx (web + `gnoweb`).** Open [v3 Program #1 (`Gno Core Q4 Shared Grant`)](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3) (complete with a 4-step live guided tour, Reserve Floor allocation bar, and debounced on-chain `CheckSpend`) or view it directly on [Onyx `gnoweb`](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1) with inline SVG allocation & cap bars. Try live on-chain `CheckSpend` routes right in `gnoweb`: [150,000 ugnot on Reimbursements (FAIL · Reserve floor)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1/check/reimbursements/150000) vs [150,000 ugnot on Emergency (PASS · Priority lane)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:1/check/emergency/150000).
-2. **Test the interactive spending check & decoded payout proof.** Open the [landing spending check](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live), adjust the amount slider (`100,000` → `200,000` → `350,000`), toggle the **protected reserve floor**, and click **Verify the 600,000 payout** to inspect the live decoded Onyx receipt (with a direct link to raw Onyx RPC JSON).
-3. **Try all three governance rules in 30 seconds.** Open the [interactive sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox) (local simulation with step-by-step guided scenarios, top-ups, reserve floor updates, pre-veto receipt verification, and `PruneClosed`—zero wallet needed) or inspect [v3 Program #2 (`Release 2026-Q4 Settled Audit`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:2) to verify real Onyx transactions for 2-of-3 quorum, early 1–1 deadlock auto-release, Guardian veto, emergency reserve breach, permissionless settlement, frozen `ClosedPeriod = 0`, and `PruneClosed` (`-23,216 bytes` / `2.32 GNOT` storage-deposit refund).
+1. **Check 150,000 ugnot against two lanes in Onyx v4 Program #1.** Reimbursements can reserve up to **100,000 ugnot** after protecting the reserve floor. Emergency can draw from the full **200,000 ugnot** available and passes. [Reimbursements check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) · [Emergency check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
+2. **Verify a payout from the same program.** Expense #1 paid **300,000 ugnot** at block **1,562,785**. Find the single bank transfer and the `Withdrawn` event for the Reimbursements lane. [Decoded receipt](https://shared-budget-onyx.vercel.app/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) · [Raw Onyx receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65)
+
+Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the lane and amount. The landing demo uses a separate historical v2 snapshot. The sandbox simulates all three approval workflows. [v3 spending check](https://shared-budget-onyx.vercel.app/treasury?program=1&release=3&amount=150000&checkLane=reimbursements#live-spending-check) · [Recorded v2 check](https://shared-budget-onyx.vercel.app/?program=1&release=2&block=1468630&amount=200000#live) · [Sandbox](https://shared-budget-onyx.vercel.app/treasury?mode=sandbox)
 
 ---
 
@@ -20,7 +21,7 @@
 
 Most grant/bounty contracts either lock funds inside one isolated escrow per task or put every expense behind a single slow multisig. Shared Budget enforces **cross-committee solvency, tiered liquidity, DAO composability, and pluggable approval paradigms** at the Gno interrealm boundary:
 
-| Capability | Plain Multisig | Open Collective | Single-Escrow Realms | **Shared Budget (`v3` live · `v4` suite)** |
+| Capability | Plain Multisig | Open Collective | Single-Escrow Realms | **Shared Budget** |
 | --- | --- | --- | --- | --- |
 | Multiple committees share one funded pool atomically | No | Off-chain | No (fragmented escrows) | **Yes — up to 8 lanes via `cross(cur)`, reusable across realms (`v4`)** |
 | Different governance rules per spending lane | Same signers for all | Admin-only | One fixed workflow | **M-of-N Quorum · Dual-Control · Optimistic Challenge-Veto · Custom** |
@@ -28,12 +29,12 @@ Most grant/bounty contracts either lock funds inside one isolated escrow per tas
 | Protected emergency reserve floor ("Dana Darurat") | No | Spreadsheet | No | **Enforced on-chain; only priority lanes may breach; timelocked updates (`v4`)** |
 | On-chain preflight spending check (`CheckSpend`) | No | No | No | **4-guardrail `CheckSpend` + live `gnoweb` `:id/check/<lane>/<amt>`** |
 | Anti-griefing & liveness guards | Manual cancel | Manual | Timeout only | **Deadlock auto-release & `ResolveDeadlock`, full role rotation, self-proposal block** |
-| Full-stack storage-deposit reclamation on Onyx | No | N/A | No | **`PruneClosed` across Treasury + all 3 policies (`-67,531 B` / `6.75 GNOT` in `v4`)** |
+| Storage-deposit reclamation on Onyx | No | N/A | No | **`PruneClosed` across four realms freed 40,068 bytes and refunded 4.0068 GNOT in v4 Program #2** |
 | Native `gnoweb` visual UI | Plain text | N/A | Varies | **Inline SVG allocation & cap meters (`p/nt/svg/v0`), `@username` (`r/sys/users`), paginated directory, `txlink`** |
 
 ---
 
-## Architecture (`v4` Contract Suite · `v3` Live on Onyx)
+## Architecture (v4 contract suite)
 
 ```mermaid
 flowchart LR
@@ -60,7 +61,7 @@ flowchart LR
 | [`examples/custom_policy`](examples/custom_policy/custom_policy.gno) | Example realm | Minimal third-party integration showing how external Gno teams plug a custom policy into `treasury/v4` with zero hardcoded paths. |
 | [`examples/dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | Example realm | Minimal DAO realm proving real realm-to-realm sponsorship, `OpenFromBanker` funding, role rotation, and claim withdrawal on `treasury/v4`. |
 
-> **Onyx deployment status (`onyx-1`):** **Both `v4` and `v3` are deployed and GPAS-`live` on Onyx!** All 7 `v4` packages (`budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `optimistic/v4`, `custom_policy/v1`, `dao_sponsor/v1`) are live with **Program #1** (active 4-lane reuse + open funding + timelock), **Program #2** (settled audit + 4-realm `PruneClosed` refunding `-40,068 bytes` / `4.01 GNOT`), and **Program #3** (live DAO-sponsored realm via `dao_sponsor/v1` + `OpenFromBanker`). The web app reads live `v3` programs by default. Full blocks, tx hashes, and LF SHA-256 digests are recorded in [docs/ONYX.md](docs/ONYX.md).
+The v3 and v4 realms are deployed on Onyx. In the 3 December 2026 public smoke check, the app served v3 workspaces and v4 was available directly through Onyx. In v4, Program #1 was active with four lanes and a third-party top-up. Program #2 was settled and pruned. The DAO realm opened and funded Program #3 with **250,000 ugnot** through `OpenFromBanker`. Program #3 was `issuance_closed` at the time of the check. [Onyx evidence](docs/ONYX.md) · [Public app and publication status](docs/release-verification.md)
 
 ---
 
@@ -96,7 +97,7 @@ Receipt and milestone files never leave the browser. The client hashes `32-byte 
 
 ## Verify locally
 
-### 1. Gno smart contracts (lint, unit tests, & full local chain)
+### 1. Gno contracts and local chain
 
 Requires the [Gno v1.8.0 toolchain and source](https://github.com/gnolang/gno/releases/tag/v1.8.0) and Python 3.11+.
 
@@ -114,7 +115,7 @@ gno -C contracts test -v ./...
 python -B test_local.py $env:GNOROOT
 ```
 
-The pure Gno test suite (`gno -C contracts test -v ./...`) covers `budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `reimbursements/v5`, `optimistic/v4`, `examples/custom_policy`, and `examples/dao_sponsor`. The self-contained integration script (`test_local.py`) boots an in-memory Gno v1.8.0 node under a clean `sharedbudget` namespace and proves DAO sponsorship + `OpenFromBanker`, GRC20 token custody, multi-lane policy reuse, M-of-N quorum, `RotateCoordinator`/`RotateProposer`, `ResolveDeadlock`, optimistic self-proposal rejection & settlement window, timelocked governance, 2-step sponsor transfer, cutoff-frozen `ClosedPeriod`, paginated `Render("")`, and 4-realm `PruneClosed` storage reclamation (`67,531 bytes` / `6.7531 GNOT` refunded).
+The pure Gno test suite (`gno -C contracts test -v ./...`) covers `budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `reimbursements/v5`, `optimistic/v4`, `examples/custom_policy`, and `examples/dao_sponsor`. The integration script boots an in-memory Gno v1.8.0 node under a clean `sharedbudget` namespace to exercise signed transactions, DAO sponsorship, GRC20 token custody, governance, and settlement. Four `PruneClosed` calls in its local Program #1 fixture reclaimed **67,531 bytes** and refunded **6.7531 GNOT**. [Integration script](test_local.py)
 
 ### 2. Web app & automated browser suite
 
@@ -150,11 +151,12 @@ Release deployer namespace: `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` · Chain 
 ```sh
 RPC=https://rpc.onyx.testnets.gno.land:443
 BASE=gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget
-TREASURY="$BASE/treasury/v3"
+TREASURY="$BASE/treasury/v4"
 
-# Read live active v3 Program 1, on-chain CheckSpend, and TVL on Onyx (no key required)
+# Read v4 Program 1, its spending check, DAO program status, and native custody
 gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender
 gnokey query -remote "$RPC" -data "$TREASURY:1/check/reimbursements/150000" vm/qrender
+gnokey query -remote "$RPC" -data "$TREASURY.GetProgram(3).Status" vm/qeval
 gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
 ```
 
@@ -162,9 +164,11 @@ gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
 
 ## Documentation
 
-- [Contract architecture (`v4` suite & `v3` live)](docs/architecture.md)
-- [Onyx deployments & verified transaction evidence (`v1`/`v2`/`v3`)](docs/ONYX.md)
-- [Onyx deployment & showcase runbook](docs/ONYX_V3_DEPLOY.md)
+- [Contract architecture (v4 suite)](docs/architecture.md)
+- [Onyx deployments and verified transaction evidence (v1–v4)](docs/ONYX.md)
+- [Public release verification and publication status](docs/release-verification.md)
+- [Independent treasurer and approver session](docs/treasurer-validation.md)
+- [Historical Onyx v3 deployment runbook](docs/ONYX_V3_DEPLOY.md)
 - [Custom third-party policy example](examples/custom_policy/README.md)
 - [DAO realm sponsor example](examples/dao_sponsor/dao_sponsor.gno)
 - [MIT License](LICENSE)

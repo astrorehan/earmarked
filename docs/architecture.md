@@ -1,10 +1,10 @@
-# Shared Budget Architecture (`v4` Protocol · `v3` Live on Onyx)
+# Shared Budget architecture (v4 protocol)
 
 Shared Budget is a composable, DAO-ready multi-policy treasury protocol for Gno.land. One Treasury realm holds native coins (such as `ugnot`) or registered **GRC20 tokens** (`gno.land/p/nt/grc20/v0`) across isolated programs. Each program defines a protected **reserve floor** ("Dana Darurat"), optional governance timelock (`govDelay`), block-height periods, and up to **8 pinned policy lanes**—including reusing the same policy realm across multiple lanes in one program—competing atomically over the same available balance via `cross(cur)`.
 
-> **Live on Onyx (`onyx-1`):** All 7 **`v4`** packages (`budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `optimistic/v4`, `custom_policy/v1`, `dao_sponsor/v1`) and all 5 **`v3`** packages are deployed, GPAS-activated (`live`), and seeded with live showcase transactions, 4-realm `PruneClosed` refunds (`-40,068 bytes` / `4.01 GNOT`), and a live DAO-sponsored realm program (`treasury/v4:3`) in [ONYX.md](ONYX.md).
+The v3 and v4 releases are deployed on `onyx-1`. In v4 Program #2, pruning across the Treasury and three policy realms freed **40,068 bytes** and refunded **4.0068 GNOT**. The v4 Program #3 ledger records DAO realm sponsorship and showed `issuance_closed` on 3 December 2026. [Onyx evidence](ONYX.md)
 
-The current checkout represents the `v4` contract tree. The deployed `v3` source is pinned to immutable commit [`689b283921a6b97e5ecd91707ed7fa0cb568e794`](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794). Verify the historical v3 snapshot and current v4 manifest together with `node scripts/verify-release-hashes.mjs`.
+Verify both deployed source snapshots with `node scripts/verify-release-hashes.mjs`. [v3 snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [v4 snapshot](https://github.com/astrorehan/shared-budget/tree/7e8e96a4e430602140463dcac8311dc4d2efa899)
 
 ---
 
@@ -50,7 +50,7 @@ All external dependencies (`p/nt/avl/v0`, `p/nt/grc20/v0`, `p/nt/svg/v0`, `p/nt/
 2. **EOA + DAO / Realm composability.** Administrative and policy actions bind callers via `cur.IsCurrent()` + `cur.Previous().Address()` rather than rejecting non-user calls. Native coin deposits from DAO realms use `OpenFromBanker` / `FundFromBanker` guarded by `banker.IsCanonical(fromBanker)`.
 3. **2-Step Sponsor Transfer & Timelocked Governance.** Sponsors transfer control safely via `ProposeSponsorTransfer` → `AcceptSponsorTransfer` (which clears any queued governance proposals). When `govDelay > 0`, reserve-floor changes and active lane cap adjustments must be queued (`QueueReserveFloor` / `QueuePolicyCaps`) and executed only after `height >= eta` (and may be canceled by the sponsor before execution).
 4. **True Multi-Lane Reuse.** `Reserve`, `Approve`, `Reject`, and `Cancel` take an explicit `lane string`, and Treasury authenticates `(cur.Previous().PkgPath(), cur.Previous().Address())` against that lane's pinned policy. A single deployed policy realm (e.g., `maintenance/v4` or `optimistic/v4`) can power multiple distinct lanes with independent caps and committees inside the same program.
-5. **Coordinated Full-Stack Storage Reclamation (`PruneClosed`).** Both `treasury/v4` and all three policy realms store program/lane history in `p/nt/avl/v0` and expose `PruneClosed`, allowing closed zero-claimable programs to reclaim 100% of storage deposit across all four realms (`-67,531 bytes` / `6.75 GNOT` refunded in `test_local.py`) while keeping final ledger summaries immutable and preventing post-prune read panics.
+5. **Storage reclamation (`PruneClosed`).** The Treasury and three policy realms expose `PruneClosed` to clear settled records from their AVL trees after a program closes and all claims are withdrawn. Final ledger summaries remain readable.
 
 ---
 
@@ -71,8 +71,9 @@ $$\text{Funded} = \text{Available} + \text{Reserved} + \text{Claimable} + \text{
 | Check | Command | Coverage |
 | --- | --- | --- |
 | Static lint | `gno -C contracts lint ./...` | All 7 Gno modules (`budget`, `treasury`, `maintenance`, `reimbursements`, `optimistic`, `examples/custom_policy`, `examples/dao_sponsor`). |
-| Pure Gno unit tests | `gno -C contracts test -v ./...` | 23 unit tests across 7 packages: multi-asset conservation, 4-guardrail `EvaluateSpend`, SVG/formatting, DAO sponsorship + `OpenFromBanker`, GRC20 custody, multi-lane reuse, M-of-N quorum, `RotateCoordinator`, `RotateProposer`, `ResolveDeadlock`, optimistic self-proposal block & 2-block settlement buffer, timelocked governance, 2-step sponsor transfer, `RemovePolicy`/`CancelDraft`, cutoff-frozen `ClosedPeriod`, paginated `Render("")`, and 4-realm `PruneClosed`. |
-| Full local chain integration | `python -B test_local.py "$GNOROOT"` | End-to-end signed transactions on an isolated Gno v1.8.0 node under a clean `sharedbudget` namespace proving every v4 invariant and reclaiming `67,531 bytes` (`6.7531 GNOT`) across Treasury, Maintenance, Reimbursements, and Optimistic. |
-| Web typecheck, unit, build & E2E | `npm run typecheck && npm test && npm run build && npm run test:e2e` | 52 Node unit tests + 10 Playwright browser tests: atomic height fallback, sparse review pagination, rotated-role wallet discovery, 4-guardrail on-chain `CheckSpend`, debounced live check, Reserve Floor bar visualization, v3 & v2 guided tours, pre-veto Optimistic evidence check, Adena multi-message batching & dynamic gas, Sandbox v3 controls, 390px mobile & light/dark themes. |
+| Pure Gno unit tests | `gno -C contracts test -v ./...` | Ledger conservation, spend limits, policy registration and decisions, role rotation, DAO sponsorship and pruning. |
+| Full local chain integration | `python -B test_local.py "$GNOROOT"` | Signed transactions on an isolated Gno v1.8.0 node. The local pruning fixture freed **67,531 bytes** and refunded **6.7531 GNOT** across Treasury, Maintenance, Reimbursements and Optimistic. |
+| Web typecheck, unit, build and E2E | `npm run typecheck && npm test && npm run build && npm run test:e2e` | Workspace reads, spending checks, receipt decoding, wallet actions, and browser walkthroughs. |
+| Public release smoke | `node scripts/verify-public-release.mjs` | Onyx package and spending checks, v3 and v4 app reads, top-up and payout receipts, and anonymous video access. |
 
 On a clean checkout, `npm run typecheck` runs `next typegen` to generate the Next.js route types before running `tsc --noEmit`.

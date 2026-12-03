@@ -1,4 +1,6 @@
-# Deploying Shared Budget to Onyx (`onyx-1`)
+# Historical v3 deployment on Onyx (`onyx-1`)
+
+This runbook describes the v3 showcase. Its package paths correspond to the pinned v3 source. [v3 source snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [Current Onyx evidence](ONYX.md) · [Public release verification](release-verification.md)
 
 > Deploy packages in **strict dependency order** and wait until `vm/qpkgmeta_json` reports `"status": "live"` before broadcasting dependent realms.
 
@@ -14,7 +16,7 @@ $CHAIN     = "onyx-1"
 $NS        = "g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct"
 $KEY       = "deployer" # replace with your gnokey key name
 
-# Current live Onyx v3 paths (or substitute budget/v3 + */v4 for a fresh v4 release)
+# Onyx v3 deployment paths
 $BUDGET         = "gno.land/p/$NS/shared_budget/budget/v2"
 $TREASURY       = "gno.land/r/$NS/shared_budget/treasury/v3"
 $MAINTENANCE    = "gno.land/r/$NS/shared_budget/maintenance/v3"
@@ -87,7 +89,7 @@ Wait-PkgLive $OPTIMISTIC
 
 To eliminate the "dead all-zero closed program" problem during judging, seed **two complementary programs** on `treasury/v3`:
 
-### Program #1 · **Live Active Showcase** (stays open past 25 Dec 2026!)
+### Program #1 · Active showcase
 - **Title:** `"Gno Core Q4 Shared Grant"`
 - **Reserve Floor ("Dana Darurat"):** `100000` ugnot (0.10 GNOT)
 - **Schedule:** `periodBlocks = 200000`, `issueBlocks = 800000` (~3+ weeks active!), `maxHold = 200000`

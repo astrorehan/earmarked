@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const v3Commit = "689b283921a6b97e5ecd91707ed7fa0cb568e794";
+const v4Commit = "7e8e96a4e430602140463dcac8311dc4d2efa899";
 
 const v3Manifest = [
   ["contracts/budget/budget.gno", "5324a9c158b297c86da2bdec61235ffdc4f6ee881ef04554f0506fffa699c054"],
@@ -44,7 +45,7 @@ function verifyManifest(name, manifest, readSource) {
     let actual;
     try {
       actual = sha256Lf(readSource(relativePath));
-    } catch (error) {
+    } catch {
       console.error(`${name}: unable to read ${relativePath}`);
       failures += 1;
       continue;
@@ -59,18 +60,19 @@ function verifyManifest(name, manifest, readSource) {
   return failures;
 }
 
-const v3Failures = verifyManifest("v3", v3Manifest, (relativePath) =>
-  execFileSync("git", ["show", `${v3Commit}:${relativePath}`], { cwd: repositoryRoot }),
-);
-const v4Failures = verifyManifest("v4", v4Manifest, (relativePath) =>
-  readFileSync(join(repositoryRoot, relativePath)),
-);
-const failures = v3Failures + v4Failures;
+function verifySnapshot(commit, manifest) {
+  return verifyManifest(commit, manifest, (relativePath) =>
+    execFileSync("git", ["show", `${commit}:${relativePath}`], { cwd: repositoryRoot }),
+  );
+}
+
+const failures = verifySnapshot(v3Commit, v3Manifest) + verifySnapshot(v4Commit, v4Manifest) +
+  verifyManifest("v4 checkout", v4Manifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
 
 if (failures > 0) {
   console.error(`${failures} release hash check${failures === 1 ? "" : "s"} failed.`);
   process.exitCode = 1;
 } else {
   console.log(`Verified ${v3Manifest.length} v3 files from ${v3Commit}.`);
-  console.log(`Verified ${v4Manifest.length} current v4 files.`);
+  console.log(`Verified ${v4Manifest.length} v4 files from ${v4Commit} and the current checkout.`);
 }

@@ -1,6 +1,6 @@
 # Shared Budget demo transcript
 
-The video is silent with English captions in the picture. [Play the WebM](earmarked.webm).
+The 1:44 video is silent with English captions in the picture. It shows a recorded v2 spending scenario and Maintenance payout, followed by two v4 checks on Onyx. [WebM file](../../public/demo/earmarked.webm) · [Current judge path](../../README.md#1-minute-judge-path-no-wallet-required)
 
 | Time | Caption |
 | --- | --- |
@@ -18,3 +18,5 @@ The video is silent with English captions in the picture. [Play the WebM](earmar
 
 - v2 payout hash `86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f`. [Raw transaction receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x86eee10acbef572a56eccbe2c26b25aa6d98c4786bb515b762a231df6b90744f)
 - v4 Program 1 read-only checks for 150,000 ugnot. [Reimbursements](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) · [Emergency](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
+
+The WebM is packaged at `/demo/earmarked.webm` in a Next.js build of this candidate. See the publication status for signed-out access to the hosted video. [Public release verification](../release-verification.md)
