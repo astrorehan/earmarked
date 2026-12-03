@@ -52,5 +52,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Playwright tests with fixtures
-        run: npm run test:e2e -- treasury.spec.ts treasury-v3.spec.ts judge-experience.spec.ts
+      - name: Playwright tests
+        run: npm run test:e2e
