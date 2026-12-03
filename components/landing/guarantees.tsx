@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, PolicyTile, type IconName } from '@/components/ui'
 import { explorerPath, formatAmount, realms, transactionLink } from '@/lib/budget'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, RESERVE_FLOOR_PROOF_URL } from './live-program'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_SNAPSHOT_LABEL, RESERVE_FLOOR_PROOF_URL } from './live-program'
 
 const ADVANCE_MS = 6200
 
@@ -23,7 +23,7 @@ const POINTS: GuaranteePoint[] = [
     body: 'Every lane draws from the shared balance under its own caps. The Dana Darurat floor protects 100,000 ugnot in live Program #1, and only priority lanes such as Emergency can draw from it.',
     visual: (
       <div className="trust-card-surface trust-ledger-card">
-        <p className="label-mono">Onyx v3 Program #{LIVE_PROGRAM.id} · Dana Darurat</p>
+        <p className="label-mono">Onyx v3 Program #{LIVE_PROGRAM.id} · Dana Darurat · {LIVE_SNAPSHOT_LABEL}</p>
         <dl className="trust-dl">
           <div>
             <dt>Free to reserve</dt>

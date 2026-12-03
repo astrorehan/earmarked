@@ -276,10 +276,15 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
           await route.fulfill({ status: 500, json: { error: 'The old spending check failed.' } })
           break
         }
+        if (amount === '170000') {
+          await route.fulfill({ status: 502, json: { error: 'Onyx is temporarily unavailable.' } })
+          break
+        }
         await route.fulfill({ json: {
           amount, allowed, maxAllowed, shortfall: allowed ? '0' : String(BigInt(amount) - BigInt(maxAllowed)),
           itemRoom: emergency ? '250000' : '300000', periodRoom: emergency ? '400000' : '200000', poolRoom: maxAllowed,
           bindingConstraint: allowed ? '' : 'reserve_floor',
+          period: amount === '120000' ? '1' : '0', height: emergency ? '1597520' : '1597519',
         } })
         break
       }
@@ -364,6 +369,17 @@ test('the default v3 tour links its proofs and the live check keeps its verdict 
   await check.getByLabel('Spending lane').selectOption('emergency')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(meters).toHaveCount(3)
+  await expect(check.getByText('Page loaded · Period 0 · Block 101')).toBeVisible()
+  const observed = check.locator('.spend-observed')
+  await expect(observed).toHaveText(/^Checked on Onyx · Block 1,597,520 · Period 0 · \d{2}.\d{2}.\d{2}/)
+  await expect(check.getByText(/Opening it runs a new Onyx check at the latest block/)).toBeVisible()
+  await amount.fill('170000')
+  await expect(check.getByRole('alert')).toHaveText('Onyx is temporarily unavailable.')
+  await expect(check.getByText(/^Last Onyx check · Emergency · Block 1,597,520 · Period 0 · /)).toBeVisible()
+  await expect(observed).toHaveCount(0)
+  await amount.fill('120000')
+  await expect(check.getByText('Onyx moved to period 1 after this page loaded. The verdict uses that period.')).toBeVisible()
+  await expect(observed).toHaveText(/Block 1,597,520 · Period 1 ·/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
   await next.click()

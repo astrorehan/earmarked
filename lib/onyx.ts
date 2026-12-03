@@ -662,25 +662,35 @@ export async function getPeriodUsage(release: Release, id: string, period: strin
 export async function getSpendCheck(
   release: DynamicRelease, id: string, lane: PolicyLane, amount: string,
 ): Promise<SpendCheckResult> {
-  const [data] = await evaluate(realms(release).treasury, `CheckSpend(${id}, "${lane}", ${amount})`)
-  const entries = fields(data, release === '4' ? 9 : 8)
-  const [allowed, requested, available, maxAllowed, shortfall, binding, itemRoom, periodRoom, poolRoom] =
-    release === '4'
-      ? [entries[0], entries[1], entries[2], entries[3], entries[4], entries[5], entries[6], entries[7], entries[8]]
-      : [entries[0], entries[1], undefined, entries[2], entries[3], entries[4], entries[5], entries[6], entries[7]]
+  // One evaluation returns the verdict with the balance and period it used, so a top-up or
+  // period rollover between separate reads cannot pair a verdict with different state.
+  // v3's SpendCheck has no Available field, so it reads the same ledger from GetProgram.
+  const availableField = release === '4' ? 'c.Available' : 'p.Balance.Available'
+  const { values, height } = await evaluateWithHeight(realms(release).treasury, 10, (source) =>
+    `func() (bool, int64, int64, int64, int64, string, int64, int64, int64, int64, int64) {
+      c := CheckSpend(${id}, "${lane}", ${amount})
+      p := GetProgram(${id})
+      return c.Allowed, c.Amount, ${availableField}, c.MaxAllowed, c.Shortfall, c.BindingConstraint,
+        c.ItemRoom, c.PeriodRoom, c.PoolRoom, p.CurrentPeriod, int64(${source})
+    }()`,
+  )
+  if (values.length !== 11) throw new OnyxError('Onyx returned an unexpected spending check.')
+  const [allowed, requested, available, maxAllowed, shortfall, binding, itemRoom, periodRoom, poolRoom, period] = values
   const constraint = string(binding)
   const bindingConstraint = constraint === '' ? '' : SPEND_CONSTRAINTS.find((key) => key === constraint)
   if (bindingConstraint === undefined) throw new OnyxError('Onyx returned an unexpected spending constraint.')
   return {
     allowed: boolean(allowed),
     amount: number(requested),
-    ...(available && { available: number(available) }),
+    available: number(available),
     maxAllowed: number(maxAllowed),
     shortfall: number(shortfall),
     bindingConstraint,
     itemRoom: number(itemRoom),
     periodRoom: number(periodRoom),
     poolRoom: number(poolRoom),
+    period: number(period),
+    ...(height !== '0' && { height }),
   }
 }
 

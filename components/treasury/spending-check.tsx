@@ -11,6 +11,24 @@ import { Skeleton } from './states'
 
 const amountDebounceMs = 280
 
+type CheckedSpend = {
+  lane: string
+  amount: string
+  check: SpendCheck
+  height?: string
+  period?: string
+  checkedAt: number
+}
+
+function observation({ height, period, checkedAt }: CheckedSpend) {
+  const time = new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return [
+    height ? `Block ${formatAmount(height)}` : 'Block unconfirmed',
+    period && `Period ${formatAmount(period)}`,
+    time,
+  ].filter(Boolean).join(' · ')
+}
+
 export function LiveSpendingCheck({ program, height, revision, initialAmount, initialLane }: {
   program: Program
   height: string
@@ -38,7 +56,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const [read, setRead] = useState<{
     context: string
     request?: NonNullable<typeof request>
-    result?: { lane: string; amount: string; check: SpendCheck }
+    result?: CheckedSpend
     error?: string
   }>()
   const requestToken = useRef(0)
@@ -58,7 +76,14 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
         const data = await readTreasury<SpendCheckResult>(request.query, controller.signal)
         if (!isCurrent()) return
         const check = onChainSpendView(data, request.protectedPool, data.available ?? request.available)
-        setRead({ context, request, result: { lane: request.lane, amount: data.amount, check } })
+        setRead({
+          context,
+          request,
+          result: {
+            lane: request.lane, amount: data.amount, check,
+            height: data.height, period: data.period, checkedAt: Date.now(),
+          },
+        })
       } catch (error) {
         if (!isCurrent()) return
         setRead((previous) => ({
@@ -102,7 +127,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       <div className="dashboard-heading">
         <h2 id="live-check-title">Live spending check</h2>
         <span className="label-mono">
-          Period {formatAmount(program.period)}{height !== '0' && ` · Block ${formatAmount(height)}`}
+          Page loaded · Period {formatAmount(program.period)}{height !== '0' && ` · Block ${formatAmount(height)}`}
         </span>
       </div>
       <div className="spend-columns">
@@ -119,6 +144,11 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {valid && (
             <div className="spend-share">
               <CopyCheck key={sharePath} sharePath={sharePath} />
+              {onChain && (
+                <p className="spend-share-note muted">
+                  The link keeps the amount and lane. Opening it runs a new Onyx check at the latest block.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -126,13 +156,23 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}.</p>}
           {error && <p role="alert" className="form-error">{error}</p>}
           {result && (result.lane !== lane || !valid || error) && (
-            <p className="spend-previous muted">Last Onyx check · {policyInfo(result.lane).title}</p>
+            <p className="spend-previous muted">
+              Last Onyx check · {policyInfo(result.lane).title} · {observation(result)}
+            </p>
           )}
           {!check && updating && <Skeleton label="Checking spending limits on Onyx…" />}
           {check && (
             <>
               <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} />
               <SpendMeters check={check} amount={checkedAmount} onChain={onChain} />
+              {result && result.lane === lane && valid && !error && (
+                <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
+              )}
+              {result?.period && result.period !== program.period && (
+                <p className="spend-previous muted">
+                  Onyx moved to period {formatAmount(result.period)} after this page loaded. The verdict uses that period.
+                </p>
+              )}
             </>
           )}
         </div>

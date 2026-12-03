@@ -1,4 +1,4 @@
-import { explorerPath, programURL, realms } from '@/lib/budget'
+import { explorerPath, formatAmount, programURL, realms } from '@/lib/budget'
 import { EMERGENCY_RESERVE } from '@/lib/spending'
 
 export const LIVE_PROGRAM = {
@@ -12,7 +12,12 @@ export const LIVE_PROGRAM = {
     paid: '300000',
   },
   reserveFloor: EMERGENCY_RESERVE.toString(),
+  // These figures are a snapshot. They matched GetProgram(1) and Reimbursements expense #1 on Onyx at this block.
+  snapshotHeight: '1597517',
+  expense: { lane: 'reimbursements', id: '1', requested: '300000', paid: '300000' },
 } as const
+
+export const LIVE_SNAPSHOT_LABEL = `Snapshot · block ${formatAmount(LIVE_PROGRAM.snapshotHeight)}`
 
 export const LIVE_FREE_BALANCE = (BigInt(LIVE_PROGRAM.balance.available) - EMERGENCY_RESERVE).toString()
 export const LIVE_PROGRAM_URL = programURL(LIVE_PROGRAM.release, LIVE_PROGRAM.id)

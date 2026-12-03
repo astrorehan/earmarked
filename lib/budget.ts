@@ -193,6 +193,10 @@ export type SpendCheckResult = {
   itemRoom: string
   periodRoom: string
   poolRoom: string
+  /** Program period that CheckSpend evaluated, read in the same evaluation. */
+  period?: string
+  /** Block height of the evaluation, omitted when Onyx could not confirm it. */
+  height?: string
 }
 export const ITEM_FILTERS = [
   'all',

@@ -930,6 +930,16 @@ button.policy-row:active {
   gap: 0.35rem 0.65rem;
   font-size: 0.875rem;
 }
+.spend-share-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.spend-observed,
+.spend-previous {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 .skeleton {
   display: grid;

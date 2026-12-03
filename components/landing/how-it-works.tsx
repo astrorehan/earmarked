@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Amount } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { explorerPath, formatAmount, realms } from '@/lib/budget'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL } from './live-program'
 
 const policyCoins = [
   { lane: 'maintenance', label: 'Maintenance', mark: '2 / 3', icon: 'layers', tone: 'violet' },
@@ -17,7 +17,7 @@ function ReserveVisual() {
       <div className="bento-sheet-top">
         <div>
           <p className="bento-sheet-title">Program #{LIVE_PROGRAM.id} ledger</p>
-          <p className="bento-sheet-sub mono">Onyx · v{LIVE_PROGRAM.release}</p>
+          <p className="bento-sheet-sub mono">Onyx · v{LIVE_PROGRAM.release} · {LIVE_SNAPSHOT_LABEL}</p>
         </div>
         <span className="status-pill status-pill-sm candy-green">
           <Icon name="check" size={12} />
@@ -67,7 +67,7 @@ function PoliciesVisual() {
 
 function PayoutVisual() {
   const steps = [
-    { id: 'reserve', title: 'Reserved on Reimbursements', meta: `${formatAmount(LIVE_PROGRAM.balance.paid)} ugnot` },
+    { id: 'reserve', title: 'Requested on Reimbursements', meta: `${formatAmount(LIVE_PROGRAM.expense.requested)} ugnot requested` },
     { id: 'approve', title: 'Finance officer approved', meta: 'Block 1,552,728' },
     { id: 'withdraw', title: 'Recipient withdrew', meta: 'Block 1,552,729' },
   ]
@@ -75,7 +75,7 @@ function PayoutVisual() {
   return (
     <div className="bento-payout-stage">
       <div className="bento-device-card">
-        <p className="bento-device-kicker mono">REIMBURSEMENTS · EXPENSE #1</p>
+        <p className="bento-device-kicker mono">REIMBURSEMENTS · EXPENSE #{LIVE_PROGRAM.expense.id}</p>
         <ol className="mini-timeline">
           {steps.map((step, idx) => (
             <li key={step.id} className="mini-step">
@@ -97,10 +97,10 @@ function PayoutVisual() {
           <Icon name="check" size={18} />
         </span>
         <span className="bento-toast-copy">
-          <strong>Expense paid</strong>
+          <strong>Expense #{LIVE_PROGRAM.expense.id} paid</strong>
           <small>Reimbursements · v3 Program #1</small>
         </span>
-        <Amount value={LIVE_PROGRAM.balance.paid} className="bento-toast-amount" />
+        <Amount value={LIVE_PROGRAM.expense.paid} className="bento-toast-amount" />
       </div>
     </div>
   )

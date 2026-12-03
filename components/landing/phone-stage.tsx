@@ -169,6 +169,10 @@ function PhoneScreen() {
           <span>Total funded</span>
           <span className="mono">{formatAmount(LIVE_PROGRAM.balance.funded)} ugnot</span>
         </div>
+        <div className="phone-subrow">
+          <span>Onyx snapshot</span>
+          <span className="mono">Block {formatAmount(LIVE_PROGRAM.snapshotHeight)}</span>
+        </div>
 
         <div className="phone-bar" aria-hidden>
           {allocation.map(({ state, amount }) => (

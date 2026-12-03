@@ -782,15 +782,22 @@ test('v3 spending check validates its request and decodes both allowed and reser
   const amount = 9_007_199_254_741_237n
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const { data } = rpcInput(input)
-    if (data === `${v3.treasury}.CheckSpend(9, "emergency", ${amount})`) {
+    // An earlier test may have recorded that this realm lacks the runtime import.
+    if (data === 'chain/runtime.ChainHeight()') return qeval(gnoNumber(1597517))
+    assert.ok(data.startsWith(`${v3.treasury}.func()`))
+    // v3's SpendCheck has no Available field, so the same evaluation reads it from the program ledger.
+    assert.match(data, /p := GetProgram\(9\)/)
+    assert.match(data, /c\.PoolRoom, p\.CurrentPeriod, int64\((runtime\.ChainHeight\(\)|1597517)\)/)
+    assert.match(data, /c\.Amount, p\.Balance\.Available, c\.MaxAllowed/)
+    if (data.includes(`CheckSpend(9, "emergency", ${amount})`)) {
       // Real GnoVM booleans only set byte 0 of the 8-byte numeric slot; upper bytes can retain prior stack data.
       const dirtyTrue = { T: { '@type': '/gno.PrimitiveType', value: '4' }, N: 'AUkCAAAAAAA=' }
-      return qeval(record(dirtyTrue, gnoNumber(amount), gnoNumber(amount + 1n), gnoNumber(0),
-        gnoString(''), gnoNumber(amount + 1n), gnoNumber(amount + 2n), gnoNumber(amount + 3n)))
+      return qeval(dirtyTrue, gnoNumber(amount), gnoNumber(amount + 5n), gnoNumber(amount + 1n), gnoNumber(0),
+        gnoString(''), gnoNumber(amount + 1n), gnoNumber(amount + 2n), gnoNumber(amount + 3n), gnoNumber(8), gnoNumber(1597517))
     }
-    assert.equal(data, `${v3.treasury}.CheckSpend(9, "micro-grants", 91)`)
-    return qeval(record(gnoBoolean(false), gnoNumber(91), gnoNumber(42), gnoNumber(49),
-      gnoString('reserve_floor'), gnoNumber(130), gnoNumber(220), gnoNumber(42)))
+    assert.match(data, /CheckSpend\(9, "micro-grants", 91\)/)
+    return qeval(gnoBoolean(false), gnoNumber(91), gnoNumber(142), gnoNumber(42), gnoNumber(49),
+      gnoString('reserve_floor'), gnoNumber(130), gnoNumber(220), gnoNumber(42), gnoNumber(9), gnoNumber(1597517))
   })
   for (const query of [
     'release=2&program=9&lane=maintenance&amount=1',
@@ -804,14 +811,41 @@ test('v3 spending check validates its request and decodes both allowed and reser
   const allowed = await request(`view=check&release=3&program=9&lane=emergency&amount=${amount}`)
   assert.equal(allowed.status, 200)
   assert.deepEqual(await allowed.json(), {
-    allowed: true, amount: String(amount), maxAllowed: String(amount + 1n), shortfall: '0', bindingConstraint: '',
+    allowed: true, amount: String(amount), available: String(amount + 5n), maxAllowed: String(amount + 1n),
+    shortfall: '0', bindingConstraint: '',
     itemRoom: String(amount + 1n), periodRoom: String(amount + 2n), poolRoom: String(amount + 3n),
+    period: '8', height: '1597517',
   })
   const blocked = await request('view=check&release=3&program=9&lane=micro-grants&amount=91')
   assert.equal(blocked.status, 200)
   assert.deepEqual(await blocked.json(), {
-    allowed: false, amount: '91', maxAllowed: '42', shortfall: '49', bindingConstraint: 'reserve_floor',
-    itemRoom: '130', periodRoom: '220', poolRoom: '42',
+    allowed: false, amount: '91', available: '142', maxAllowed: '42', shortfall: '49', bindingConstraint: 'reserve_floor',
+    itemRoom: '130', periodRoom: '220', poolRoom: '42', period: '9', height: '1597517',
+  })
+})
+
+test('spending check rereads when a block lands mid-check and returns the verdict, balance and period of one block', async (t) => {
+  const heights = [1597517, 1597518, 1597518]
+  const reads: number[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { data } = rpcInput(input)
+    if (data === 'chain/runtime.ChainHeight()') return qeval(gnoNumber(heights.shift()!))
+    if (data.includes('runtime.ChainHeight()')) return runtimeScopeError()
+    const height = Number(/int64\((\d+)\)/.exec(data)?.[1])
+    reads.push(height)
+    // A top-up and a period rollover land in block 1,597,518.
+    const [available, period, allowed] = height === 1597517 ? [100, 4, false] : [400, 5, true]
+    return qeval(gnoBoolean(allowed), gnoNumber(250), gnoNumber(available), gnoNumber(allowed ? 300 : 100),
+      gnoNumber(allowed ? 0 : 150), gnoString(allowed ? '' : 'shared_balance'), gnoNumber(500), gnoNumber(600),
+      gnoNumber(allowed ? 300 : 100), gnoNumber(period), gnoNumber(height))
+  })
+  const response = await request('view=check&release=3&program=1&lane=reimbursements&amount=250')
+  assert.equal(response.status, 200)
+  assert.deepEqual(reads, [1597517, 1597518])
+  assert.deepEqual(heights, [])
+  assert.deepEqual(await response.json(), {
+    allowed: true, amount: '250', available: '400', maxAllowed: '300', shortfall: '0', bindingConstraint: '',
+    itemRoom: '500', periodRoom: '600', poolRoom: '300', period: '5', height: '1597518',
   })
 })
 
@@ -1173,6 +1207,19 @@ function v4ProgramRecord({
 test('v4 workspace, directory, and 9-field CheckSpend decode asset metadata, timelocks and atomic height', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const { data } = rpcInput(input)
+    if (data.includes('CheckSpend(1, "reimbursements", 150000)')) {
+      assert.match(data, /c\.Amount, c\.Available, c\.MaxAllowed/)
+      return qeval(
+        gnoBoolean(false), gnoNumber(150000), gnoNumber(200000), gnoNumber(100000), gnoNumber(50000),
+        gnoString('reserve_floor'), gnoNumber(300000), gnoNumber(200000), gnoNumber(100000), gnoNumber(3), gnoNumber(1562801),
+      )
+    }
+    if (data.includes('CheckSpend(1, "emergency", 150000)')) {
+      return qeval(
+        gnoBoolean(true), gnoNumber(150000), gnoNumber(200000), gnoNumber(200000), gnoNumber(0),
+        gnoString(''), gnoNumber(200000), gnoNumber(250000), gnoNumber(200000), gnoNumber(3), gnoNumber(1562801),
+      )
+    }
     if (data.startsWith(`${v4.treasury}.func()`)) {
       return qeval(
         v4ProgramRecord(),
@@ -1183,17 +1230,7 @@ test('v4 workspace, directory, and 9-field CheckSpend decode asset metadata, tim
     if (data === `${v4.treasury}.ListPrograms(0, 7)`) {
       return qeval(list(v4ProgramRecord({ id: 2, asset: 'grc20:credits', assetSymbol: 'CRED', assetDecimals: 2 }), v4ProgramRecord({ id: 1 })))
     }
-    if (data === `${v4.treasury}.CheckSpend(1, "reimbursements", 150000)`) {
-      return qeval(record(
-        gnoBoolean(false), gnoNumber(150000), gnoNumber(200000), gnoNumber(100000), gnoNumber(50000),
-        gnoString('reserve_floor'), gnoNumber(300000), gnoNumber(200000), gnoNumber(100000),
-      ))
-    }
-    assert.equal(data, `${v4.treasury}.CheckSpend(1, "emergency", 150000)`)
-    return qeval(record(
-      gnoBoolean(true), gnoNumber(150000), gnoNumber(200000), gnoNumber(200000), gnoNumber(0),
-      gnoString(''), gnoNumber(200000), gnoNumber(250000), gnoNumber(200000),
-    ))
+    assert.fail(`Unexpected query ${data}`)
   })
   const wsResponse = await request('release=4&program=1')
   assert.equal(wsResponse.status, 200)
@@ -1219,6 +1256,7 @@ test('v4 workspace, directory, and 9-field CheckSpend decode asset metadata, tim
   assert.deepEqual(await blocked.json(), {
     allowed: false, amount: '150000', available: '200000', maxAllowed: '100000', shortfall: '50000',
     bindingConstraint: 'reserve_floor', itemRoom: '300000', periodRoom: '200000', poolRoom: '100000',
+    period: '3', height: '1562801',
   })
   const allowed = await request('view=check&release=4&program=1&lane=emergency&amount=150000')
   assert.equal(allowed.status, 200)
