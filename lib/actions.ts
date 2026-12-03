@@ -45,6 +45,7 @@ export type Field = {
 
 export type Action = {
   title: string
+  storageDepositEstimate?: { range: string; sampleUgnot: string; sampleTx: string }
   description: string
   fields?: Field[]
   evidence?: { program: string; lane: PolicyLane; item?: string; commitment?: string }
@@ -303,6 +304,8 @@ export function fundProgram(program: Program): Action {
 
 const submitMethods = { maintenance: 'SubmitMilestone', reimbursements: 'SubmitExpense', optimistic: 'Propose' }
 
+const onyxV4Reimbursements = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v4'
+
 export function submitItem(program: Program, lane: PolicyLane, role?: string | PolicyDetails): Action {
   const details = typeof role === 'object' ? role : undefined
   const { policy, kind } = actionPolicy(program, lane, details?.kind)
@@ -312,6 +315,11 @@ export function submitItem(program: Program, lane: PolicyLane, role?: string | P
   const title = { maintenance: 'Submit a milestone', reimbursements: 'Submit an expense', optimistic: 'Propose spending' }
   return {
     title: title[kind],
+    storageDepositEstimate: kind === 'reimbursements' && policy.path === onyxV4Reimbursements ? {
+      range: '0.6–0.8 GNOT',
+      sampleUgnot: '575800',
+      sampleTx: '0cf6e45394124876e8d90683bef2bf27a72dd62300161b6f455dc9781e017148',
+    } : undefined,
     description: `This will reserve funds from Program #${program.id}. Share the proof and nonce privately.`,
     evidence: { program: program.id, lane },
     fields: [

@@ -21,6 +21,7 @@ import {
   RELEASES,
   shortenAddress,
   STATUS_LABELS,
+  transactionLink,
   V3_DEMO,
   type Cursor,
   type Directory,
@@ -587,6 +588,16 @@ export function ActionDialog({
                 </a>
               </>
             )}
+          </p>
+        )}
+        {action.storageDepositEstimate && (
+          <p className="dialog-intro">
+            Budget about <strong>{action.storageDepositEstimate.range}</strong> for the refundable storage deposit based on local tests.
+            The deposit can vary. Your wallet pays the deposit and a separate gas fee. The program covers the expense.
+            {' '}
+            <a href={transactionLink(action.storageDepositEstimate.sampleTx)} target="_blank" rel="noreferrer" className="quiet-link">
+              Onyx example ({formatAmount(action.storageDepositEstimate.sampleUgnot)} ugnot)
+            </a>
           </p>
         )}
         <details className="advanced-settings cli-disclosure" ref={commandDetails} onToggle={updateCommand}>

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { ActionDialog } from '../components/treasury/dialogs'
 import {
   addPolicy, cancelItem, configurePolicy, createProgram, decideItem, pruneClosed, readFields,
   rotateGuardian, rotateReviewer, rotateRoles, settleProposal, standardPoliciesBatch, submitItem,
@@ -399,6 +402,39 @@ test('v3 submissions omit a manual item ID and accept a public memo up to 80 UTF
   const expense = submitItem(program, 'reimbursements', finance)
   assert.equal(prepare(expense, fields).method, 'SubmitExpense')
   assert.throws(() => prepare(expense, { ...fields, recipient: finance }), /other than the finance officer/)
+})
+
+test('the expense storage estimate is available before signing on the measured Onyx realm', () => {
+  assert.equal(submitItem(program, 'reimbursements', finance).storageDepositEstimate, undefined)
+  const measuredProgram = {
+    ...program,
+    release: '4' as Program['release'],
+    policyList: [{
+      ...program.policies.reimbursements,
+      lane: 'reimbursements',
+      path: paths.reimbursements.replace(/\/v3$/, '/v4'),
+    }],
+  }
+  const expense = submitItem(measuredProgram, 'reimbursements', {
+    kind: 'reimbursements', submitter: clerk, reviewers: [finance],
+  })
+  const estimate = expense.storageDepositEstimate
+  assert.ok(estimate)
+  assert.deepEqual(estimate, {
+    range: '0.6–0.8 GNOT',
+    sampleUgnot: '575800',
+    sampleTx: '0cf6e45394124876e8d90683bef2bf27a72dd62300161b6f455dc9781e017148',
+  })
+  const markup = renderToStaticMarkup(createElement(ActionDialog, {
+    action: expense,
+    account: { address: clerk, chainId: CHAIN_ID },
+    onComplete: () => {},
+    onClose: () => {},
+  }))
+  assert.match(markup, /0\.6–0\.8 GNOT/)
+  assert.match(markup, /575,800 ugnot/)
+  assert.ok(markup.includes(transactionLink(estimate.sampleTx)))
+  assert.ok(markup.indexOf('575,800 ugnot') < markup.indexOf('Review in Adena'))
 })
 
 test('v3 Veto, Settle, Cancel, vote, reserve floor update, and PruneClosed target the proper realms', () => {
