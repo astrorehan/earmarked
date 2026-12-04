@@ -248,8 +248,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
 
   const sponsor = Boolean(program && program.sponsor === address && !sponsorRealm)
   const canFund = program && canFundProgram(program, sponsorRealm && program.sponsor === address ? undefined : address)
-  const topUpAddress = account?.chainId === CHAIN_ID && program?.release === '4' && program.status === 'active'
-    ? account.address : undefined
+  const rolePreviewAddress = account?.chainId === CHAIN_ID ? account.address : undefined
   const canAdd = sponsor && program && hasDynamicLanes(program.release) &&
     program.status === 'draft' && policies.length < MAX_POLICIES
   const standardCalls = canAdd ? standardPoliciesBatch(program) : []
@@ -523,14 +522,16 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
 
         {workspace && (
           <>
-            {(!account || topUpAddress) && (
+            {(!account || rolePreviewAddress) && (
               <RolePreview
-                key={`${programKey}:${topUpAddress ?? 'observer'}`}
+                key={`${programKey}:${rolePreviewAddress ?? 'observer'}`}
                 workspace={workspace}
                 roles={roles}
                 loading={rolesLoading}
                 error={rolesError}
-                connectedAddress={topUpAddress}
+                connectedAddress={rolePreviewAddress}
+                onProgram={() => setOverlay({ type: 'program', key: programKey })}
+                onRefund={() => setOverlay({ type: 'refund', key: programKey })}
               />
             )}
             <LiveSpendingCheck
@@ -557,6 +558,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
               workspace={workspace}
               revision={revision}
               address={address}
+              initialLane={itemLane || undefined}
               roles={roles}
               onItem={(item) => router.push(programURL(release, id, item), { scroll: false })}
               onRefund={() => setOverlay({ type: 'refund', key: programKey })}
@@ -704,6 +706,7 @@ function ProgramActivity({
   workspace,
   revision,
   address,
+  initialLane,
   roles,
   onItem,
   onRefund,
@@ -713,6 +716,7 @@ function ProgramActivity({
   workspace: Workspace
   revision: number
   address?: string
+  initialLane?: PolicyLane
   roles: ProgramRoles
   onItem: (item: Reservation) => void
   onRefund: () => void
@@ -737,6 +741,7 @@ function ProgramActivity({
           workspace={workspace}
           revision={revision}
           address={address}
+          initialLane={initialLane}
           policy={roles}
           onItem={onItem}
           onRefund={onRefund}

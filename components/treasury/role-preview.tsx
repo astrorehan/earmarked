@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
-import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyInfo, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyInfo, programPolicies, programURL, shortenAddress, type PolicyKind, type ProgramRoles, type Reservation, type Workspace } from '@/lib/budget'
 import { isAddress } from '@/lib/wallet'
 
 const labels = {
@@ -21,13 +21,28 @@ const labels = {
   recipient: 'Recipient',
 } as const
 type Role = keyof typeof labels
+type ActionDestination = {
+  label: string
+  href?: string
+  onClick?: () => void
+}
+type PreviewAction = {
+  title: string
+  visible?: boolean
+  assigned: boolean
+  ready: boolean
+  reason: string
+  destination?: ActionDestination
+}
 
-export function RolePreview({ workspace, roles, loading, error, connectedAddress }: {
+export function RolePreview({ workspace, roles, loading, error, connectedAddress, onProgram, onRefund }: {
   workspace: Workspace
   roles: ProgramRoles
   loading: boolean
   error?: string
   connectedAddress?: string
+  onProgram?: () => void
+  onRefund?: () => void
 }) {
   const [role, setRole] = useState<Role>('observer')
   const [recipient, setRecipient] = useState('')
@@ -79,7 +94,13 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const decideReady = reservations(reimbursementLane).some((item) =>
     item.status === 'reserved' && !item.canExpire && item.recipient !== address)
   const challengeReady = reservations(optimisticLane).some((item) => item.status === 'reserved' && !item.canExpire)
-  const claim = Boolean(address && items.some((item) => item.recipient === address && item.status === 'approved' && !item.paid))
+  const reviewItem = pendingMilestones.find((item) => item.recipient !== address)
+  const decideItem = reservations(reimbursementLane).find((item) =>
+    item.status === 'reserved' && !item.canExpire && item.recipient !== address)
+  const challengeItem = reservations(optimisticLane).find((item) => item.status === 'reserved' && !item.canExpire)
+  const claimItem = address && items.find((item) => item.recipient === address && item.status === 'approved' && !item.paid)
+  const expiringItem = items.find((item) => item.canExpire)
+  const claim = Boolean(claimItem)
   const sponsorRefund = Boolean(address && refund && address === refund.recipient && !refund.paid)
   const hasHolds = program.activeReservations !== '0'
   const setupReady = canOpenProgram(program)
@@ -87,11 +108,26 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const active = program.status === 'active'
   const v4TopUp = active && program.release === '4'
   const topUpSigner = sponsor || (v4TopUp && hasSigner)
-  const topUp = {
+  const laneHref = (lane: string | undefined) => lane
+    ? `${programURL(program.release, program.id)}&lane=${encodeURIComponent(lane)}#activity`
+    : undefined
+  const itemHref = (item: Reservation | undefined) => item
+    ? programURL(program.release, program.id, item)
+    : undefined
+  const laneDestination = (lane: string | undefined, label: string): ActionDestination | undefined => {
+    const href = laneHref(lane)
+    return href ? { href, label } : undefined
+  }
+  const itemDestination = (item: Reservation | undefined, lane: string | undefined, label: string): ActionDestination | undefined => {
+    const href = itemHref(item) ?? laneHref(lane)
+    return href ? { href, label } : undefined
+  }
+  const topUp: PreviewAction = {
     title: 'Top up active program',
     visible: active,
     assigned: topUpSigner,
     ready: topUpSigner,
+    destination: onProgram ? { label: 'Open funding dialog', onClick: onProgram } : undefined,
     reason: v4TopUp
       ? topUpSigner ? 'Any connected address can top up an active v4 program.'
         : 'Connect a wallet to top up an active v4 program.'
@@ -99,23 +135,24 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         ? 'The sponsor can top up this program.'
         : 'Only the sponsor can top up v1–v3 programs.',
   }
-  const actions = [
+  const actions: PreviewAction[] = [
     {
       title: 'Configure and open',
       visible: draft,
       assigned: sponsor,
       ready: sponsor,
+      destination: sponsor && onProgram ? { label: 'Open program setup', onClick: onProgram } : undefined,
       reason: !sponsor ? 'Only the sponsor can configure and open this program.'
         : !setupReady ? (hasDynamicLanes(program.release)
           ? 'Add and configure spending policies before opening.' : 'Configure both policies before opening.')
           : 'The sponsor can configure and open this program.',
     },
-    topUp,
     {
       title: 'Submit milestone',
       visible: Boolean(maintenanceLane),
       assigned: submitsMilestone,
       ready: submitsMilestone && canIssue,
+      destination: laneDestination(maintenanceLane, 'Open Maintenance lane'),
       reason: !submitsMilestone ? 'Only the coordinator can submit milestones.'
         : canIssue ? 'Available funds and both Maintenance caps must cover the hold.' : 'Issuance is closed to new milestones.',
     },
@@ -124,6 +161,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(maintenanceLane),
       assigned: reviewer,
       ready: reviewer && reviewReady,
+      destination: itemDestination(reviewItem, maintenanceLane, reviewItem ? `Open Milestone #${reviewItem.id}` : 'Open Maintenance lane'),
       reason: !reviewer ? 'Only the assigned reviewers can vote on milestones.'
         : ownMilestone && !reviewReady ? 'Self-review blocked. A recipient cannot vote on their own milestone.'
           : reviewReady ? 'Each eligible reviewer gets one vote before the deadline.' : 'No pending milestones in the loaded reservations.',
@@ -133,6 +171,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(reimbursementLane),
       assigned: submitsExpense,
       ready: submitsExpense && canIssue,
+      destination: laneDestination(reimbursementLane, 'Open Reimbursements lane'),
       reason: !submitsExpense ? 'Only the clerk can submit expenses.'
         : canIssue ? 'The finance officer cannot be an expense recipient.' : 'Issuance is closed to new expenses.',
     },
@@ -141,6 +180,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(reimbursementLane),
       assigned: finance,
       ready: finance && decideReady,
+      destination: itemDestination(decideItem, reimbursementLane, decideItem ? `Open Expense #${decideItem.id}` : 'Open Reimbursements lane'),
       reason: !finance ? 'Only the finance officer can decide expenses.'
         : decideReady ? 'The finance officer cannot be an expense recipient.' : 'No pending expenses in the loaded reservations.',
     },
@@ -149,6 +189,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(optimisticLane),
       assigned: proposer,
       ready: proposer && canIssue,
+      destination: laneDestination(optimisticLane, 'Open proposals lane'),
       reason: !proposer ? 'Only the assigned proposer can submit proposals.'
         : canIssue ? 'The reservation must outlast the challenge window.' : 'Issuance is closed to new proposals.',
     },
@@ -157,6 +198,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(optimisticLane),
       assigned: guardian,
       ready: guardian && challengeReady,
+      destination: itemDestination(challengeItem, optimisticLane, challengeItem ? `Open Proposal #${challengeItem.id}` : 'Open proposals lane'),
       reason: !guardian ? 'Either guardian can veto a proposal during its challenge window.'
         : challengeReady ? 'Open a pending proposal to check its challenge window.' : 'No pending proposals in the loaded reservations.',
     },
@@ -164,6 +206,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       title: 'Withdraw payment',
       assigned: claim || sponsorRefund || role === 'recipient',
       ready: claim || sponsorRefund,
+      destination: (claimItem
+        ? itemDestination(claimItem, claimItem.lane, `Open ${policyInfo(claimItem.lane, policiesByKind.find(({ policy }) => policy.lane === claimItem.lane)?.kind).item} #${claimItem.id}`)
+        : undefined)
+        ?? (sponsorRefund && onRefund ? { label: 'Open sponsor refund', onClick: onRefund } : undefined),
       reason: claim || sponsorRefund ? 'The approved recipient can withdraw their claim once.'
         : 'Only the recipient of an unpaid claim can withdraw it.',
     },
@@ -171,18 +217,32 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       title: 'Expire hold',
       assigned: false,
       ready: hasSigner && items.some((item) => item.canExpire),
+      destination: expiringItem
+        ? itemDestination(expiringItem, expiringItem.lane, `Open ${policyInfo(expiringItem.lane, policiesByKind.find(({ policy }) => policy.lane === expiringItem.lane)?.kind).item} #${expiringItem.id}`)
+        : undefined,
       reason: 'Any connected wallet can release a pending hold at its deadline.',
     },
     {
       title: 'Finalize issuance',
       assigned: false,
       ready: hasSigner && program.status === 'issuance_closed' && !hasHolds,
+      destination: hasSigner && onProgram ? { label: 'Open finalization dialog', onClick: onProgram } : undefined,
       reason: 'Any connected wallet can finalize after issuance closes and all holds resolve.',
     },
+    topUp,
   ]
-  const visibleActions = connectedAddress ? [topUp] : actions.filter((action) => !('visible' in action) || action.visible)
+  const visibleActions = actions.filter((action) => action.visible !== false)
   const readyCount = visibleActions.filter(({ ready }) => ready).length
   const guardrailCount = visibleActions.length - readyCount
+  const assignedRoles = Object.entries(labels)
+    .filter(([key]) => addresses[key as Role] === address)
+    .map(([, label]) => label)
+  let primaryReady = false
+  const renderedActions = visibleActions.map((action) => {
+    const primary = action.ready && !primaryReady
+    if (primary) primaryReady = true
+    return { ...action, primary }
+  })
 
   return (
     <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
@@ -217,6 +277,11 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
             <span className="mono">{shortenAddress(address)}</span>
           </p>
         )}
+        {connectedAddress && (
+          <p className="role-preview-assignment">
+            {assignedRoles.length > 0 ? `Assigned roles: ${assignedRoles.join(', ')}` : 'Observer · no assigned program role'}
+          </p>
+        )}
         <span className="role-preview-count" role="status">
           {readyCount} {readyCount === 1 ? 'action' : 'actions'} ready
           {!connectedAddress && ` · ${guardrailCount} ${guardrailCount === 1 ? 'guardrail' : 'guardrails'} active`}
@@ -225,12 +290,14 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         {!connectedAddress && error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
       </div>
       <ul className="role-preview-actions" aria-label="On-chain action rules">
-        {visibleActions.map(({ title, assigned, ready, reason }) => (
-          <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined}>
+        {renderedActions.map(({ title, assigned, ready, reason, destination, primary }) => (
+          <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined} data-primary={primary || undefined}>
             <Icon name={ready ? 'check' : 'lock'} size={17} />
             <div>
               <strong>{title}</strong>{assigned && <span className="role-chip">{connectedAddress ? 'Assigned' : 'Assigned role'}</span>}
               <p>{reason}</p>
+              {destination?.href && <Link className="quiet-link role-action-link" href={destination.href}>{destination.label} <Icon name="arrow" size={14} /></Link>}
+              {destination?.onClick && <button type="button" className="quiet-link role-action-link" onClick={destination.onClick}>{destination.label} <Icon name="arrow" size={14} /></button>}
             </div>
           </li>
         ))}
@@ -239,7 +306,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       {!connectedAddress && reviewer && (!ownMilestone || reviewReady) && (
         <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>
       )}
-      {!connectedAddress && customPolicies.length > 0 && (
+      {customPolicies.length > 0 && (
         <section className="role-custom-policies" aria-labelledby="custom-role-policies-title">
           <h3 id="custom-role-policies-title">Custom policies</h3>
           <ul className="role-preview-actions">

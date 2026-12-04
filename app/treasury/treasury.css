@@ -1071,6 +1071,12 @@
   color: var(--muted-foreground);
   font-size: 0.8rem;
 }
+.role-preview-assignment {
+  align-self: center;
+  padding-bottom: 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
 .role-preview-count {
   align-self: center;
   padding: 0.3rem 0.6rem;
@@ -1137,6 +1143,14 @@
 }
 .role-preview-actions [data-ready] > svg {
   color: var(--success);
+}
+.role-preview-actions [data-primary] {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 14%, transparent);
+}
+.role-action-link {
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
 }
 .role-chip {
   display: inline-block;

@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { CHAIN_ID, explorerPath, MAX_INT64, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, explorerPath, MAX_INT64, programURL, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
 const officer = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
+const reviewer = 'g1vd3kxcmrvd3kxcmrvd3kxcmrvd3kxcmra2rlnw'
 const payee = 'g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt'
 const funder = 'g1vd3kxcmrvd3kxcmrvd3kxcmrvd3kxcmra2rlnw'
 const treasury = 'g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm'
@@ -818,4 +819,65 @@ test('a wallet outside the program roles is assigned and ready for v4 top-up aft
   await expect(preview.getByRole('status')).toHaveText('1 action ready')
   await page.getByRole('button', { name: 'Add funds', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Add funds' })).toBeVisible()
+})
+
+test('connected role previews keep the assigned action and its destination', async ({ page }) => {
+  await stubWallet(page, reviewer)
+  const current = workspace()
+  const maintenanceItem: Reservation = { ...expense, lane: 'maintenance', id: '1' }
+  const reimbursementItem: Reservation = { ...expense, lane: 'travel', id: '2' }
+  Object.assign(current.program, {
+    status: 'active',
+    activeReservations: '1',
+    policyList: [
+      { ...lane, lane: 'maintenance', path: paths.maintenance, registered: true },
+      { ...lane, lane: 'travel', path: paths.reimbursements, registered: true },
+    ],
+  })
+  current.activity.maintenance = { items: [maintenanceItem], next: null }
+  current.activity.travel = { items: [reimbursementItem], next: null }
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'policy') {
+      await route.fulfill({ json: query.get('lane') === 'maintenance'
+        ? { kind: 'maintenance', submitter: clerk, reviewers: [reviewer] }
+        : { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+
+  await page.goto('/treasury?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const vote = preview.getByRole('listitem').filter({ hasText: 'Vote on milestone' })
+  await expect(preview).toContainText('Assigned roles: Reviewer 1')
+  await expect(vote).toHaveAttribute('data-assigned', 'true')
+  await expect(vote).toHaveAttribute('data-ready', 'true')
+  await expect(vote).toHaveAttribute('data-primary', 'true')
+  await expect(vote.getByRole('link', { name: 'Open Milestone #1' })).toHaveAttribute('href', programURL('4', '9', maintenanceItem))
+
+  await useWallet(page, officer)
+  const decide = preview.getByRole('listitem').filter({ hasText: 'Decide expense' })
+  await expect(preview).toContainText('Assigned roles: Finance Officer')
+  await expect(decide).toHaveAttribute('data-assigned', 'true')
+  await expect(decide).toHaveAttribute('data-ready', 'true')
+  await expect(decide).toHaveAttribute('data-primary', 'true')
+  await expect(decide.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem))
+
+  reimbursementItem.status = 'approved'
+  current.activity.travel = { items: [reimbursementItem], next: null }
+  await page.reload()
+  await useWallet(page, payee)
+  const withdraw = preview.getByRole('listitem').filter({ hasText: 'Withdraw payment' })
+  await expect(preview).toContainText('Assigned roles: Recipient')
+  await expect(withdraw).toHaveAttribute('data-ready', 'true')
+  await expect(withdraw).toHaveAttribute('data-primary', 'true')
+  await expect(withdraw.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem))
+
+  await useWallet(page, sponsor)
+  const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
+  await expect(preview).toContainText('Assigned roles: Sponsor')
+  await expect(topUp).toHaveAttribute('data-assigned', 'true')
+  await expect(topUp).toHaveAttribute('data-ready', 'true')
+  await expect(topUp).toHaveAttribute('data-primary', 'true')
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
@@ -37,6 +37,7 @@ export function Activity({
   revision,
   address,
   policy,
+  initialLane,
   onItem,
   onRefund,
   onPolicy,
@@ -45,6 +46,7 @@ export function Activity({
   revision: number
   address?: string
   policy: ProgramRoles
+  initialLane?: PolicyLane
   onItem: (item: Reservation) => void
   onRefund: () => void
   onPolicy: (lane: PolicyLane) => void
@@ -55,7 +57,8 @@ export function Activity({
     const kind = policy[lane]?.kind ?? knownPolicyKind(program.release, lane, path)
     return { lane, kind, info: policyInfo(lane, kind) }
   })
-  const [selectedLane, setLane] = useState<PolicyLane>()
+  const laneKeys = lanes.map(({ lane }) => lane).join('\u0000')
+  const [selectedLane, setLane] = useState<PolicyLane | undefined>(initialLane)
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [pages, setPages] = useState([0])
   const [retry, setRetry] = useState(0)
@@ -86,6 +89,10 @@ export function Activity({
       return [{ ...entry, review: true }]
     return []
   })
+
+  useEffect(() => {
+    if (initialLane && lanes.some((entry) => entry.lane === initialLane)) setLane(initialLane)
+  }, [initialLane, laneKeys])
 
   function select(nextLane: PolicyLane, nextFilter: ItemFilter) {
     setLane(nextLane)
