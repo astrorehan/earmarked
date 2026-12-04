@@ -70,18 +70,21 @@ function proof(hash: string): ProofDetails {
   }
 }
 
-async function onyxFixture(page: Page, status: Program['status'] = 'closed') {
+async function onyxFixture(page: Page, status: Program['status'] = 'closed', {
+  release = '2', firstWorkspace,
+}: { release?: Program['release']; firstWorkspace?: Promise<void> } = {}) {
   const active = status === 'active'
+  const policyPaths = realms(release)
   const workspace: Workspace = {
     height: '1468696',
     program: {
-      id: '1', release: '2', sponsor, status, period: '0',
+      id: '1', release, asset: 'ugnot', sponsor, status, period: '0',
       startHeight: '1468589', issueEndHeight: '1470389', periodBlocks: '300',
       maxHoldBlocks: '300', activeReservations: active ? '1' : '0',
       balance: { funded: '1000000', available: active ? '400000' : '0', reserved: active ? '600000' : '0', claimable: '0', paid: active ? '0' : '1000000' },
       policies: {
-        maintenance: { path: paths.maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '600000' },
-        reimbursements: { path: paths.reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
+        maintenance: { path: policyPaths.maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '600000' },
+        reimbursements: { path: policyPaths.reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
       },
     },
     refund: active ? null : { amount: '100000', recipient: sponsor, paid: true },
@@ -112,11 +115,59 @@ async function onyxFixture(page: Page, status: Program['status'] = 'closed') {
           ],
         }] } })
         break
+      case 'check':
+        await route.fulfill({ json: {
+          amount: query.get('amount'), allowed: true, maxAllowed: '300000', shortfall: '0', bindingConstraint: '',
+          itemRoom: '300000', periodRoom: '500000', available: '400000', poolRoom: '400000',
+        } })
+        break
       default:
+        await firstWorkspace
         await route.fulfill({ json: workspace })
     }
   })
+  return workspace
 }
+
+test('a cold shared treasury link lands on the live check and preserves scroll during polling', async ({ page }) => {
+  const firstWorkspace = Promise.withResolvers<void>()
+  const workspace = await onyxFixture(page, 'active', { release: '4', firstWorkspace: firstWorkspace.promise })
+  await page.clock.install()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/treasury?program=1&release=4&amount=150000&checkLane=reimbursements#live-spending-check')
+
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const heading = check.getByRole('heading', { level: 2 })
+  await expect(page.getByRole('region', { name: 'Program balance' })).toHaveAttribute('aria-busy', 'true')
+  await expect(heading).toHaveCount(0)
+  firstWorkspace.resolve()
+  await expect(heading).toBeInViewport({ ratio: 1 })
+  await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('150000')
+  await expect(check.getByLabel('Spending lane')).toHaveValue('reimbursements')
+  const landed = await heading.evaluate((element) => {
+    const header = document.querySelector<HTMLElement>('.workspace-header')
+    const bounds = element.getBoundingClientRect()
+    return {
+      top: bounds.top,
+      headerBottom: header?.getBoundingClientRect().bottom ?? 0,
+      scrollY: window.scrollY,
+    }
+  })
+  expect(landed.scrollY).toBeGreaterThan(0)
+  expect(landed.top).toBeGreaterThanOrEqual(landed.headerBottom)
+
+  await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }))
+  await expect(heading).not.toBeInViewport()
+  workspace.height = '1468697'
+  await page.clock.runFor(15_000)
+  await expect(check.getByText(/Page loaded · Period 0 · Block 1,468,697/)).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(300)
+
+  await page.goto('/treasury')
+  await expect(heading).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Treasury', level: 1 })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
 
 async function openLandingCheck(page: Page, width: number, height: number) {
   return test.step(`Open the recorded spending check by keyboard at ${width}×${height}`, async () => {

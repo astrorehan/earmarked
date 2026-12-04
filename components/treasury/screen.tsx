@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LedgerOverview, PolicyRow } from '@/components/budget-card'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
@@ -46,7 +46,7 @@ import { ProofDrawer, ProofLink } from './proof-drawer'
 import { useProgramRoles, useTreasuryRead } from './read'
 import { RolePreview } from './role-preview'
 import { Sandbox } from './sandbox'
-import { LiveSpendingCheck } from './spending-check'
+import { LIVE_SPENDING_CHECK_ID, LiveSpendingCheck } from './spending-check'
 import { EmptyState, Skeleton } from './states'
 import { useReceipts } from './transactions'
 
@@ -121,6 +121,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const [overlay, setOverlay] = useState<Overlay>()
   const { receipts, track } = useReceipts(refresh)
   const checkWallet = useRef(false)
+  const landedCheck = useRef<string | null>(null)
   const program = workspace?.program
   const policies = program ? programPolicies(program) : []
   const [resolvedSponsor, setResolvedSponsor] = useState<{ address: string; realm?: string }>()
@@ -136,6 +137,17 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const openWallet = () => setOverlay({ type: 'wallet' })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const inspect = (hash: string) => setOverlay({ type: 'proof', hash })
+
+  useLayoutEffect(() => {
+    const { href, hash } = window.location
+    if (landedCheck.current === href) return
+    landedCheck.current = null
+    if (hash !== `#${LIVE_SPENDING_CHECK_ID}`) return
+    const check = document.getElementById(LIVE_SPENDING_CHECK_ID)
+    if (!check) return
+    landedCheck.current = href
+    check.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }, [params, workspace])
 
   useEffect(() => {
     if (!sponsorAddress) return

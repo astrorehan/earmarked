@@ -9,6 +9,8 @@ import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } 
 import { readTreasury } from './read'
 import { Skeleton } from './states'
 
+export const LIVE_SPENDING_CHECK_ID = 'live-spending-check'
+
 const amountDebounceMs = 280
 
 type CheckedSpend = {
@@ -122,10 +124,10 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const sharePath = valid && lane ? `${programURL(program.release, program.id)}&${new URLSearchParams({
     amount,
     checkLane: lane,
-  })}#live-spending-check` : undefined
+  })}#${LIVE_SPENDING_CHECK_ID}` : undefined
 
   return (
-    <section className="dashboard-panel live-spending" id="live-spending-check" aria-labelledby="live-check-title">
+    <section className="dashboard-panel live-spending" id={LIVE_SPENDING_CHECK_ID} aria-labelledby="live-check-title">
       <div className="dashboard-heading">
         <h2 id="live-check-title">Live spending check</h2>
         <span className="label-mono">
