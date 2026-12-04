@@ -62,6 +62,160 @@ async function useWallet(page: Page, address: string) {
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
 
+test('v4 governance controls cover ETA, cancellation, execution, and zero delay', async ({ page }) => {
+  await stubWallet(page, sponsor)
+  const current = workspace()
+  let height = 150
+  Object.assign(current.program, {
+    status: 'active', govDelay: '10', reserveFloor: '100',
+    policyList: [{ ...lane, registered: true, periodCap: '500', itemCap: '300' }],
+  })
+  const submitted: Message[] = []
+  await page.route('**/wallet-fixture', async (route) => {
+    const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
+    const [{ value: call }] = messages
+    submitted.push(call)
+    const policy = current.program.policyList[0]
+    switch (call.func) {
+      case 'QueueReserveFloor':
+        current.program.pendingFloor = call.args[1]
+        current.program.pendingFloorETA = String(height + 10)
+        break
+      case 'CancelPendingReserveFloor':
+        current.program.pendingFloor = '0'
+        current.program.pendingFloorETA = '0'
+        break
+      case 'ExecuteReserveFloor':
+        current.program.reserveFloor = current.program.pendingFloor
+        current.program.pendingFloor = '0'
+        current.program.pendingFloorETA = '0'
+        break
+      case 'QueuePolicyCaps':
+        policy.pendingPeriodCap = call.args[2]
+        policy.pendingItemCap = call.args[3]
+        policy.pendingCapsETA = String(height + 10)
+        break
+      case 'CancelPendingPolicyCaps':
+        policy.pendingPeriodCap = '0'
+        policy.pendingItemCap = '0'
+        policy.pendingCapsETA = '0'
+        break
+      case 'ExecutePolicyCaps':
+        policy.periodCap = policy.pendingPeriodCap
+        policy.itemCap = policy.pendingItemCap
+        policy.pendingPeriodCap = '0'
+        policy.pendingItemCap = '0'
+        policy.pendingCapsETA = '0'
+        break
+      case 'UpdateReserveFloor':
+        current.program.reserveFloor = call.args[1]
+        break
+    }
+    await route.fulfill({ json: { status: 'success', data: { hash: receiptHash, height: String(height) } } })
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (query.get('view') === 'check') {
+      await route.fulfill({ json: {
+        amount: query.get('amount') ?? '1', allowed: true, maxAllowed: '500', shortfall: '0', bindingConstraint: '',
+        itemRoom: '300', periodRoom: '500', available: '0', poolRoom: '0', height: String(height), period: '0',
+      } })
+      return
+    }
+    current.height = String(height)
+    await route.fulfill({ json: current })
+  })
+  const policies = page.getByRole('region', { name: 'Spending policies' })
+  const openSettings = async () => {
+    await page.getByRole('button', { name: 'Program settings' }).click()
+    return page.getByRole('dialog')
+  }
+  const openTravel = async () => {
+    await policies.getByRole('button', { name: /^Travel / }).click()
+    return page.getByRole('dialog', { name: 'Travel', exact: true })
+  }
+  const sign = async () => {
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Review in Adena' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('Transaction confirmed.')).toBeVisible()
+  }
+
+  await page.goto('/treasury?program=9&release=4')
+  let dialog = await openSettings()
+  await expect(dialog.getByRole('button', { name: 'Queue reserve floor' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Execute reserve floor' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Queue reserve floor' }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Protected reserve floor (uother)').fill('200')
+  await sign()
+
+  dialog = await openSettings()
+  await expect(dialog).toContainText('Queued reserve floor')
+  await expect(dialog).toContainText('160')
+  await dialog.getByRole('button', { name: 'Cancel queued reserve floor' }).click()
+  await sign()
+
+  dialog = await openSettings()
+  await dialog.getByRole('button', { name: 'Queue reserve floor' }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Protected reserve floor (uother)').fill('250')
+  await sign()
+  height = 160
+  await page.reload()
+  dialog = await openSettings()
+  await expect(dialog.getByRole('button', { name: 'Execute reserve floor' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Execute reserve floor' }).click()
+  await sign()
+
+  dialog = await openTravel()
+  await expect(dialog).toContainText('of 500 uother')
+  await dialog.getByRole('button', { name: 'Queue policy caps' }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Period cap (uother)').fill('900')
+  await dialog.getByLabel('Item cap (uother)').fill('800')
+  await sign()
+  dialog = await openTravel()
+  await expect(dialog).toContainText('Queued period cap')
+  await expect(dialog).toContainText('900 uother')
+  await expect(dialog.getByRole('button', { name: 'Execute policy caps' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Cancel queued policy caps' }).click()
+  await sign()
+
+  dialog = await openTravel()
+  await dialog.getByRole('button', { name: 'Queue policy caps' }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Period cap (uother)').fill('950')
+  await dialog.getByLabel('Item cap (uother)').fill('850')
+  await sign()
+  await page.reload()
+  dialog = await openTravel()
+  await expect(dialog.getByRole('button', { name: 'Execute policy caps' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Execute policy caps' }).click()
+  await sign()
+
+  current.program.govDelay = '0'
+  await page.reload()
+  dialog = await openSettings()
+  await expect(dialog.getByRole('button', { name: 'Update reserve floor' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Queue reserve floor' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Update reserve floor' }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Protected reserve floor (uother)').fill('300')
+  await sign()
+  dialog = await openTravel()
+  await expect(dialog.getByRole('button', { name: 'Update policy caps' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Queue policy caps' })).toHaveCount(0)
+  expect(submitted.map(({ func }) => func)).toEqual([
+    'QueueReserveFloor', 'CancelPendingReserveFloor', 'QueueReserveFloor', 'ExecuteReserveFloor',
+    'QueuePolicyCaps', 'CancelPendingPolicyCaps', 'QueuePolicyCaps', 'ExecutePolicyCaps', 'UpdateReserveFloor',
+  ])
+})
+
 test('v4 policy dialogs link to the selected registered lane on Onyx', async ({ page }) => {
   const current = workspace()
   const cases = [
