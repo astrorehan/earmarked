@@ -125,6 +125,12 @@ test('v4 shared spending checks require a valid lane and amount', async ({ page,
   await expectChecked('9:travel:125')
   await copyTravelCheck('125')
 
+  for (const ambiguous of ['amount=125&amount=250&checkLane=travel', 'amount=125&checkLane=travel&checkLane=reimbursements']) {
+    await page.goto(`${path}&${ambiguous}`)
+    await expect(check.getByRole('status')).toBeVisible()
+    await expectBlocked()
+  }
+
   for (const invalid of ['0', (MAX_INT64 + 1n).toString(), 'invalid', '']) {
     await page.goto(`${path}&amount=${invalid}&checkLane=travel`)
     await expect(check.getByText(/^Enter a positive whole amount in uother/)).toBeVisible()

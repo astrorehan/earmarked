@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { formatAmount, hasDynamicLanes, isPositiveInt64, MAX_INT64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
-import { formatAssetAmount, programDenom } from '@/lib/assets'
+import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
 import { Skeleton } from './states'
@@ -38,18 +38,15 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
 }) {
   const [amount, setAmount] = useState(initialAmount ?? '200000')
   const policies = programPolicies(program)
-  const [selected, setLane] = useState(() =>
-    initialLane === null || policies.some(({ lane }) => lane === initialLane) ? initialLane : '',
-  )
+  const [selected, setLane] = useState(initialLane)
   const policy = selected === null
     ? policies.find(({ lane }) => lane === 'reimbursements') ?? policies[0]
     : policies.find(({ lane }) => lane === selected)
   const lane = policy?.lane
-  const missingLane = selected === '' ? initialLane : selected
   const valid = isPositiveInt64(amount)
   const amountType = initialAmount !== null && !isPositiveInt64(initialAmount) ? 'text' : 'number'
   const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
-  const unit = programDenom(program) || 'unknown asset units'
+  const unit = programAssetUnit(program)
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
   const route = useSearchParams().toString()
@@ -161,7 +158,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
         <div className="spend-assessment">
           {!policy && (
             <p role="status" className="form-error">
-              {missingLane && <>Spending lane “{missingLane}” is unavailable. </>}
+              {selected && <>Spending lane “{selected}” is unavailable. </>}
               {policies.length ? 'Choose an existing spending lane.' : 'This program has no spending lanes.'}
             </p>
           )}

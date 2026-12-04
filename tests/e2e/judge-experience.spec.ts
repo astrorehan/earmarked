@@ -171,7 +171,7 @@ test('the landing CTA traces one recorded reimbursement from reservation to bank
     await expect(item.locator('dd')).toHaveText('1')
     await expect(decoded.getByText(receipt.actor, { exact: true })).toBeVisible()
     if (receipt.hash === DEMO.expensePayoutTx) {
-      const transfer = dialog.getByRole('region', { name: 'Bank and ledger transfers' })
+      const transfer = dialog.getByRole('region', { name: 'Transaction movements' })
       await expect(transfer.getByText('Bank transfer', { exact: true })).toBeVisible()
       await expect(transfer.getByText('300,000 ugnot (0.30 GNOT)', { exact: true })).toBeVisible()
     }

@@ -185,13 +185,15 @@ const questions = [
 export default async function LandingPage({ searchParams }: PageProps<'/'>) {
   const query = await searchParams
   const amount = query.amount ?? '200000'
+  const lane = query.lane ?? 'reimbursements'
+  const reserve = query.reserve ?? '0'
   const recordedBlock = (['program', 'release', 'block'] as const).every(
     (key) => query[key] === undefined || query[key] === DEMO[key],
   )
-  const check = recordedBlock ? {
-    amount: isPositiveInt64(amount) ? amount : '200000',
-    lane: isLane(query.lane) ? query.lane : 'reimbursements' as const,
-    protect: query.reserve === '1',
+  const check = recordedBlock && isPositiveInt64(amount) && isLane(lane) && (reserve === '0' || reserve === '1') ? {
+    amount,
+    lane,
+    protect: reserve === '1',
   } : null
   return (
     <>

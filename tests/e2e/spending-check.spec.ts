@@ -1,6 +1,18 @@
 import { expect, test } from '@playwright/test'
 import { DEMO, spendingCheckURL, transactionLink } from '../../lib/budget'
 
+test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
+  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  for (const query of ['amount=0', 'amount=100000&amount=200000', 'lane=travel', 'reserve=invalid']) {
+    await page.goto('/?' + query + '#live')
+    await expect(check.getByText(/does not describe a valid spending check/)).toBeVisible()
+    await expect(check.locator('.spend-result')).toHaveCount(0)
+    await expect(check.getByRole('button', { name: 'Copy this check' })).toHaveCount(0)
+  }
+  await check.getByRole('link', { name: 'Open the recorded spending check' }).click()
+  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+})
+
 test('a visitor can compare and share a proposed expense alongside the recorded reimbursement', async ({
   page, context,
 }) => {

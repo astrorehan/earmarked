@@ -41,7 +41,7 @@ export function SpendingCheck({ initial, onInspect }: {
   if (!initial) {
     return (
       <p className="spend-context">
-        This example covers v2 Program 1 at block 1,468,630.{' '}
+        This link does not describe a valid spending check for v2 Program 1 at block 1,468,630.{' '}
         <Link href={spendingCheckURL('200000')}>Open the recorded spending check</Link>{' '}
         or <Link href={LIVE_SPENDING_CHECK_URL}>try live CheckSpend on v3 Program #1</Link>.
       </p>
