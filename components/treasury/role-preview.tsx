@@ -79,15 +79,30 @@ export function RolePreview({ workspace, roles, loading, error }: {
   const sponsorRefund = Boolean(address && refund && address === refund.recipient && !refund.paid)
   const hasHolds = program.activeReservations !== '0'
   const setupReady = canOpenProgram(program)
+  const draft = program.status === 'draft'
+  const active = program.status === 'active'
+  const v4TopUp = active && program.release === '4'
   const actions = [
     {
-      title: 'Configure and fund',
+      title: 'Configure and open',
+      visible: draft,
       assigned: sponsor,
-      ready: sponsor && (canIssue || program.status === 'draft'),
-      reason: !sponsor ? 'Only the sponsor can configure or fund this program.'
-        : program.status === 'draft' && !setupReady ? (hasDynamicLanes(program.release)
-          ? 'Add and configure spending policies before opening and funding.' : 'Configure both policies before opening and funding.')
-          : canIssue || program.status === 'draft' ? 'The sponsor can fund this program.' : 'This program is closed to new funds.',
+      ready: sponsor,
+      reason: !sponsor ? 'Only the sponsor can configure and open this program.'
+        : !setupReady ? (hasDynamicLanes(program.release)
+          ? 'Add and configure spending policies before opening.' : 'Configure both policies before opening.')
+          : 'The sponsor can configure and open this program.',
+    },
+    {
+      title: 'Top up active program',
+      visible: active,
+      assigned: sponsor || (v4TopUp && Boolean(address)),
+      ready: sponsor || v4TopUp,
+      reason: v4TopUp
+        ? 'Any connected address can top up an active v4 program.'
+        : sponsor
+          ? 'The sponsor can top up this program.'
+          : 'Only the sponsor can top up v1–v3 programs.',
     },
     {
       title: 'Submit milestone',

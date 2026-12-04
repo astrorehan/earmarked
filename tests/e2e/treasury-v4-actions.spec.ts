@@ -374,6 +374,11 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
 
   await useWallet(page, payee)
   await page.getByRole('button', { name: 'Add funds' }).click()
+  await expect(dialog).toContainText(`Add uother to Program #9's shared pool`)
+  await expect(dialog).toContainText(`The current sponsor is ${sponsor}.`)
+  await expect(dialog).toContainText('This top-up creates no personal withdrawal claim.')
+  await expect(dialog).toContainText('It does not create a personal refund.')
+  await expect(dialog).toContainText('Any available balance when the program is closed goes to the sponsor at finalization.')
   await dialog.getByLabel('Amount (uother)').fill('150')
   await sign()
 
@@ -498,6 +503,12 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
   ])
   await page.getByRole('button', { name: 'Add funds' }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(`Add ${asset} to Program #9's shared pool`)
+  await expect(dialog).toContainText(`The current sponsor is ${sponsor}.`)
+  await expect(dialog).toContainText('This top-up creates no personal withdrawal claim.')
+  await expect(dialog).toContainText('It does not create a personal refund.')
+  await expect(dialog).toContainText('Any available balance when the program is closed goes to the sponsor at finalization.')
+  await expect(dialog).toContainText('Adena will include an approval if this funding needs more allowance.')
   await dialog.getByLabel('Amount (grc20:credits)').fill('125')
   await dialog.getByText('Copy gnokey CLI command').click()
   const command = dialog.locator('.cli-disclosure code')
@@ -511,4 +522,52 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
     [payee, '', 'Allow', tokenRealm, [treasury, '125']],
     [payee, '', 'FundToken', paths.treasury, ['9', '125']],
   ])
+})
+
+test('legacy active programs keep sponsor-only top-ups', async ({ page }) => {
+  const current = workspace() as Workspace
+  Object.assign(current.program, {
+    release: '3', status: 'active', asset: undefined, assetSymbol: undefined, assetDecimals: undefined,
+    policyList: [{ ...lane, path: realms('3').reimbursements, registered: true }],
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    if (view === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (view === 'activity') {
+      await route.fulfill({ json: { items: [], next: null } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+
+  await page.goto('/treasury?program=9&release=3')
+  await expect(page.getByRole('button', { name: 'Add funds', exact: true })).toHaveCount(0)
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await expect(preview.getByText('Top up active program', { exact: true })).toBeVisible()
+  await expect(preview.getByText('Only the sponsor can top up v1–v3 programs.', { exact: true })).toBeVisible()
+})
+
+test('the role preview exposes active v4 top-ups to ordinary participants', async ({ page }) => {
+  const current = workspace() as Workspace
+  Object.assign(current.program, { status: 'active' })
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    if (view === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    if (view === 'activity') {
+      await route.fulfill({ json: { items: [], next: null } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+
+  await page.goto('/treasury?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await expect(preview.getByText('Top up active program', { exact: true })).toBeVisible()
+  await expect(preview.getByText('Any connected address can top up an active v4 program.', { exact: true })).toBeVisible()
 })

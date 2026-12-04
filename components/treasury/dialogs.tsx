@@ -548,7 +548,7 @@ export function ActionDialog({
       {token && funding.data && (
         <p className="muted">
           Treasury allowance {formatAmount(funding.data.allowance)} {funding.data.asset}.{funding.data.approvalMethod
-            ? ' Adena will include an approval if this payment needs more allowance.' : ' Approve any additional allowance through the token realm.'}{' '}
+            ? ' Adena will include an approval if this funding needs more allowance.' : ' Approve any additional allowance through the token realm.'}{' '}
           {funding.data.tokenRealm && (
             <a className="quiet-link" href={explorerPath(funding.data.tokenRealm)}>
               View token realm <Icon name="external" size={15} />
