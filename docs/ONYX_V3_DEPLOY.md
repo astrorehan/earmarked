@@ -119,4 +119,4 @@ To eliminate the "dead all-zero closed program" problem during judging, seed **t
 3. Set `NEXT_PUBLIC_SHARED_BUDGET_RELEASE=3` in Vercel environment variables (or flip `CURRENT_RELEASE` default in [lib/budget.ts](../lib/budget.ts)) and redeploy.
 4. Verify signed out on both:
    - `https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3` (SVG bars, Program Directory, `:1/check/reimbursements/150000`, and `txlink`s render cleanly!)
-   - `https://shared-budget-onyx.vercel.app/treasury?program=1&release=3` (live active program, live on-chain `CheckSpend`, decoded receipts, 390px mobile!).
+   - `https://www.earmarked.space/treasury?program=1&release=3` (live active program, live on-chain `CheckSpend`, decoded receipts, 390px mobile!).
