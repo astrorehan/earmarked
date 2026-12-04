@@ -17,6 +17,7 @@ import {
 } from '../lib/budget'
 import { evidenceCommitment, generateNonce, proofDigest } from '../lib/evidence'
 import { needsConfirmation, reconcileReceipt, restoreReceipts } from '../lib/receipts'
+import { historyActor } from '../lib/onyx-indexer'
 import { onChainSpendView } from '../lib/spending'
 import { gnokeyCommand, signBatch, signCall, type Call, type Receipt } from '../lib/wallet'
 
@@ -167,6 +168,14 @@ test('treasury releases keep explicit archive links and the settled showcase use
   assert.equal(isPolicyRealmPath('gno.land/r/team/v2/v7'), false)
   assert.equal(isPolicyRealmPath('gno.land/r/team/v07'), false)
   assert.match(paths.optimistic, /\/optimistic\/v3$/)
+})
+
+test('history attributes third-party funding to the funder and preserves lifecycle sponsors', () => {
+  const funder = 'g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt'
+  assert.equal(historyActor('ProgramFunded', { sponsor, funder }), funder)
+  assert.equal(historyActor('ProgramCreated', { sponsor, funder }), sponsor)
+  assert.equal(historyActor('ProgramOpened', { sponsor, funder }), sponsor)
+  assert.equal(historyActor('Withdrawn', { recipient: sponsor, funder }), sponsor)
 })
 
 test('v3 demo links point to the verified Program 1 and Program 2 receipts', () => {

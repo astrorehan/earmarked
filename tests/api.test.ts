@@ -474,12 +474,13 @@ test('proof endpoint validates the hash and reports missing and rejected transac
 test('history groups only matching indexed events and accepts an empty Onyx index response', async (t) => {
   const hash = '0a'.repeat(32)
   const treasury = realms('2').treasury
-  const event = (program: string, type: string, path: string) => ({
+  const event = (program: string, type: string, path: string, fields: Record<string, string> = {}) => ({
     type,
     pkg_path: path,
     attrs: [
       { key: 'program', value: program },
       { key: 'amount', value: '400' },
+      ...Object.entries(fields).map(([key, value]) => ({ key, value })),
     ],
   })
   let populated = true
@@ -495,7 +496,7 @@ test('history groups only matching indexed events and accepts an empty Onyx inde
             index: 0,
             response: {
               events: [
-                event('9', 'ProgramFunded', treasury),
+                event('9', 'ProgramFunded', treasury, { sponsor, funder: observer }),
                 event('99', 'ProgramFunded', treasury),
                 event('9', 'OtherEvent', 'gno.land/r/another/test/v1'),
               ],
@@ -509,7 +510,7 @@ test('history groups only matching indexed events and accepts an empty Onyx inde
   assert.equal(populatedResponse.status, 200)
   const result = await populatedResponse.json()
   assert.equal(result.transactions[0].hash, hash)
-  assert.deepEqual(result.transactions[0].events, [{ type: 'ProgramFunded', amount: '400' }])
+  assert.deepEqual(result.transactions[0].events, [{ type: 'ProgramFunded', amount: '400', actor: observer }])
   populated = false
   const emptyResponse = await request('view=history&release=2&program=9')
   assert.equal(emptyResponse.status, 200)

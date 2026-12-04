@@ -106,6 +106,12 @@ function attributes(event: ChainEvent) {
   return Object.fromEntries((event.attrs ?? []).map(({ key, value }) => [key, value]))
 }
 
+export function historyActor(type: string, attrs: Record<string, string>) {
+  const actor = attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient ??
+    attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk
+  return type === 'ProgramFunded' ? attrs.funder ?? actor : actor
+}
+
 export async function getHistory(program: Program, cursor?: Cursor): Promise<HistoryPage> {
   const treasury = realms(program.release).treasury
   const pathLanes = new Map(programPolicies(program).map(({ path, lane }) => [path, lane]))
@@ -133,8 +139,7 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
         item: isPositiveInt64(attrs.item) ? attrs.item : undefined,
         amount: isNonNegativeInt64(amount) ? amount : undefined,
         period: isNonNegativeInt64(attrs.period) ? attrs.period : undefined,
-        actor: attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient ??
-          attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk,
+        actor: historyActor(event.type, attrs),
         decision: attrs.decision,
       })
     }
