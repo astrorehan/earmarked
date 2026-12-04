@@ -169,6 +169,28 @@ test('a cold shared treasury link lands on the live check and preserves scroll d
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
+test('polling preserves scroll after a same-document live check fragment navigation', async ({ page }) => {
+  const workspace = await onyxFixture(page, 'active', { release: '4' })
+  await page.clock.install()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/treasury?program=1&release=4&amount=150000&checkLane=reimbursements')
+
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const heading = check.getByRole('heading', { level: 2 })
+  await expect(heading).toBeVisible()
+  await expect(heading).not.toBeInViewport()
+  await page.evaluate(() => { window.location.hash = 'live-spending-check' })
+  await expect(heading).toBeInViewport({ ratio: 1 })
+
+  await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }))
+  await expect(heading).not.toBeInViewport()
+  workspace.height = '1468697'
+  await page.clock.runFor(15_000)
+  await expect(check.getByText(/Page loaded · Period 0 · Block 1,468,697/)).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(300)
+})
+
 async function openLandingCheck(page: Page, width: number, height: number) {
   return test.step(`Open the recorded spending check by keyboard at ${width}×${height}`, async () => {
     await page.setViewportSize({ width, height })

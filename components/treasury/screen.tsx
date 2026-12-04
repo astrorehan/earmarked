@@ -121,7 +121,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const [overlay, setOverlay] = useState<Overlay>()
   const { receipts, track } = useReceipts(refresh)
   const checkWallet = useRef(false)
-  const landedCheck = useRef<string | null>(null)
+  const checkNavigation = useRef<{ href: string; pending: boolean } | null>(null)
   const program = workspace?.program
   const policies = program ? programPolicies(program) : []
   const [resolvedSponsor, setResolvedSponsor] = useState<{ address: string; realm?: string }>()
@@ -139,13 +139,31 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
   const inspect = (hash: string) => setOverlay({ type: 'proof', hash })
 
   useLayoutEffect(() => {
-    const { href, hash } = window.location
-    if (landedCheck.current === href) return
-    landedCheck.current = null
-    if (hash !== `#${LIVE_SPENDING_CHECK_ID}`) return
+    function captureNavigation() {
+      const { href, hash } = window.location
+      if (checkNavigation.current?.href === href) return
+      // The browser and router handle fragments whose target already exists.
+      checkNavigation.current = {
+        href,
+        pending: hash === `#${LIVE_SPENDING_CHECK_ID}` && !document.getElementById(LIVE_SPENDING_CHECK_ID),
+      }
+    }
+
+    captureNavigation()
+    window.addEventListener('hashchange', captureNavigation)
+    return () => window.removeEventListener('hashchange', captureNavigation)
+  }, [params])
+
+  useLayoutEffect(() => {
+    const navigation = checkNavigation.current
+    if (!navigation?.pending) return
+    if (navigation.href !== window.location.href) {
+      checkNavigation.current = null
+      return
+    }
     const check = document.getElementById(LIVE_SPENDING_CHECK_ID)
     if (!check) return
-    landedCheck.current = href
+    navigation.pending = false
     check.scrollIntoView({ block: 'start', behavior: 'instant' })
   }, [params, workspace])
 
