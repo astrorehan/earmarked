@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 const { values: { app, ref } } = parseArgs({
   options: {
-    app: { type: "string", default: "https://www.earmarked.space" },
+    app: { type: "string", default: "https://earmarked.space" },
     ref: { type: "string", default: "main" },
   },
 });

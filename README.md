@@ -4,16 +4,16 @@
 
 [1:44 captioned demo (WebM)](public/demo/earmarked.webm) · [Timecoded transcript](docs/demo/transcript.md)
 
-[Public treasury workspace (v3)](https://www.earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb directory (v4)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Release verification](docs/release-verification.md)
+[Public treasury workspace (v3)](https://earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb directory (v4)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Release verification](docs/release-verification.md)
 
 ---
 
 ## 1-minute judge path (no wallet required)
 
 1. **Check 150,000 ugnot against two lanes in Onyx v4 Program #1.** Reimbursements can reserve up to **100,000 ugnot** after protecting the reserve floor. Emergency can draw from the full **200,000 ugnot** available and passes. [Reimbursements check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) · [Emergency check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
-2. **Verify a payout from the same program.** Expense #1 paid **300,000 ugnot** at block **1,562,785**. Find the single bank transfer and the `Withdrawn` event for the Reimbursements lane. [Decoded receipt](https://www.earmarked.space/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) · [Raw Onyx receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65)
+2. **Verify a payout from the same program.** Expense #1 paid **300,000 ugnot** at block **1,562,785**. Find the single bank transfer and the `Withdrawn` event for the Reimbursements lane. [Decoded receipt](https://earmarked.space/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) · [Raw Onyx receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65)
 
-Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the lane and amount. The landing demo uses a separate historical v2 snapshot. The sandbox simulates all three approval workflows. [v3 spending check](https://www.earmarked.space/treasury?program=1&release=3&amount=150000&checkLane=reimbursements#live-spending-check) · [Recorded v2 check](https://www.earmarked.space/?program=1&release=2&block=1468630&amount=200000#live) · [Sandbox](https://www.earmarked.space/treasury?mode=sandbox)
+Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the lane and amount. The landing demo uses a separate historical v2 snapshot. The sandbox simulates all three approval workflows. [v3 spending check](https://earmarked.space/treasury?program=1&release=3&amount=150000&checkLane=reimbursements#live-spending-check) · [Recorded v2 check](https://earmarked.space/?program=1&release=2&block=1468630&amount=200000#live) · [Sandbox](https://earmarked.space/treasury?mode=sandbox)
 
 ---
 

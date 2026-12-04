@@ -6,7 +6,7 @@ On 3 December 2026, `vm/qfile` matched 8 v3 files and 12 v4 files to the Git sna
 
 ## Current v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
 
-`v4` upgrades the entire protocol stack: deployment-derived realm paths (zero hardcoded namespaces), DAO/realm composability via `OpenFromBanker`/`FundFromBanker` (`banker.IsCanonical`), open third-party funding, multi-denom & `p/nt/grc20/v0` token custody, timelocked governance (`QueueReserveFloor`/`QueuePolicyCaps`), 2-step sponsor transfers, draft hygiene (`RemovePolicy`/`CancelDraft`), true multi-lane reuse across the same policy realm (`PolicyLaneKey`), configurable M-of-N quorum (2–7 reviewers) + `RotateCoordinator` + `ResolveDeadlock`, optimistic self-proposal blocking + 2-block settlement buffer + `RotateProposer`, 100% `p/nt/avl/v0` storage & `PruneClosed` across all four realms, paginated `Render("")`, and `@username` display via `r/sys/users`. [Onyx gnoweb Directory (`treasury/v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Public Web App](https://www.earmarked.space)
+`v4` upgrades the entire protocol stack: deployment-derived realm paths (zero hardcoded namespaces), DAO/realm composability via `OpenFromBanker`/`FundFromBanker` (`banker.IsCanonical`), open third-party funding, multi-denom & `p/nt/grc20/v0` token custody, timelocked governance (`QueueReserveFloor`/`QueuePolicyCaps`), 2-step sponsor transfers, draft hygiene (`RemovePolicy`/`CancelDraft`), true multi-lane reuse across the same policy realm (`PolicyLaneKey`), configurable M-of-N quorum (2–7 reviewers) + `RotateCoordinator` + `ResolveDeadlock`, optimistic self-proposal blocking + 2-block settlement buffer + `RotateProposer`, 100% `p/nt/avl/v0` storage & `PruneClosed` across all four realms, paginated `Render("")`, and `@username` display via `r/sys/users`. [Onyx gnoweb Directory (`treasury/v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Public Web App](https://earmarked.space)
 
 | Package / Realm | Published source | Deployment block and transaction |
 | --- | --- | ---: |
@@ -84,7 +84,7 @@ These digests describe the deployed v4 files pinned to the [v4 source snapshot](
 
 ## v3 release (public app workspace at the 3 December check)
 
-`v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors ("Dana Darurat"), on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://www.earmarked.space) · [Live Active v3 Program 1](https://www.earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
+`v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors ("Dana Darurat"), on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://earmarked.space) · [Live Active v3 Program 1](https://earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
 
 | Package / Realm | Published source | Deployment block and transaction |
 | --- | --- | ---: |
@@ -117,7 +117,7 @@ Long-horizon active program (`issueBlocks = 900,000`, `periodBlocks = 300,000`) 
 
 ### v3 Program 2 · Completed Full-Lifecycle Audit, Deadlock, Veto, Emergency Breach & Storage Reclamation
 
-Proves every `v3` invariant live on Onyx: 2-of-3 quorum payout (`500,000`), dual-control payout (`300,000`), **1–1 reviewer deadlock auto-release** (`MilestoneDeadlocked`), **Guardian veto** (`OptimisticVetoed`), **Emergency floor breach + permissionless settlement** (`150,000`), frozen `ClosedPeriod = 0`, sponsor refund (`50,000`), and **`PruneClosed` reclaiming 23,216 bytes (2.32 GNOT storage deposit refund)** on Onyx! [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:2) · [Web workspace](https://www.earmarked.space/treasury?program=2&release=3)
+Proves every `v3` invariant live on Onyx: 2-of-3 quorum payout (`500,000`), dual-control payout (`300,000`), **1–1 reviewer deadlock auto-release** (`MilestoneDeadlocked`), **Guardian veto** (`OptimisticVetoed`), **Emergency floor breach + permissionless settlement** (`150,000`), frozen `ClosedPeriod = 0`, sponsor refund (`50,000`), and **`PruneClosed` reclaiming 23,216 bytes (2.32 GNOT storage deposit refund)** on Onyx! [Onyx gnoweb ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3:2) · [Web workspace](https://earmarked.space/treasury?program=2&release=3)
 
 | Action | Onyx block and transaction |
 | --- | ---: |
@@ -149,7 +149,7 @@ These hashes are for the deployed v3 source snapshot at commit [`689b283921a6b97
 
 ## v2 archive
 
-v2 rejects block windows above 2,147,483,647 during program creation, before caps and roles are pinned to a draft that could fail to open. It reuses Budget v1 and has independent program IDs and balances. The web treasury can read both releases. [Public app](https://www.earmarked.space) · [v2 Program 1](https://www.earmarked.space/treasury?program=1&release=2)
+v2 rejects block windows above 2,147,483,647 during program creation, before caps and roles are pinned to a draft that could fail to open. It reuses Budget v1 and has independent program IDs and balances. The web treasury can read both releases. [Public app](https://earmarked.space) · [v2 Program 1](https://earmarked.space/treasury?program=1&release=2)
 
 | Realm | Published source | Deployment block and transaction |
 | --- | --- | ---: |
@@ -179,7 +179,7 @@ Separate testnet accounts funded **1,000,000 ugnot**, reserved **600,000** for M
 
 ### v2 Program 3 · Public web app and Adena
 
-The public app was tested with Adena **1.22.5** on Onyx. The extension signed program creation and both role configurations, opened the program with 1 test GNOT, and submitted a milestone from a browser-generated proof digest. The finance officer verified a separate synthetic file and nonce in the browser before rejecting that expense, then approved the original expense. Two distinct reviewers and the expense recipient signed with `gnokey`. The milestone recipient and sponsor used Adena for their withdrawals. The final ledger records **1,000,000 ugnot paid** and zero reserved or claimable. [Public program](https://www.earmarked.space/treasury?program=3&release=2) · [Onyx ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v2:3)
+The public app was tested with Adena **1.22.5** on Onyx. The extension signed program creation and both role configurations, opened the program with 1 test GNOT, and submitted a milestone from a browser-generated proof digest. The finance officer verified a separate synthetic file and nonce in the browser before rejecting that expense, then approved the original expense. Two distinct reviewers and the expense recipient signed with `gnokey`. The milestone recipient and sponsor used Adena for their withdrawals. The final ledger records **1,000,000 ugnot paid** and zero reserved or claimable. [Public program](https://earmarked.space/treasury?program=3&release=2) · [Onyx ledger](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v2:3)
 
 | Check | Onyx block and transaction |
 | --- | ---: |
