@@ -22,11 +22,12 @@ const labels = {
 } as const
 type Role = keyof typeof labels
 
-export function RolePreview({ workspace, roles, loading, error }: {
+export function RolePreview({ workspace, roles, loading, error, connectedAddress }: {
   workspace: Workspace
   roles: ProgramRoles
   loading: boolean
   error?: string
+  connectedAddress?: string
 }) {
   const [role, setRole] = useState<Role>('observer')
   const [recipient, setRecipient] = useState('')
@@ -60,7 +61,7 @@ export function RolePreview({ workspace, roles, loading, error }: {
     guardian2: optimisticRoles?.guardians?.[1],
     recipient: recipients.includes(recipient) ? recipient : recipients[0],
   }
-  const selectedAddress = addresses[role]
+  const selectedAddress = connectedAddress ?? addresses[role]
   const address = selectedAddress && isAddress(selectedAddress) ? selectedAddress : undefined
   const hasSigner = Boolean(address)
   const canIssue = program.status === 'active'
@@ -86,6 +87,18 @@ export function RolePreview({ workspace, roles, loading, error }: {
   const active = program.status === 'active'
   const v4TopUp = active && program.release === '4'
   const topUpSigner = sponsor || (v4TopUp && hasSigner)
+  const topUp = {
+    title: 'Top up active program',
+    visible: active,
+    assigned: topUpSigner,
+    ready: topUpSigner,
+    reason: v4TopUp
+      ? topUpSigner ? 'Any connected address can top up an active v4 program.'
+        : 'Connect a wallet to top up an active v4 program.'
+      : sponsor
+        ? 'The sponsor can top up this program.'
+        : 'Only the sponsor can top up v1–v3 programs.',
+  }
   const actions = [
     {
       title: 'Configure and open',
@@ -97,18 +110,7 @@ export function RolePreview({ workspace, roles, loading, error }: {
           ? 'Add and configure spending policies before opening.' : 'Configure both policies before opening.')
           : 'The sponsor can configure and open this program.',
     },
-    {
-      title: 'Top up active program',
-      visible: active,
-      assigned: topUpSigner,
-      ready: topUpSigner,
-      reason: v4TopUp
-        ? topUpSigner ? 'Any connected address can top up an active v4 program.'
-          : 'Connect a wallet to top up an active v4 program.'
-        : sponsor
-          ? 'The sponsor can top up this program.'
-          : 'Only the sponsor can top up v1–v3 programs.',
-    },
+    topUp,
     {
       title: 'Submit milestone',
       visible: Boolean(maintenanceLane),
@@ -178,7 +180,7 @@ export function RolePreview({ workspace, roles, loading, error }: {
       reason: 'Any connected wallet can finalize after issuance closes and all holds resolve.',
     },
   ]
-  const visibleActions = actions.filter(({ visible }) => visible !== false)
+  const visibleActions = connectedAddress ? [topUp] : actions.filter((action) => !('visible' in action) || action.visible)
   const readyCount = visibleActions.filter(({ ready }) => ready).length
   const guardrailCount = visibleActions.length - readyCount
 
@@ -186,20 +188,22 @@ export function RolePreview({ workspace, roles, loading, error }: {
     <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
       <div className="dashboard-heading">
         <h2 id="role-preview-title">Read-only role preview</h2>
-        <Link className="quiet-link" href="/treasury?mode=sandbox">Try the roles in Sandbox <Icon name="arrow" size={15} /></Link>
+        {!connectedAddress && <Link className="quiet-link" href="/treasury?mode=sandbox">Try the roles in Sandbox <Icon name="arrow" size={15} /></Link>}
       </div>
       <div className="role-preview-controls">
-        <label className="form-field">
-          <span>Preview as Role</span>
-          <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-            {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
-              <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {role === 'recipient' && recipients.length > 1 && (
+        {!connectedAddress && (
+          <label className="form-field">
+            <span>Preview as Role</span>
+            <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+              {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
+                <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!connectedAddress && role === 'recipient' && recipients.length > 1 && (
           <label className="form-field">
             <span>Program recipient</span>
             <select value={address} onChange={(event) => setRecipient(event.target.value)}>
@@ -207,29 +211,35 @@ export function RolePreview({ workspace, roles, loading, error }: {
             </select>
           </label>
         )}
-        {address && <p className="mono role-preview-address" title={address}>{shortenAddress(address)}</p>}
+        {address && (
+          <p className="role-preview-address" title={address}>
+            {connectedAddress && <><span>Connected wallet</span> · </>}
+            <span className="mono">{shortenAddress(address)}</span>
+          </p>
+        )}
         <span className="role-preview-count" role="status">
-          {readyCount} {readyCount === 1 ? 'action' : 'actions'} ready · {guardrailCount} {guardrailCount === 1 ? 'guardrail' : 'guardrails'} active
+          {readyCount} {readyCount === 1 ? 'action' : 'actions'} ready
+          {!connectedAddress && ` · ${guardrailCount} ${guardrailCount === 1 ? 'guardrail' : 'guardrails'} active`}
         </span>
-        {loading && <span role="status" className="muted">Reading role assignments…</span>}
-        {error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
+        {!connectedAddress && loading && <span role="status" className="muted">Reading role assignments…</span>}
+        {!connectedAddress && error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
       </div>
       <ul className="role-preview-actions" aria-label="On-chain action rules">
         {visibleActions.map(({ title, assigned, ready, reason }) => (
           <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined}>
             <Icon name={ready ? 'check' : 'lock'} size={17} />
             <div>
-              <strong>{title}</strong>{assigned && <span className="role-chip">Assigned role</span>}
+              <strong>{title}</strong>{assigned && <span className="role-chip">{connectedAddress ? 'Assigned' : 'Assigned role'}</span>}
               <p>{reason}</p>
             </div>
           </li>
         ))}
       </ul>
-      {finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
-      {reviewer && (!ownMilestone || reviewReady) && (
+      {!connectedAddress && finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
+      {!connectedAddress && reviewer && (!ownMilestone || reviewReady) && (
         <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>
       )}
-      {customPolicies.length > 0 && (
+      {!connectedAddress && customPolicies.length > 0 && (
         <section className="role-custom-policies" aria-labelledby="custom-role-policies-title">
           <h3 id="custom-role-policies-title">Custom policies</h3>
           <ul className="role-preview-actions">

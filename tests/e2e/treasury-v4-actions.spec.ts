@@ -6,6 +6,7 @@ const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
 const officer = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
 const payee = 'g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt'
+const funder = 'g1vd3kxcmrvd3kxcmrvd3kxcmrvd3kxcmra2rlnw'
 const treasury = 'g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm'
 const dao = 'g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs'
 const paths = realms('4')
@@ -35,11 +36,12 @@ function workspace() {
   }
 }
 
-async function stubWallet(page: Page, address: string) {
-  await page.addInitScript(({ address, chainId }) => {
-    sessionStorage.setItem('shared-budget-wallet', 'connected')
+async function stubWallet(page: Page, address: string, { connected = true } = {}) {
+  await page.addInitScript(({ address, chainId, connected }) => {
+    if (connected) sessionStorage.setItem('shared-budget-wallet', 'connected')
     const provider = {
       address,
+      AddEstablish: () => ({ status: 'success', data: null }),
       GetNetwork: () => ({ status: 'success', data: { chainId } }),
       GetAccount: () => ({ status: 'success', data: { chainId, address: provider.address } }),
       DoContract: async (tx: unknown) => {
@@ -48,7 +50,7 @@ async function stubWallet(page: Page, address: string) {
       },
     }
     Object.assign(window, { adena: provider })
-  }, { address, chainId: CHAIN_ID })
+  }, { address, chainId: CHAIN_ID, connected })
 }
 
 async function useWallet(page: Page, address: string) {
@@ -592,4 +594,38 @@ test('the role preview requires a represented signer for active v4 top-ups', asy
   await role.selectOption('sponsor')
   await expect(topUp).toHaveAttribute('data-assigned', 'true')
   await expect(topUp).toHaveAttribute('data-ready', 'true')
+})
+
+test('a wallet outside the program roles is assigned and ready for v4 top-up after connecting', async ({ page }) => {
+  await stubWallet(page, funder, { connected: false })
+  const current = workspace()
+  Object.assign(current.program, { status: 'active', activeReservations: '1', policyList: [{ ...lane, registered: true }] })
+  current.activity.travel = { items: [expense], next: null }
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    if (view === 'policy') {
+      await route.fulfill({ json: { kind: 'reimbursements', submitter: clerk, reviewers: [officer] } })
+      return
+    }
+    await route.fulfill({ json: current })
+  })
+
+  await page.goto('/treasury?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
+  await expect(preview.getByLabel('Preview as Role')).toHaveValue('observer')
+  await expect(topUp).not.toHaveAttribute('data-assigned')
+  await expect(topUp).not.toHaveAttribute('data-ready')
+
+  await page.getByRole('button', { name: 'Connect Adena wallet', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect Adena', exact: true }).click()
+  await expect(page.getByRole('button', { name: shortenAddress(funder), exact: true })).toBeVisible()
+  await expect(preview.getByText('Connected wallet', { exact: true })).toBeVisible()
+  await expect(preview.getByLabel('Preview as Role')).toHaveCount(0)
+  await expect(topUp).toHaveAttribute('data-assigned', 'true')
+  await expect(topUp).toHaveAttribute('data-ready', 'true')
+  await expect(topUp.getByText('Assigned', { exact: true })).toBeVisible()
+  await expect(preview.getByRole('status')).toHaveText('1 action ready')
+  await page.getByRole('button', { name: 'Add funds', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Add funds' })).toBeVisible()
 })
