@@ -393,7 +393,14 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
             {emptyError ? (
               <div role="alert" className="workspace-error">
                 <Icon name="info" />
-                <p>{emptyError}</p>
+                <div>
+                  <p>{emptyError}</p>
+                  {error && (
+                    <button type="button" className="quiet-link" onClick={refresh}>
+                      Retry
+                    </button>
+                  )}
+                </div>
               </div>
             ) : program ? (
               <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} unit={programAssetUnit(program)} />

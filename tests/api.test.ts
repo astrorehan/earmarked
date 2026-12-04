@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NextRequest } from 'next/server'
 import { GET } from '../app/api/treasury/route'
+import { readTreasury, TREASURY_READ_TIMEOUT_MS } from '../components/treasury/read'
 import { DEMO, realms, transactionLink } from '../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
@@ -68,6 +69,19 @@ function programRecord() {
 function request(query: string) {
   return GET(new NextRequest(`http://localhost/api/treasury?${query}`))
 }
+
+test('treasury reads report a recoverable timeout for a stalled Onyx request', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init?: RequestInit) => {
+    await new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    })
+    throw new Error('The stalled request unexpectedly resolved.')
+  })
+  t.mock.timers.enable()
+  const pending = readTreasury('view=balance')
+  t.mock.timers.tick(TREASURY_READ_TIMEOUT_MS)
+  await assert.rejects(pending, { message: 'Onyx is temporarily unavailable. Try again.' })
+})
 
 test('policy roles project address fields from the exact realm pinned in the program', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {

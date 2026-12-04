@@ -9,6 +9,7 @@ import {
   type Program,
   type Reservation,
 } from '../../lib/budget'
+import { TREASURY_READ_TIMEOUT_MS } from '../../components/treasury/read'
 
 const wallet = {
   sponsor: 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct',
@@ -75,7 +76,7 @@ type WalletCall = {
 }
 type MockItem = { reservation: Reservation; evidence: string; votes: string[] }
 
-async function treasuryFixture(page: Page) {
+async function treasuryFixture(page: Page, options: { stallFirstRead?: boolean } = {}) {
   const archived = programState('1', '1')
   const program = programState('2', '7')
   const items: Record<Lane, MockItem[]> = { maintenance: [], reimbursements: [] }
@@ -84,6 +85,7 @@ async function treasuryFixture(page: Page) {
   let allowConfirmation = false
   let allowSigning = true
   let nonceProof: string | undefined
+  let stalledReads = options.stallFirstRead ? 2 : 0
 
   await page.exposeFunction('demoSign', (call: WalletCall) => {
     if (!allowSigning)
@@ -203,6 +205,12 @@ async function treasuryFixture(page: Page) {
   )
 
   await page.route('**/api/treasury?*', async (route) => {
+    if (stalledReads > 0) {
+      stalledReads--
+      await new Promise((resolve) => setTimeout(resolve, TREASURY_READ_TIMEOUT_MS + 1_000))
+      await route.abort().catch(() => undefined)
+      return
+    }
     const params = new URL(route.request().url()).searchParams
     const lane = (params.get('lane') ?? 'maintenance') as Lane
     const release = params.get('release') === '2' ? '2' : '1'
@@ -301,6 +309,19 @@ async function treasuryFixture(page: Page) {
     proof: () => nonceProof,
   }
 }
+
+test('a stalled treasury read stops loading and can be retried', async ({ page }) => {
+  await treasuryFixture(page, { stallFirstRead: true })
+  await page.goto('/treasury?program=7&release=2')
+  const balancePanel = page.getByRole('region', { name: 'Program balance' })
+  await expect(balancePanel.getByRole('alert')).toContainText('Onyx is temporarily unavailable. Try again.', {
+    timeout: TREASURY_READ_TIMEOUT_MS + 3_000,
+  })
+  await expect(balancePanel.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+  await balancePanel.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Program #7 · v2/ })).toBeVisible()
+  await expect(balancePanel.getByRole('alert')).toHaveCount(0)
+})
 
 async function connect(page: Page) {
   await page.getByRole('button', { name: 'Connect Adena wallet' }).click()

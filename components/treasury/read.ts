@@ -3,11 +3,39 @@
 import { useEffect, useRef, useState } from 'react'
 import { programPolicies, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
 
+export const TREASURY_READ_TIMEOUT_MS = 12_000
+
+const onyxUnavailableMessage = 'Onyx is temporarily unavailable. Try again.'
+
+function isAbortError(error: unknown) {
+  return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+}
+
 export async function readTreasury<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/treasury?${query}`, { signal, cache: 'no-store' })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? 'The treasury could not be loaded.')
-  return body
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, TREASURY_READ_TIMEOUT_MS)
+  const abort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  }
+
+  try {
+    const response = await fetch(`/api/treasury?${query}`, { signal: controller.signal, cache: 'no-store' })
+    const body = await response.json()
+    if (!response.ok) throw new Error(body.error ?? 'The treasury could not be loaded.')
+    return body
+  } catch (error) {
+    if (timedOut || signal?.aborted || isAbortError(error)) throw new Error(onyxUnavailableMessage)
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
+  }
 }
 
 export function useTreasuryRead<T>(query: string | null, revision = 0) {
