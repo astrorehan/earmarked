@@ -192,6 +192,7 @@ test('v4 governance controls cover ETA, cancellation, execution, and zero delay'
   await dialog.getByLabel('Period cap (uother)').fill('950')
   await dialog.getByLabel('Item cap (uother)').fill('850')
   await sign()
+  height = 170
   await page.reload()
   dialog = await openTravel()
   await expect(dialog.getByRole('button', { name: 'Execute policy caps' })).toBeVisible()
