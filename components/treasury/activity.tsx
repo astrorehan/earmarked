@@ -58,6 +58,7 @@ export function Activity({
   const [selectedLane, setLane] = useState<PolicyLane>()
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [pages, setPages] = useState([0])
+  const [retry, setRetry] = useState(0)
   const selected = lanes.find((entry) => entry.lane === selectedLane) ?? lanes[0]
   const lane = selected?.lane
   const offset = pages.at(-1)!
@@ -72,7 +73,7 @@ export function Activity({
     fromWorkspace || !lane || program.pruned
       ? null
       : `view=activity&${base}&lane=${lane}&offset=${offset}&filter=${constraint}${forWallet ? `&address=${address}` : ''}`,
-    revision,
+    revision + retry,
   )
   const records = fromWorkspace && lane ? activity[lane] : page.data
   const next = records?.next
@@ -158,7 +159,15 @@ export function Activity({
       </div>
       {page.error && (
         <p className="form-error" role="alert">
-          {page.error}
+          {page.error}{' '}
+          <button
+            type="button"
+            className="quiet-link"
+            disabled={page.loading}
+            onClick={() => setRetry((current) => current + 1)}
+          >
+            Retry
+          </button>
         </p>
       )}
       <div className="activity-list" aria-busy={page.loading}>

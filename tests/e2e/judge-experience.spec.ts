@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID, DEMO, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
-  type Program, type ProofDetails, type Workspace,
+  CHAIN_ID, DEMO, PAGE_SIZE, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
+  type Program, type ProofDetails, type Reservation, type Workspace,
 } from '../../lib/budget'
 import { SANDBOX_SCENARIO_STEPS } from '../../lib/sandbox-scenarios'
 
@@ -128,6 +128,67 @@ async function onyxFixture(page: Page, status: Program['status'] = 'closed', {
   })
   return workspace
 }
+
+test('Activity retries a failed filtered page without losing its query or selection', async ({ page }) => {
+  await onyxFixture(page)
+  const activityRequests: string[] = []
+  const retryResponse = Promise.withResolvers<void>()
+  const expense: Reservation = {
+    id: '1', lane: 'reimbursements', period: '0', recipient: reviewer, amount: '300000',
+    status: 'approved', deadline: '1468890', canExpire: false, paid: false,
+  }
+  await page.route((url) => url.pathname === '/api/treasury' && url.searchParams.get('view') === 'activity', async (route) => {
+    const url = route.request().url()
+    activityRequests.push(url)
+    if (new URL(url).searchParams.get('offset') === '0') {
+      await route.fulfill({ json: { items: [expense], next: PAGE_SIZE } })
+    } else if (activityRequests.length === 2) {
+      await route.fulfill({ status: 503, json: { error: 'Activity request failed.' } })
+    } else {
+      await retryResponse.promise
+      await route.fulfill({ json: { items: [{ ...expense, id: '7' }], next: null } })
+    }
+  })
+  await page.addInitScript(({ address, chainId }) => {
+    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    Object.assign(window, {
+      adena: { GetAccount: async () => ({ status: 'success', data: { address, chainId } }) },
+    })
+  }, { address: reviewer, chainId: CHAIN_ID })
+  await page.goto('/treasury?program=1&release=2')
+
+  const activity = page.getByRole('region', { name: 'Program activity' })
+  const lane = activity.getByRole('button', { name: 'Reimbursements', exact: true })
+  const filter = activity.getByLabel('Filter')
+  await lane.click()
+  await filter.selectOption('mine')
+  await expect(activity.getByRole('button', { name: /Expense #1/ })).toBeVisible()
+  await activity.getByRole('button', { name: 'Next', exact: true }).click()
+
+  const error = activity.getByRole('alert')
+  const retry = error.getByRole('button', { name: 'Retry', exact: true })
+  await expect(error).toContainText('Activity request failed.')
+  await retry.click()
+  try {
+    await expect(activity.getByText('Reading reservations…', { exact: true })).toBeAttached()
+    await expect(retry).toHaveCount(0)
+  } finally {
+    retryResponse.resolve()
+  }
+  await expect(activity.getByRole('button', { name: /Expense #7/ })).toBeVisible()
+  await expect(error).toHaveCount(0)
+
+  expect(activityRequests).toHaveLength(3)
+  expect(activityRequests[2]).toBe(activityRequests[1])
+  const query = new URL(activityRequests[2]).searchParams
+  expect(query.get('lane')).toBe('reimbursements')
+  expect(query.get('filter')).toBe('mine')
+  expect(query.get('offset')).toBe(String(PAGE_SIZE))
+  expect(query.get('address')).toBe(reviewer)
+  await expect(lane).toHaveAttribute('aria-pressed', 'true')
+  await expect(filter).toHaveValue('mine')
+  await expect(activity.getByText('Page 2', { exact: true })).toBeVisible()
+})
 
 test('a cold shared treasury link lands on the live check and preserves scroll during polling', async ({ page }) => {
   const firstWorkspace = Promise.withResolvers<void>()
