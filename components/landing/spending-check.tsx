@@ -7,7 +7,7 @@ import { ProofLink } from '@/components/treasury/proof-drawer'
 import { Icon } from '@/components/ui'
 import { DEMO, formatAmount, isLane, isPositiveInt64, LANES, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
 import { EMERGENCY_RESERVE, evaluateSpend } from '@/lib/spending'
-import { LIVE_SPENDING_CHECK_URL } from './live-program'
+import { LIVE_PROGRAM, liveSpendingCheckURL } from './live-program'
 
 export type RecordedCheck = { amount: string; lane: Lane; protect: boolean }
 
@@ -42,8 +42,8 @@ export function SpendingCheck({ initial, onInspect }: {
     return (
       <p className="spend-context">
         This link does not describe a valid spending check for v2 Program 1 at block 1,468,630.{' '}
-        <Link href={spendingCheckURL('200000')}>Open the recorded spending check</Link>{' '}
-        or <Link href={LIVE_SPENDING_CHECK_URL}>try live CheckSpend on v3 Program #1</Link>.
+        Enter a positive whole amount and choose Maintenance or Reimbursements.{' '}
+        <Link href={spendingCheckURL('200000')}>Open the recorded spending check</Link>.
       </p>
     )
   }
@@ -80,6 +80,7 @@ function RecordedSpendingCheck({ initial, onInspect }: {
         : undefined
     : undefined
   const sharePath = spendingCheckURL(amount, lane, protect)
+  const liveCheckPath = valid ? liveSpendingCheckURL(amount, lane) : undefined
 
   return (
     <div className="spend-check">
@@ -180,9 +181,16 @@ function RecordedSpendingCheck({ initial, onInspect }: {
           <ProofLink className="quiet-link" hash={DEMO.payoutTx} onInspect={onInspect}>
             Inspect the 600,000 ugnot Maintenance payout <Icon name="receipt" size={16} />
           </ProofLink>
-          <Link className="quiet-link" href={LIVE_SPENDING_CHECK_URL}>
-            Try live CheckSpend on v3 Program #1 <Icon name="arrow" size={16} />
-          </Link>
+          {liveCheckPath ? (
+            <Link className="quiet-link" href={liveCheckPath}>
+              Compare v2 Program #{DEMO.program} with live v3 Program #{LIVE_PROGRAM.id} <Icon name="arrow" size={16} />
+            </Link>
+          ) : (
+            <span className="spend-note">Enter a valid amount before comparing with live v3 Program #{LIVE_PROGRAM.id}.</span>
+          )}
+          <p className="spend-note">
+            Recorded v2 Program #{DEMO.program} at block {formatAmount(DEMO.block)} → live v3 Program #{LIVE_PROGRAM.id} at the latest block. The live check applies its own reserve floor.
+          </p>
           {valid && <CopyCheck key={sharePath} sharePath={sharePath} />}
         </div>
         {lane === 'maintenance' && (

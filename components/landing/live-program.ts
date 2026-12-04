@@ -1,4 +1,4 @@
-import { explorerPath, formatAmount, programURL, realms } from '@/lib/budget'
+import { explorerPath, formatAmount, programURL, realms, type Lane } from '@/lib/budget'
 import { EMERGENCY_RESERVE } from '@/lib/spending'
 
 export const LIVE_PROGRAM = {
@@ -21,7 +21,13 @@ export const LIVE_SNAPSHOT_LABEL = `Snapshot · block ${formatAmount(LIVE_PROGRA
 
 export const LIVE_FREE_BALANCE = (BigInt(LIVE_PROGRAM.balance.available) - EMERGENCY_RESERVE).toString()
 export const LIVE_PROGRAM_URL = programURL(LIVE_PROGRAM.release, LIVE_PROGRAM.id)
-export const LIVE_SPENDING_CHECK_URL = `${LIVE_PROGRAM_URL}#live-spending-check`
+
+export function liveSpendingCheckURL(amount: string, lane: Lane) {
+  const params = new URLSearchParams({ amount, checkLane: lane })
+  return `${LIVE_PROGRAM_URL}&${params}#live-spending-check`
+}
+
+export const LIVE_SPENDING_CHECK_URL = liveSpendingCheckURL('200000', 'reimbursements')
 export const RESERVE_FLOOR_PROOF_URL = explorerPath(
   realms(LIVE_PROGRAM.release).treasury,
   `${LIVE_PROGRAM.id}/check/reimbursements/150000`,

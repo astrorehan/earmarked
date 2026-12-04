@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DEMO, spendingCheckURL, transactionLink } from '../../lib/budget'
+import { DEMO, realms, spendingCheckURL, transactionLink, type Workspace } from '../../lib/budget'
 
 test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
   const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
@@ -59,4 +59,77 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await recipient.goto(shared.replace('block=1468630', 'block=42'))
   await recipient.getByRole('link', { name: 'Open the recorded spending check' }).click()
   await expect(recipient.getByText('Short by 100,000 ugnot')).toBeVisible()
+})
+
+test('a recorded selection opens the matching live v3 check on a phone', async ({ page }) => {
+  const checks: string[] = []
+  const liveWorkspace: Workspace = {
+    height: '1597517',
+    program: {
+      id: '1', release: '3', title: 'Gno Core Q4 Shared Grant', sponsor: 'g1sponsor', status: 'active',
+      reserveFloor: '100000', period: '0', startHeight: '1597000', issueEndHeight: '1598800',
+      periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '0',
+      balance: { funded: '1000000', available: '200000', reserved: '500000', claimable: '0', paid: '300000' },
+      policies: {
+        maintenance: { path: realms('3').maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '0' },
+        reimbursements: { path: realms('3').reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
+      },
+    },
+    refund: null,
+    activity: { maintenance: { items: [], next: null }, reimbursements: { items: [], next: null } },
+  }
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    switch (query.get('view')) {
+      case 'directory':
+        await route.fulfill({ json: { programs: [liveWorkspace.program], next: null } })
+        break
+      case 'policy':
+        await route.fulfill({ json: { submitter: 'g1submitter', reviewers: [] } })
+        break
+      case 'check':
+        expect(query.get('release')).toBe('3')
+        expect(query.get('program')).toBe('1')
+        checks.push(`${query.get('lane')}:${query.get('amount')}`)
+        await route.fulfill({ json: {
+          amount: query.get('amount'), allowed: true, maxAllowed: '100000', shortfall: '0', bindingConstraint: '',
+          itemRoom: '600000', periodRoom: '800000', available: '200000', poolRoom: '100000',
+        } })
+        break
+      default:
+        await route.fulfill({ json: liveWorkspace })
+    }
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?amount=200000#live')
+
+  const recorded = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  const amount = recorded.getByLabel('Proposed amount in ugnot')
+  const compare = recorded.getByRole('link', { name: /Compare v2 Program #1 with live v3 Program #1/ })
+  await amount.fill('100000')
+  await recorded.getByLabel('Spending lane').selectOption('maintenance')
+  await recorded.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
+  await expect(compare).toHaveAttribute(
+    'href', '/treasury?program=1&release=3&amount=100000&checkLane=maintenance#live-spending-check',
+  )
+
+  await amount.fill('')
+  await expect(compare).toHaveCount(0)
+  await expect(recorded.getByText('Enter a valid amount before comparing with live v3 Program #1.')).toBeVisible()
+  await amount.fill('100000')
+  await expect(compare).toHaveAttribute(
+    'href', '/treasury?program=1&release=3&amount=100000&checkLane=maintenance#live-spending-check',
+  )
+
+  await compare.click()
+  await expect(page).toHaveURL(
+    '/treasury?program=1&release=3&amount=100000&checkLane=maintenance#live-spending-check',
+  )
+  const live = page.getByRole('region', { name: 'Live spending check' })
+  await expect(live.getByLabel('Proposed amount in ugnot')).toHaveValue('100000')
+  await expect(live.getByLabel('Spending lane')).toHaveValue('maintenance')
+  await expect(live.getByText('Fits all four limits')).toBeVisible()
+  await expect.poll(() => checks).toEqual(['maintenance:100000'])
 })
