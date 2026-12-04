@@ -276,7 +276,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
       : undefined
   const create = () => requestAction(createProgram(release))
   const emptyError = validId ? error : 'Enter a valid program ID and treasury version.'
-  const context = program && { program, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
+  const context = program && { program, height: workspace.height, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay =
     overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
 

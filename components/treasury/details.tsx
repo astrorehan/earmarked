@@ -7,10 +7,16 @@ import {
   addPolicy,
   canFundProgram,
   cancelItem,
+  cancelPendingPolicyCaps,
+  cancelPendingReserveFloor,
   configurePolicy,
   decideItem,
+  executePolicyCaps,
+  executeReserveFloor,
   fundProgram,
   pruneClosed,
+  queuePolicyCaps,
+  queueReserveFloor,
   rotateGuardian,
   rotateReviewer,
   rotateRoles,
@@ -53,11 +59,16 @@ import { Skeleton } from './states'
 
 type Context = {
   program: Program
+  height: string
   address?: string
   sponsorRealm?: string
   onAction: (action: Action) => void
   onClose: () => void
   revision: number
+}
+
+function isGovernanceReady(height: string, eta?: string) {
+  return Boolean(eta && eta !== '0' && height !== '0' && BigInt(height) >= BigInt(eta))
 }
 
 function ProgramAmount({ value, program }: { value: string; program: Program }) {
@@ -86,6 +97,7 @@ export function ItemStatus({ item }: { item: Reservation }) {
 
 export function ProgramDialog({
   program,
+  height,
   address,
   sponsorRealm,
   onAction,
@@ -107,6 +119,9 @@ export function ProgramDialog({
   const policies = programPolicies(program)
   const nextLane = policies.find((policy) => !policy.registered)?.lane
   const draftReady = canOpenProgram(program)
+  const timelocked = v4 && program.govDelay !== '0'
+  const pendingFloor = v4 && program.pendingFloorETA !== undefined && program.pendingFloorETA !== '0'
+  const floorReady = pendingFloor && isGovernanceReady(height, program.pendingFloorETA)
   const canPrune = laneRelease && sponsor && program.status === 'closed' && !program.pruned &&
     program.balance.claimable === '0' && program.activeReservations === '0'
 
@@ -183,6 +198,10 @@ export function ProgramDialog({
           { label: 'Sponsor', value: <Address address={program.sponsor} /> },
           ...(v4 ? [{ label: 'Program asset', value: programDenom(program) ?? 'Unknown' }] : []),
           ...(program.reserveFloor !== undefined ? [{ label: 'Protected reserve floor', value: <ProgramAmount value={program.reserveFloor} program={program} /> }] : []),
+          ...(pendingFloor ? [
+            { label: 'Queued reserve floor', value: <ProgramAmount value={program.pendingFloor ?? '0'} program={program} /> },
+            { label: 'Reserve floor available at block', value: <Amount value={program.pendingFloorETA!} /> },
+          ] : []),
           {
             label: 'Opening block',
             value: program.startHeight === '0' ? '—' : <Amount value={program.startHeight} />,
@@ -243,9 +262,24 @@ export function ProgramDialog({
           Close issuance
         </button>
       )}
-      {laneRelease && sponsor && program.status === 'active' && (!v4 || program.govDelay === '0') && (
+      {laneRelease && sponsor && program.status === 'active' && !timelocked && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(updateReserveFloor(program))}>
           Update reserve floor
+        </button>
+      )}
+      {laneRelease && sponsor && program.status === 'active' && timelocked && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queueReserveFloor(program))}>
+          Queue reserve floor
+        </button>
+      )}
+      {pendingFloor && floorReady && (
+        <button type="button" className="button button-wide" onClick={() => onAction(executeReserveFloor(program))}>
+          Execute reserve floor
+        </button>
+      )}
+      {pendingFloor && sponsor && (
+        <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingReserveFloor(program))}>
+          Cancel queued reserve floor
         </button>
       )}
       {address && program.status === 'issuance_closed' && program.activeReservations === '0' && (
@@ -286,6 +320,7 @@ export function ProgramDialog({
 
 export function PolicyDialog({
   program,
+  height,
   lane,
   address,
   sponsorRealm,
@@ -314,6 +349,8 @@ export function PolicyDialog({
     policy.registered && kind !== 'custom' && address && !details.loading && details.data?.submitter === address && program.status === 'active',
   )
   const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
+  const pendingCaps = v4 && policy.pendingCapsETA !== undefined && policy.pendingCapsETA !== '0'
+  const capsReady = pendingCaps && isGovernanceReady(height, policy.pendingCapsETA)
   const percent = percentageOf(policy.used, policy.periodCap)
   const detailsData = details.data
   const rule = v4 && kind === 'maintenance'
@@ -348,6 +385,15 @@ export function PolicyDialog({
           Item cap {formatProgramAmount(policy.itemCap, program)}
         </p>
       </div>}
+      {pendingCaps && (
+        <Facts
+          rows={[
+            { label: 'Queued period cap', value: <ProgramAmount value={policy.pendingPeriodCap ?? '0'} program={program} /> },
+            { label: 'Queued item cap', value: <ProgramAmount value={policy.pendingItemCap ?? '0'} program={program} /> },
+            { label: 'Policy caps available at block', value: <Amount value={policy.pendingCapsETA!} /> },
+          ]}
+        />
+      )}
       {details.loading && <Skeleton label="Reading policy roles…" />}
       {details.error && (
         <p className="form-error" role="alert">
@@ -400,6 +446,21 @@ export function PolicyDialog({
         ) : (
           <p className="muted">No spending room is available for this lane.</p>
         ))}
+      {v4 && sponsor && policy.registered && !program.pruned && program.status === 'active' && kind !== 'custom' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queuePolicyCaps(program, lane))}>
+          {program.govDelay === '0' ? 'Update policy caps' : 'Queue policy caps'}
+        </button>
+      )}
+      {capsReady && (
+        <button type="button" className="button button-wide" onClick={() => onAction(executePolicyCaps(program, lane))}>
+          Execute policy caps
+        </button>
+      )}
+      {pendingCaps && sponsor && (
+        <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingPolicyCaps(program, lane))}>
+          Cancel queued policy caps
+        </button>
+      )}
       {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' &&
         (!v4 || (detailsData && !details.loading)) && (
         <button type="button" className="button button-outline button-wide" onClick={() =>

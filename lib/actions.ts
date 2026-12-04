@@ -262,6 +262,84 @@ export function updateReserveFloor(program: Program): Action {
   }
 }
 
+export function queueReserveFloor(program: Program): Action {
+  requireLaneRelease(program.release)
+  const unit = programDenom(program) ?? 'asset units'
+  return {
+    title: 'Queue reserve floor',
+    description: 'Queue a protected reserve floor change for execution after the governance delay.',
+    fields: [{ name: 'reserveFloor', label: `Protected reserve floor (${unit})`, kind: 'amount', unit, allowZero: true, defaultValue: program.reserveFloor }],
+    prepare: ([floor]) => programCall(program, realms(program.release).treasury, 'QueueReserveFloor', [floor]),
+  }
+}
+
+export function executeReserveFloor(program: Program): Action {
+  requireLaneRelease(program.release)
+  return treasuryAction(
+    program,
+    'Execute reserve floor',
+    'Apply the queued protected reserve floor after its governance delay has elapsed.',
+    'ExecuteReserveFloor',
+    [program.id],
+  )
+}
+
+export function cancelPendingReserveFloor(program: Program): Action {
+  requireLaneRelease(program.release)
+  return treasuryAction(
+    program,
+    'Cancel reserve floor',
+    'Cancel the queued protected reserve floor before it is executed.',
+    'CancelPendingReserveFloor',
+    [program.id],
+  )
+}
+
+export function queuePolicyCaps(program: Program, lane: PolicyLane): Action {
+  requireLaneRelease(program.release)
+  const policy = findPolicy(program, lane)
+  if (!policy) throw new Error('This spending policy does not exist.')
+  const unit = programDenom(program) ?? 'asset units'
+  return {
+    title: program.govDelay === '0' ? 'Update policy caps' : 'Queue policy caps',
+    description: program.govDelay === '0'
+      ? 'Update the period and item spending caps for this active lane.'
+      : 'Queue new period and item spending caps for execution after the governance delay.',
+    fields: [
+      { name: 'periodCap', label: `Period cap (${unit})`, kind: 'amount', unit, example: policy.periodCap, defaultValue: policy.periodCap },
+      { name: 'itemCap', label: `Item cap (${unit})`, kind: 'amount', unit, example: policy.itemCap, defaultValue: policy.itemCap },
+    ],
+    prepare: ([periodCap, itemCap]) => {
+      if (BigInt(itemCap) > BigInt(periodCap)) throw new Error('The item cap must fit within the period cap.')
+      return programCall(program, realms(program.release).treasury, 'QueuePolicyCaps', [lane, periodCap, itemCap])
+    },
+  }
+}
+
+export function executePolicyCaps(program: Program, lane: PolicyLane): Action {
+  requireLaneRelease(program.release)
+  if (!findPolicy(program, lane)) throw new Error('This spending policy does not exist.')
+  return treasuryAction(
+    program,
+    'Execute policy caps',
+    'Apply the queued period and item caps after their governance delay has elapsed.',
+    'ExecutePolicyCaps',
+    [program.id, lane],
+  )
+}
+
+export function cancelPendingPolicyCaps(program: Program, lane: PolicyLane): Action {
+  requireLaneRelease(program.release)
+  if (!findPolicy(program, lane)) throw new Error('This spending policy does not exist.')
+  return treasuryAction(
+    program,
+    'Cancel policy caps',
+    'Cancel the queued period and item caps before they are executed.',
+    'CancelPendingPolicyCaps',
+    [program.id, lane],
+  )
+}
+
 export function pruneClosed(program: Program): Action {
   requireLaneRelease(program.release)
   return treasuryAction(
@@ -529,7 +607,16 @@ export function treasuryAction(
   program: Program,
   title: string,
   description: string,
-  method: 'Expire' | 'FinalizeClose' | 'CloseIssuance' | 'Withdraw' | 'PruneClosed',
+  method:
+    | 'Expire'
+    | 'FinalizeClose'
+    | 'CloseIssuance'
+    | 'Withdraw'
+    | 'PruneClosed'
+    | 'ExecuteReserveFloor'
+    | 'CancelPendingReserveFloor'
+    | 'ExecutePolicyCaps'
+    | 'CancelPendingPolicyCaps',
   args: string[],
 ): Action {
   return {

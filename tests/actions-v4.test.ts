@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  addPolicy, canFundProgram, configurePolicy, createProgram, decideItem, fundProgram,
+  addPolicy, canFundProgram, cancelPendingPolicyCaps, cancelPendingReserveFloor, configurePolicy, createProgram,
+  decideItem, executePolicyCaps, executeReserveFloor, fundProgram, queuePolicyCaps, queueReserveFloor,
   readFields, rotateReviewer, settleProposal, standardPoliciesBatch, submitItem, treasuryAction, vetoProposal,
   type Action,
 } from '../lib/actions'
@@ -99,6 +100,30 @@ test('v4 optimistic actions enforce the settlement window and the lane argument'
   const proposal = { ...item, lane: 'urgent' }
   assert.deepEqual(prepare(vetoProposal(program, proposal), { reason: 'Duplicate' }).args, ['12', 'urgent', '1', 'Duplicate'])
   assert.deepEqual(prepare(settleProposal(program, proposal)).args, ['12', 'urgent', '1'])
+})
+
+test('v4 governance actions build the timelocked reserve and cap calls', () => {
+  const delayed = { ...program, govDelay: '10' } as const
+  assert.deepEqual(prepare(queueReserveFloor(delayed), { reserveFloor: '200' }), {
+    realm: paths.treasury, method: 'QueueReserveFloor', args: ['12', '200'], release: '4', program: '12',
+  })
+  assert.deepEqual(prepare(executeReserveFloor(delayed)), {
+    realm: paths.treasury, method: 'ExecuteReserveFloor', args: ['12'], release: '4', program: '12',
+  })
+  assert.deepEqual(prepare(cancelPendingReserveFloor(delayed)), {
+    realm: paths.treasury, method: 'CancelPendingReserveFloor', args: ['12'], release: '4', program: '12',
+  })
+  assert.deepEqual(prepare(queuePolicyCaps(delayed, 'security'), { periodCap: '900', itemCap: '800' }), {
+    realm: paths.treasury, method: 'QueuePolicyCaps', args: ['12', 'security', '900', '800'], release: '4', program: '12',
+  })
+  assert.deepEqual(prepare(executePolicyCaps(delayed, 'security')), {
+    realm: paths.treasury, method: 'ExecutePolicyCaps', args: ['12', 'security'], release: '4', program: '12',
+  })
+  assert.deepEqual(prepare(cancelPendingPolicyCaps(delayed, 'security')), {
+    realm: paths.treasury, method: 'CancelPendingPolicyCaps', args: ['12', 'security'], release: '4', program: '12',
+  })
+  assert.throws(() => prepare(queuePolicyCaps(delayed, 'security'), { periodCap: '700', itemCap: '800' }), /item cap must fit/)
+  assert.equal(queuePolicyCaps({ ...program, govDelay: '0' }, 'security').title, 'Update policy caps')
 })
 
 test('token funding reuses allowance or acquires it in an Adena batch with zero attached coins', async (t) => {
