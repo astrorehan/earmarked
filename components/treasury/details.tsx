@@ -306,6 +306,7 @@ export function PolicyDialog({
   const kind = details.data?.kind ?? knownKind
   const info = policyInfo(lane, kind)
   if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This policy could not be found.</p></Dialog>
+  const explorerSuffix = v4 && policy.registered && knownKind !== 'custom' ? `${program.id}/${lane}` : program.id
   const sponsor = address === program.sponsor && !sponsorRealm
   const canConfigure =
     !policy.registered && program.status === 'draft' && sponsor
@@ -406,8 +407,8 @@ export function PolicyDialog({
           {rotateLabels[kind]}
         </button>
       )}
-      <a className="quiet-link" href={explorerPath(policy.path, program.id)}>
-        View policy on Onyx <Icon name="external" size={15} />
+      <a className="quiet-link" href={explorerPath(policy.path, explorerSuffix)}>
+        View {info.title} policy on Onyx <Icon name="external" size={15} />
       </a>
     </Dialog>
   )

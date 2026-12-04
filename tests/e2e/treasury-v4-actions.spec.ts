@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { CHAIN_ID, MAX_INT64, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, explorerPath, MAX_INT64, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -61,6 +61,35 @@ async function useWallet(page: Page, address: string) {
   }, address)
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
+
+test('v4 policy dialogs link to the selected registered lane on Onyx', async ({ page }) => {
+  const current = workspace()
+  const cases = [
+    { name: 'security', title: 'Security', path: paths.maintenance, registered: true, suffix: '1/security' },
+    { name: 'maintenance', title: 'Maintenance', path: paths.maintenance, registered: true, suffix: '1/maintenance' },
+    { name: 'micro-grants', title: 'Micro Grants', path: 'gno.land/r/example/micro_grants/v1', registered: true, suffix: '1' },
+    { name: 'staged', title: 'Staged', path: paths.maintenance, registered: false, suffix: '1' },
+  ]
+  Object.assign(current.program, {
+    id: '1', policyList: cases.map(({ name, path, registered }) => ({ ...lane, lane: name, path, registered })),
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    await route.fulfill({ json: view === 'policy' ? { kind: 'maintenance', submitter: clerk, reviewers: [officer] } : current })
+  })
+
+  await page.goto('/treasury?program=1&release=4')
+  const policies = page.getByRole('region', { name: 'Spending policies' })
+  for (const { title, path, registered, suffix } of cases) {
+    await policies.getByRole('button', { name: new RegExp(`^${title} `) }).click()
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    if (registered) await expect(dialog.getByText('Coordinator', { exact: true })).toBeVisible()
+    const link = dialog.getByRole('link')
+    await expect(link).toHaveAttribute('href', explorerPath(path, suffix))
+    await expect(link).toHaveAccessibleName(`View ${title} policy on Onyx`)
+    await dialog.getByRole('button', { name: 'Close dialog' }).click()
+  }
+})
 
 test('v4 shared spending checks require a valid lane and amount', async ({ page, context }) => {
   const current = workspace()
@@ -526,7 +555,7 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
   ])
 })
 
-test('legacy active programs keep sponsor-only top-ups', async ({ page }) => {
+test('legacy active programs keep sponsor-only top-ups and program-level policy links', async ({ page }) => {
   const current = workspace() as Workspace
   Object.assign(current.program, {
     status: 'active', asset: undefined, assetSymbol: undefined, assetDecimals: undefined,
@@ -549,13 +578,19 @@ test('legacy active programs keep sponsor-only top-ups', async ({ page }) => {
   const role = preview.getByLabel('Preview as Role')
   for (const release of ['1', '2', '3'] as const) {
     current.program.release = release
-    current.program.policyList = [{ ...lane, path: realms(release).reimbursements, registered: true }]
+    const path = realms(release).reimbursements
+    current.program.policyList = [{ ...lane, lane: 'reimbursements', path, registered: true }]
     await page.goto(`/treasury?program=9&release=${release}`)
     await expect(page.getByRole('button', { name: 'Add funds', exact: true })).toHaveCount(0)
     await expect(topUp).toContainText('Only the sponsor can top up v1–v3 programs.')
     await role.selectOption('sponsor')
     await expect(topUp).toHaveAttribute('data-assigned', 'true')
     await expect(topUp).toHaveAttribute('data-ready', 'true')
+    const policies = page.getByRole('region', { name: 'Spending policies' })
+    await policies.getByRole('button', { name: /^Reimbursements / }).click()
+    const dialog = page.getByRole('dialog', { name: 'Reimbursements', exact: true })
+    await expect(dialog.getByRole('link', { name: 'View Reimbursements policy on Onyx', exact: true })).toHaveAttribute('href', explorerPath(path, '9'))
+    await dialog.getByRole('button', { name: 'Close dialog' }).click()
   }
 })
 
