@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
 import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyInfo, programPolicies, shortenAddress, type PolicyKind, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { isAddress } from '@/lib/wallet'
 
 const labels = {
   observer: 'Observer',
@@ -59,9 +60,11 @@ export function RolePreview({ workspace, roles, loading, error }: {
     guardian2: optimisticRoles?.guardians?.[1],
     recipient: recipients.includes(recipient) ? recipient : recipients[0],
   }
-  const address = addresses[role]
+  const selectedAddress = addresses[role]
+  const address = selectedAddress && isAddress(selectedAddress) ? selectedAddress : undefined
+  const hasSigner = Boolean(address)
   const canIssue = program.status === 'active'
-  const sponsor = address === program.sponsor
+  const sponsor = hasSigner && address === program.sponsor
   const submitsMilestone = Boolean(address && address === addresses.coordinator)
   const submitsExpense = Boolean(address && address === addresses.clerk)
   const reviewer = Boolean(address && maintenanceRoles?.reviewers.includes(address))
@@ -82,6 +85,7 @@ export function RolePreview({ workspace, roles, loading, error }: {
   const draft = program.status === 'draft'
   const active = program.status === 'active'
   const v4TopUp = active && program.release === '4'
+  const topUpSigner = sponsor || (v4TopUp && hasSigner)
   const actions = [
     {
       title: 'Configure and open',
@@ -96,10 +100,11 @@ export function RolePreview({ workspace, roles, loading, error }: {
     {
       title: 'Top up active program',
       visible: active,
-      assigned: sponsor || (v4TopUp && Boolean(address)),
-      ready: sponsor || v4TopUp,
+      assigned: topUpSigner,
+      ready: topUpSigner,
       reason: v4TopUp
-        ? 'Any connected address can top up an active v4 program.'
+        ? topUpSigner ? 'Any connected address can top up an active v4 program.'
+          : 'Connect a wallet to top up an active v4 program.'
         : sponsor
           ? 'The sponsor can top up this program.'
           : 'Only the sponsor can top up v1–v3 programs.',
@@ -163,14 +168,14 @@ export function RolePreview({ workspace, roles, loading, error }: {
     {
       title: 'Expire hold',
       assigned: false,
-      ready: items.some((item) => item.canExpire),
-      reason: 'Anyone can release a pending hold at its deadline.',
+      ready: hasSigner && items.some((item) => item.canExpire),
+      reason: 'Any connected wallet can release a pending hold at its deadline.',
     },
     {
       title: 'Finalize issuance',
       assigned: false,
-      ready: program.status === 'issuance_closed' && !hasHolds,
-      reason: 'Anyone can finalize after issuance closes and all holds resolve.',
+      ready: hasSigner && program.status === 'issuance_closed' && !hasHolds,
+      reason: 'Any connected wallet can finalize after issuance closes and all holds resolve.',
     },
   ]
   const visibleActions = actions.filter(({ visible }) => visible !== false)

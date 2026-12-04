@@ -527,8 +527,7 @@ test('v4 previews and signs approval before a token top-up', async ({ page }) =>
 test('legacy active programs keep sponsor-only top-ups', async ({ page }) => {
   const current = workspace() as Workspace
   Object.assign(current.program, {
-    release: '3', status: 'active', asset: undefined, assetSymbol: undefined, assetDecimals: undefined,
-    policyList: [{ ...lane, path: realms('3').reimbursements, registered: true }],
+    status: 'active', asset: undefined, assetSymbol: undefined, assetDecimals: undefined,
   })
   await page.route('**/api/treasury?*', async (route) => {
     const view = new URL(route.request().url()).searchParams.get('view')
@@ -543,16 +542,25 @@ test('legacy active programs keep sponsor-only top-ups', async ({ page }) => {
     await route.fulfill({ json: current })
   })
 
-  await page.goto('/treasury?program=9&release=3')
-  await expect(page.getByRole('button', { name: 'Add funds', exact: true })).toHaveCount(0)
   const preview = page.getByRole('region', { name: 'Read-only role preview' })
-  await expect(preview.getByText('Top up active program', { exact: true })).toBeVisible()
-  await expect(preview.getByText('Only the sponsor can top up v1–v3 programs.', { exact: true })).toBeVisible()
+  const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
+  const role = preview.getByLabel('Preview as Role')
+  for (const release of ['1', '2', '3'] as const) {
+    current.program.release = release
+    current.program.policyList = [{ ...lane, path: realms(release).reimbursements, registered: true }]
+    await page.goto(`/treasury?program=9&release=${release}`)
+    await expect(page.getByRole('button', { name: 'Add funds', exact: true })).toHaveCount(0)
+    await expect(topUp).toContainText('Only the sponsor can top up v1–v3 programs.')
+    await role.selectOption('sponsor')
+    await expect(topUp).toHaveAttribute('data-assigned', 'true')
+    await expect(topUp).toHaveAttribute('data-ready', 'true')
+  }
 })
 
-test('the role preview exposes active v4 top-ups to ordinary participants', async ({ page }) => {
-  const current = workspace() as Workspace
-  Object.assign(current.program, { status: 'active' })
+test('the role preview requires a represented signer for active v4 top-ups', async ({ page }) => {
+  const current = workspace()
+  Object.assign(current.program, { status: 'active', activeReservations: '1', policyList: [{ ...lane, registered: true }] })
+  current.activity.travel = { items: [expense], next: null }
   await page.route('**/api/treasury?*', async (route) => {
     const view = new URL(route.request().url()).searchParams.get('view')
     if (view === 'policy') {
@@ -568,6 +576,20 @@ test('the role preview exposes active v4 top-ups to ordinary participants', asyn
 
   await page.goto('/treasury?program=9&release=4')
   const preview = page.getByRole('region', { name: 'Read-only role preview' })
-  await expect(preview.getByText('Top up active program', { exact: true })).toBeVisible()
-  await expect(preview.getByText('Any connected address can top up an active v4 program.', { exact: true })).toBeVisible()
+  const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
+  const role = preview.getByLabel('Preview as Role')
+  await expect(topUp).toBeVisible()
+  await expect(topUp).not.toHaveAttribute('data-assigned')
+  await expect(topUp).not.toHaveAttribute('data-ready')
+  await expect(topUp).toContainText('Connect a wallet to top up an active v4 program.')
+
+  await role.selectOption('recipient')
+  await expect(preview.getByText(shortenAddress(payee))).toBeVisible()
+  await expect(topUp).toHaveAttribute('data-assigned', 'true')
+  await expect(topUp).toHaveAttribute('data-ready', 'true')
+  await expect(topUp).toContainText('Any connected address can top up an active v4 program.')
+
+  await role.selectOption('sponsor')
+  await expect(topUp).toHaveAttribute('data-assigned', 'true')
+  await expect(topUp).toHaveAttribute('data-ready', 'true')
 })

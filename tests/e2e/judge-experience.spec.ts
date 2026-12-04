@@ -297,6 +297,32 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   await expect(check.getByLabel('Include 100,000 ugnot emergency reserve floor')).toBeChecked()
 })
 
+test('an observer needs a wallet for v4 funding, expiry, and finalization', async ({ page }) => {
+  const workspace = await onyxFixture(page, 'active', { release: '4' })
+  workspace.activity.maintenance.items[0].canExpire = true
+  await page.goto('/treasury?program=1&release=4')
+
+  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const role = preview.getByLabel('Preview as Role')
+  const expire = preview.getByRole('listitem').filter({ hasText: 'Expire hold' })
+  const finalize = preview.getByRole('listitem').filter({ hasText: 'Finalize issuance' })
+  await expect(role).toHaveValue('observer')
+  await expect(preview.getByText('Connect a wallet to top up an active v4 program.')).toBeVisible()
+  await expect(preview.locator('[data-ready]')).toHaveCount(0)
+  await role.selectOption('sponsor')
+  await expect(expire).toHaveAttribute('data-ready', 'true')
+
+  workspace.program.status = 'issuance_closed'
+  workspace.program.activeReservations = '0'
+  workspace.activity.maintenance.items = []
+  await page.reload()
+  await expect(role).toHaveValue('observer')
+  await expect(finalize).toBeVisible()
+  await expect(preview.locator('[data-ready]')).toHaveCount(0)
+  await role.selectOption('sponsor')
+  await expect(finalize).toHaveAttribute('data-ready', 'true')
+})
+
 test('the guided tour, preview roles, history receipts and live sharing work without a wallet', async ({ page, context }) => {
   await onyxFixture(page)
   await page.setViewportSize({ width: 1260, height: 950 })
