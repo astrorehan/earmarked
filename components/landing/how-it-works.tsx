@@ -178,7 +178,7 @@ const STEPS: Step[] = [
     tint: '#1f8f7a',
     visual: <EvidenceVisual />,
     link: (
-      <a className="bento-evidence-link" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
+      <a className="bento-evidence-link fx-external" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
         Inspect milestone votes <Icon name="external" size={15} />
       </a>
     ),
@@ -221,7 +221,7 @@ export function HowItWorks() {
               Fund a program once. Each realm approves its own requests, and Treasury accounts for
               every reservation and payout against the same balance.
             </p>
-            <Link href={LIVE_PROGRAM_URL} className="button button-outline button-pill">
+            <Link href={LIVE_PROGRAM_URL} className="button button-outline button-pill pill-fx">
               Inspect Program #1 <Icon name="arrow" size={16} />
             </Link>
           </div>

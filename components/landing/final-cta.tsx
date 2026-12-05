@@ -104,7 +104,7 @@ export function FinalCta() {
               Inspect the live program’s three spending policies and protected reserve on Onyx.
               Connect Adena to fund a treasury with your own mix of policies.
             </p>
-            <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button">
+            <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button fx-shine fx-arrow">
               Inspect live Program #1 <Icon name="arrow" />
             </Link>
           </div>

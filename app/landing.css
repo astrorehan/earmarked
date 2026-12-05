@@ -781,15 +781,6 @@
   color: #fff;
 }
 
-.hero-cta-primary > svg {
-  transition: translate 200ms var(--ease);
-}
-
-@media (hover: hover) {
-  .hero-cta-primary:hover > svg {
-    translate: 2px 0;
-  }
-}
 
 .hero-proof {
   display: inline-flex;
@@ -811,7 +802,16 @@
 }
 
 .hero-proof:hover .hero-proof-arrow {
-  translate: 2px 0;
+  translate: 2px -2px;
+}
+
+.hero-proof > span:nth-child(2) {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition: background-size 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-proof:is(:hover, :focus-visible) > span:nth-child(2) {
+  background-size: 100% 1px;
 }
 
 .hero-ecosystem-strip {
@@ -1279,10 +1279,35 @@
   transform: scale(0.98);
 }
 
+/* The hover shade wipes in from the left and the case's dot grows toward it. */
+.wi-case {
+  isolation: isolate;
+}
+
+.wi-case::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--card) 62%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  content: '';
+}
+
 @media (hover: hover) {
   .wi-case:hover {
-    background: color-mix(in srgb, var(--card) 62%, transparent);
     color: var(--foreground);
+  }
+
+  .wi-case:hover::before {
+    transform: none;
+  }
+
+  .wi-case:not([aria-pressed='true']):hover .wi-case-mark {
+    background: var(--foreground);
+    transform: scale(1.25);
   }
 }
 
@@ -1597,16 +1622,12 @@
   transition: transform 250ms var(--ease);
 }
 
-.wi-open svg {
-  transition: transform 250ms var(--ease);
-}
-
 .wi-open:hover {
   transform: translateY(-2px);
 }
 
-.wi-open:hover svg {
-  transform: translateX(3px);
+.wi-try {
+  --shine-delay: 2.6s;
 }
 
 .wi-actions {
@@ -2367,8 +2388,15 @@
   transition: opacity 180ms var(--ease);
 }
 
-.bento-evidence-link:hover {
-  opacity: 0.82;
+.bento-evidence-link {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition:
+    opacity 180ms var(--ease),
+    background-size 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-evidence-link:is(:hover, :focus-visible) {
+  background-size: calc(100% - 1.3rem) 1px;
 }
 
 /* Bento Card 4 · Tilted Timeline Device + Cream Paid Toast */
@@ -2551,6 +2579,19 @@
   background: color-mix(in srgb, var(--muted) 68%, transparent);
 }
 
+.guarantee-tab-title svg {
+  transition:
+    rotate 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 220ms var(--ease);
+}
+
+.guarantee-tab:is(:hover, :focus-visible) .guarantee-tab-title svg {
+  color: var(--primary);
+  rotate: -10deg;
+  scale: 1.12;
+}
+
 .guarantee-tab.is-active {
   background: var(--muted);
 }
@@ -2680,8 +2721,26 @@
   background: #1b1a19;
 }
 
+.trust-approval-row {
+  transition:
+    border-color 220ms var(--ease),
+    background-color 220ms var(--ease);
+}
+
 .trust-approval-row:hover {
   border-color: rgb(114 224 173 / 0.35);
+  background: #201f1d;
+}
+
+.trust-action-pill {
+  transition:
+    translate 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 220ms var(--ease);
+}
+
+.trust-approval-row:is(:hover, :focus-visible) .trust-action-pill {
+  filter: brightness(1.12);
+  translate: 0 -2px;
 }
 
 .trust-approval-copy {
@@ -2757,6 +2816,17 @@
 
 .trust-match-banner > svg {
   flex: none;
+}
+
+.trust-match-banner {
+  transition:
+    background-color 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+
+.trust-match-banner:is(:hover, :focus-visible) {
+  background: rgb(114 224 173 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(114 224 173 / 0.3);
 }
 
 .trust-ledger-card {
@@ -3160,7 +3230,14 @@
 .ecosystem-dot::before {
   background: var(--input-border);
   content: '';
-  transition: background-color 300ms var(--ease);
+  transition:
+    background-color 300ms var(--ease),
+    scale 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ecosystem-dot:not([aria-pressed='true']):is(:hover, :focus-visible)::before {
+  background: color-mix(in srgb, var(--tint) 55%, var(--input-border));
+  scale: 1.35;
 }
 
 .ecosystem-dot[aria-pressed='true'] {
@@ -3287,6 +3364,41 @@
 
 .faq-list summary:hover {
   color: var(--primary);
+}
+
+.faq-list summary > span {
+  transition: translate 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .faq-list summary:hover > span {
+    translate: 0.4rem 0;
+  }
+
+  .faq-list details:not([open]) summary:hover .faq-chevron {
+    animation: faq-chevron-bob 1s ease-in-out infinite;
+  }
+}
+
+.faq-list details[open] p {
+  animation: faq-answer-in 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes faq-chevron-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 3px;
+  }
+}
+
+@keyframes faq-answer-in {
+  from {
+    opacity: 0;
+    translate: 0 -0.4rem;
+  }
 }
 
 .faq-chevron {
@@ -3497,6 +3609,7 @@
 }
 
 .final-cta-button {
+  --shine-delay: 0.9s;
   margin-top: 0.4rem;
   background: linear-gradient(180deg, #0d9d6b, #00774f);
   color: #ffffff;

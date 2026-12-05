@@ -4,7 +4,9 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSyncExternalStore } from 'react'
 import { shortenAddress } from '@/lib/budget'
-import { BrandImage, Icon, Status } from './ui'
+import { EarmarkedMark } from './brand-mark'
+import { usePillFx } from './pill-fx'
+import { Icon, Status } from './ui'
 
 const themeEvent = 'earmarked-theme-changed'
 const darkQuery = '(prefers-color-scheme: dark)'
@@ -48,12 +50,13 @@ export function Header({
 }) {
   const dark = useSyncExternalStore(subscribeTheme, isDark, () => false)
   const pathname = usePathname()
+  usePillFx()
 
   return (
     <header className={product ? 'workspace-header' : 'site-header'}>
       <nav className={product ? 'workspace-nav wrap' : 'nav-pill'} aria-label="Main navigation">
         <Link className="brand" href="/" aria-label="Earmarked home">
-          <BrandImage brand="earmarked" size={29} />
+          <EarmarkedMark className="brand-mark" size={29} />
           <span>Earmarked</span>
         </Link>
         {product ? (
@@ -105,7 +108,7 @@ export function Header({
               </span>
             </button>
           ) : (
-            <Link className="button button-small button-pill" href="/treasury">
+            <Link className="button button-small button-pill fx-shine nav-open" href="/treasury">
               Open app
             </Link>
           )}

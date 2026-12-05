@@ -210,7 +210,7 @@ export function WhatIfSection() {
                         )
                       })}
                     </ul>
-                    <Link className="wi-open" href={spendingCheckURL(item.amount, item.lane, item.protect ?? false)} tabIndex={on ? undefined : -1}>
+                    <Link className="wi-open fx-arrow" href={spendingCheckURL(item.amount, item.lane, item.protect ?? false)} tabIndex={on ? undefined : -1}>
                       Open this check <Icon name="arrow" size={14} />
                     </Link>
                   </div>
@@ -222,10 +222,10 @@ export function WhatIfSection() {
       </div>
 
       <div className="wi-actions">
-        <Link href={spendingCheckURL('200000')} className="button button-large button-pill">
+        <Link href={spendingCheckURL('200000')} className="button button-large button-pill fx-shine fx-arrow wi-try">
           Try your own amount <Icon name="arrow" />
         </Link>
-        <Link href={LIVE_PROGRAM_URL} className="quiet-link">
+        <Link href={LIVE_PROGRAM_URL} className="quiet-link fx-arrow">
           Inspect live v3 Program #1 <Icon name="arrow" size={16} />
         </Link>
       </div>

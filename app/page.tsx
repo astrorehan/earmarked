@@ -53,7 +53,7 @@ function Hero() {
           Try the recorded check without a wallet.
         </p>
 
-        <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary">
+        <Link href={spendingCheckURL('200000')} className="button button-large button-pill hero-cta-primary fx-shine fx-arrow">
           Check a 200,000 ugnot expense <Icon name="arrow" />
         </Link>
       </div>
@@ -67,10 +67,10 @@ function Hero() {
         </p>
 
         <div className="hero-actions">
-          <Link href={LIVE_PROGRAM_URL} className="button button-large button-outline button-pill">
+          <Link href={LIVE_PROGRAM_URL} className="button button-large button-outline button-pill pill-fx">
             Inspect live v3 program (no wallet)
           </Link>
-          <Link href="/treasury?mode=sandbox" className="quiet-link">
+          <Link href="/treasury?mode=sandbox" className="quiet-link fx-arrow">
             Try the interactive sandbox <Icon name="arrow" size={16} />
           </Link>
         </div>

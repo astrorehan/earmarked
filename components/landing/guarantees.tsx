@@ -39,7 +39,7 @@ const POINTS: GuaranteePoint[] = [
             <dd className="mono">{formatAmount(LIVE_PROGRAM.balance.available)} ugnot</dd>
           </div>
         </dl>
-        <a className="trust-match-banner" href={RESERVE_FLOOR_PROOF_URL}>
+        <a className="trust-match-banner fx-external" href={RESERVE_FLOOR_PROOF_URL}>
           Verify the reserve floor on Onyx <Icon name="external" size={14} />
         </a>
       </div>
@@ -91,7 +91,7 @@ const POINTS: GuaranteePoint[] = [
           <span>Maintenance · Milestone #1</span>
           <code>7bceb4c383b2c13439169bd340204e4a84fcb1ea808a18cf2b297ed7aee71b72</code>
         </div>
-        <a className="trust-match-banner" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
+        <a className="trust-match-banner fx-external" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
           View the recorded commitment on Onyx <Icon name="external" size={14} />
         </a>
       </div>
@@ -119,7 +119,7 @@ const POINTS: GuaranteePoint[] = [
             <dd className="mono">2.32 GNOT</dd>
           </div>
         </dl>
-        <a className="trust-match-banner" href={transactionLink('0012baadaa51ed465e24c53600bc367e83c608ea98cc57f389fe85469ba2715e')}>
+        <a className="trust-match-banner fx-external" href={transactionLink('0012baadaa51ed465e24c53600bc367e83c608ea98cc57f389fe85469ba2715e')}>
           Verify the PruneClosed receipt <Icon name="external" size={14} />
         </a>
       </div>
