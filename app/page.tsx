@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { RECORDED_CHECK_KEYS } from '@/components/check/recorded'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
+import { Ambient } from '@/components/landing/ambient'
 import { BlurInWords } from '@/components/landing/blur-in-words'
 import { EcosystemFan } from '@/components/landing/ecosystem-fan'
 import { FinalCta } from '@/components/landing/final-cta'
@@ -197,14 +198,15 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
   return (
     <>
       <Header />
-      <main id="main">
+      <main id="main" className="landing-main">
         <Hero />
         <SharedBalance />
         <WhatIfSection />
         <HowItWorks />
         <GuaranteesSection />
         <EcosystemFan />
-        <section id="faq" className="wrap landing-section faq-section">
+        <section id="faq" className="wrap landing-section faq-section ambient-host">
+          <Ambient place="faq" />
           <div className="section-heading faq-heading">
             <p className="label-mono">/ FAQ</p>
             <h2 className="text-title">Questions, answered plainly.</h2>

@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Ambient } from './ambient'
 
 export function ScrollStatement({
   lead,
@@ -57,6 +58,7 @@ export function ScrollStatement({
   return (
     <div ref={trackRef} className={`statement-track${reduced ? ' statement-static' : ''}`}>
       <div className="statement-pin">
+        <Ambient place="statement" style={{ '--statement-progress': reduced ? 1 : progress } as CSSProperties} />
         <p className="statement-copy" aria-label={`${lead} ${highlight}`}>
           {words.map((item, i) => {
             const start = i / words.length

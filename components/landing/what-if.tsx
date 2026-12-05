@@ -10,6 +10,7 @@ import { evaluateRecorded, RECORDED_LANES } from '@/components/check/recorded'
 import { Icon, PolicyTile } from '@/components/ui'
 import { DEMO, formatAmount, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
 import { SPEND_LIMITS } from '@/lib/spending'
+import { Ambient } from './ambient'
 import { LIVE_PROGRAM_URL } from './live-program'
 
 const ADVANCE_MS = 5600
@@ -104,7 +105,8 @@ export function WhatIfSection() {
   }
 
   return (
-    <section ref={ref} id="what-if" className="wrap landing-section wi" data-seen={seen || undefined} aria-labelledby="what-if-title">
+    <section ref={ref} id="what-if" className="wrap landing-section wi ambient-host" data-seen={seen || undefined} aria-labelledby="what-if-title">
+      <Ambient place="what-if" />
       <div className="wi-head">
         <p className="label-mono">/ Recorded on Onyx · v2 Program #{DEMO.program} · Block {formatAmount(DEMO.block)}</p>
         <h2 id="what-if-title" className="text-title">What if a request doesn’t fit?</h2>

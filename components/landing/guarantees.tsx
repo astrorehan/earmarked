@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, PolicyTile, type IconName } from '@/components/ui'
 import { explorerPath, formatAmount, realms, transactionLink } from '@/lib/budget'
+import { Ambient } from './ambient'
 import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_SNAPSHOT_LABEL, RESERVE_FLOOR_PROOF_URL } from './live-program'
 
 const ADVANCE_MS = 6200
@@ -141,7 +142,8 @@ export function GuaranteesSection() {
   const point = POINTS[active] ?? POINTS[0]
 
   return (
-    <section id="guarantees" className="wrap landing-section">
+    <section id="guarantees" className="wrap landing-section ambient-host">
+      <Ambient place="guarantees" />
       <div className="guarantees-grid">
         <div className="guarantees-copy">
           <div className="section-heading">
