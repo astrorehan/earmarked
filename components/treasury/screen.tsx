@@ -386,8 +386,8 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
               Onyx did not answer the last refresh.{' '}
               {workspace.height !== '0' ? `Showing the program as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
             </p>
-            <button type="button" className="quiet-link" onClick={refresh}>
-              Refresh now
+            <button type="button" className="quiet-link" disabled={loading} onClick={refresh}>
+              {loading ? 'Refreshing…' : 'Refresh now'}
             </button>
           </div>
         )}

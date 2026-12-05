@@ -245,9 +245,17 @@ test('a failed poll keeps the program on screen, says how old it is, and recover
   await expect(balance.getByText('Total funded')).toBeVisible()
   await expect(balance.getByRole('alert')).toHaveCount(0)
 
+  // The notice stays up while the next poll is still waiting for Onyx, and goes once a read succeeds.
   await page.unroute(outage)
+  const answer = Promise.withResolvers<void>()
+  await page.route(outage, async (route) => {
+    await answer.promise
+    await route.fallback()
+  })
   workspace.height = '1468697'
   await page.clock.runFor(15_000)
+  await expect(notice.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
+  answer.resolve()
   await expect(notice).toHaveCount(0)
   await expect(page.getByText('Block 1,468,697', { exact: true })).toBeVisible()
 })

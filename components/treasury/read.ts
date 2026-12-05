@@ -113,10 +113,13 @@ function useTreasuryRequest<T>(
 
   const match = state?.query === query ? state : undefined
   const loading = query !== null && match?.revision !== revision
+  // A stale answer keeps its error through the next re-read, so a page that polls an unreachable Onyx keeps saying
+  // so instead of hiding the notice for every request in flight.
+  const showError = !loading || (keepStale && match?.data !== undefined)
   return {
     data: match?.data,
-    error: loading ? undefined : match?.error,
-    status: loading ? undefined : match?.status,
+    error: showError ? match?.error : undefined,
+    status: showError ? match?.status : undefined,
     loading,
   }
 }
