@@ -1,5 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { RECORDED_CHECK_KEYS } from '@/components/check/recorded'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { BlurInWords } from '@/components/landing/blur-in-words'
@@ -8,12 +10,12 @@ import { FinalCta } from '@/components/landing/final-cta'
 import { GuaranteesSection } from '@/components/landing/guarantees'
 import { HowItWorks } from '@/components/landing/how-it-works'
 import { LIVE_PROGRAM_URL, RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
-import { OnChainDemo } from '@/components/landing/on-chain-demo'
 import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
+import { WhatIfSection } from '@/components/landing/what-if'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { CURRENT_RELEASE, DEMO, isLane, isPositiveInt64, spendingCheckURL } from '@/lib/budget'
+import { CURRENT_RELEASE, spendingCheckURL } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -184,24 +186,21 @@ const questions = [
 
 export default async function LandingPage({ searchParams }: PageProps<'/'>) {
   const query = await searchParams
-  const amount = query.amount ?? '200000'
-  const lane = query.lane ?? 'reimbursements'
-  const reserve = query.reserve ?? '0'
-  const recordedBlock = (['program', 'release', 'block'] as const).every(
-    (key) => query[key] === undefined || query[key] === DEMO[key],
-  )
-  const check = recordedBlock && isPositiveInt64(amount) && isLane(lane) && (reserve === '0' || reserve === '1') ? {
-    amount,
-    lane,
-    protect: reserve === '1',
-  } : null
+  // Spending checks used to live on this page. Old shared links keep working on /check.
+  if (RECORDED_CHECK_KEYS.some((key) => query[key] !== undefined)) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) {
+      for (const item of [value ?? []].flat()) params.append(key, item)
+    }
+    redirect(`/check?${params}`)
+  }
   return (
     <>
       <Header />
       <main id="main">
         <Hero />
         <SharedBalance />
-        <OnChainDemo check={check} />
+        <WhatIfSection />
         <HowItWorks />
         <GuaranteesSection />
         <EcosystemFan />

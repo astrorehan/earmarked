@@ -4,7 +4,7 @@ import { DEMO, realms, spendingCheckURL, transactionLink, type Workspace } from 
 test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
   const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
   for (const query of ['amount=0', 'amount=100000&amount=200000', 'lane=travel', 'reserve=invalid']) {
-    await page.goto('/?' + query + '#live')
+    await page.goto('/check?' + query)
     await expect(check.getByText(/does not describe a valid spending check/)).toBeVisible()
     await expect(check.locator('.spend-result')).toHaveCount(0)
     await expect(check.getByRole('button', { name: 'Copy this check' })).toHaveCount(0)
@@ -38,8 +38,8 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await expect(smaller).toHaveAttribute('aria-current', 'true')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(check.getByText(/What if · At this block/)).toBeVisible()
-  await expect(check.getByRole('link', { name: 'Inspect the 600,000 ugnot Maintenance payout' })).toHaveAttribute(
-    'href', transactionLink(DEMO.payoutTx),
+  await expect(trail.getByRole('link', { name: 'Inspect the expense payout' })).toHaveAttribute(
+    'href', transactionLink(DEMO.expensePayoutTx),
   )
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
@@ -103,13 +103,13 @@ test('a recorded selection opens the matching live v3 check on a phone', async (
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/?amount=200000#live')
+  await page.goto('/check?amount=200000')
 
   const recorded = page.getByRole('region', { name: 'Can the fund cover this expense?' })
   const amount = recorded.getByLabel('Proposed amount in ugnot')
   const compare = recorded.getByRole('link', { name: /Compare v2 Program #1 with live v3 Program #1/ })
   await amount.fill('100000')
-  await recorded.getByLabel('Spending lane').selectOption('maintenance')
+  await recorded.getByRole('radio', { name: 'Maintenance' }).check()
   await recorded.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
   await expect(compare).toHaveAttribute(
     'href', '/treasury?program=1&release=3&amount=100000&checkLane=maintenance#live-spending-check',

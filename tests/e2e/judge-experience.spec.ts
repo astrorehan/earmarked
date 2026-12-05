@@ -277,7 +277,7 @@ async function openLandingCheck(page: Page, width: number, height: number) {
     await cta.press('Enter')
     await expect(page).toHaveURL(target)
     const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
-    await expect(check.getByRole('heading', { level: 2 })).toBeInViewport()
+    await expect(check.getByRole('heading', { level: 1 })).toBeInViewport()
     await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
     return check
   })
@@ -312,7 +312,7 @@ test('the landing CTA traces one recorded reimbursement from reservation to bank
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
     await expect(dialog).toHaveCount(0)
     await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('200000')
-    await expect(check.getByLabel('Spending lane')).toHaveValue('reimbursements')
+    await expect(check.getByRole('radio', { name: 'Reimbursements' })).toBeChecked()
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
@@ -325,7 +325,9 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   await onyxFixture(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  // Spending checks used to live on the landing page; old shared links land on /check.
   await page.goto('/?amount=375000#live')
+  await expect(page).toHaveURL('/check?amount=375000#live')
   const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
   const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
   await expect(amount).toHaveValue('375000')
@@ -336,7 +338,7 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   await check.getByRole('slider').focus()
   await page.keyboard.press('Home')
   await expect(amount).toHaveValue('50000')
-  await check.getByLabel('Spending lane').selectOption('maintenance')
+  await check.getByRole('radio', { name: 'Maintenance' }).check()
   await check.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
   await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
 
@@ -354,7 +356,7 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   await expect(dialog).toHaveCount(0)
   await expect(payout).toBeFocused()
   await expect(amount).toHaveValue('50000')
-  await expect(check.getByLabel('Spending lane')).toHaveValue('maintenance')
+  await expect(check.getByRole('radio', { name: 'Maintenance' })).toBeChecked()
   await expect(check.getByLabel('Include 100,000 ugnot emergency reserve floor')).toBeChecked()
 })
 

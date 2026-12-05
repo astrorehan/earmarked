@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useSyncExternalStore } from 'react'
 import { shortenAddress } from '@/lib/budget'
 import { BrandImage, Icon, Status } from './ui'
@@ -46,6 +47,7 @@ export function Header({
   onWallet?: () => void
 }) {
   const dark = useSyncExternalStore(subscribeTheme, isDark, () => false)
+  const pathname = usePathname()
 
   return (
     <header className={product ? 'workspace-header' : 'site-header'}>
@@ -65,18 +67,18 @@ export function Header({
           </div>
         ) : (
           <>
-            <a className="nav-link nav-optional" href="#how">
+            <Link className="nav-link nav-optional" href="/#how">
               How it works
-            </a>
-            <a className="nav-link nav-optional" href="#live">
+            </Link>
+            <Link className="nav-link nav-optional" href="/check" aria-current={pathname === '/check' ? 'page' : undefined}>
               Spending check
-            </a>
-            <a className="nav-link nav-optional nav-wide-only" href="#guarantees">
+            </Link>
+            <Link className="nav-link nav-optional nav-wide-only" href="/#guarantees">
               Guarantees
-            </a>
-            <a className="nav-link nav-optional" href="#faq">
+            </Link>
+            <Link className="nav-link nav-optional" href="/#faq">
               FAQ
-            </a>
+            </Link>
           </>
         )}
         <div className="nav-tools">

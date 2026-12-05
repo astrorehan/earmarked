@@ -394,7 +394,7 @@ export function spendingCheckURL(amount: string, lane: Lane = 'reimbursements', 
   const params = new URLSearchParams({ program, release, block, amount })
   if (lane !== 'reimbursements') params.set('lane', lane)
   if (protect) params.set('reserve', '1')
-  return `/?${params}#live`
+  return `/check?${params}`
 }
 
 const numberFormat = new Intl.NumberFormat('en-US')
