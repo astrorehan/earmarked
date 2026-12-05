@@ -21,7 +21,6 @@ import {
   isPositiveInt64,
   isRelease,
   knownPolicyKind,
-  LANES,
   MAX_POLICIES,
   policyInfo,
   programPolicies,
@@ -47,7 +46,7 @@ import { useProgramRoles, useTreasuryRead } from './read'
 import { RolePreview } from './role-preview'
 import { Sandbox } from './sandbox'
 import { LIVE_SPENDING_CHECK_ID, LiveSpendingCheck } from './spending-check'
-import { EmptyState, Skeleton } from './states'
+import { EmptyState, ProblemState, Skeleton } from './states'
 import { useReceipts } from './transactions'
 
 type Overlay =
@@ -116,7 +115,8 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
     data: workspace,
     loading,
     error,
-  } = useTreasuryRead<Workspace>(validId ? `program=${id}&release=${release}` : null, revision)
+    status: errorStatus,
+  } = useTreasuryRead<Workspace>(validId ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
   const [account, setAccount] = useState<WalletAccount>()
   const [overlay, setOverlay] = useState<Overlay>()
   const { receipts, track } = useReceipts(refresh)
@@ -274,7 +274,14 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
       ? policies.find((policy) => !policy.registered)?.lane
       : undefined
   const create = () => requestAction(createProgram(release))
-  const emptyError = validId ? error : 'Enter a valid program ID and treasury version.'
+  const switchProgram = () => setOverlay({ type: 'select' })
+  // Why no program is on screen: the link names none, Onyx has no such program, or Onyx did not answer. A failed
+  // re-read of a program already on screen keeps it there and says so instead.
+  const failure: ProgramFailure | undefined = !validId
+    ? 'invalid'
+    : program || !error
+      ? undefined
+      : errorStatus === 404 ? 'missing' : errorStatus === 400 ? 'invalid' : 'unavailable'
   const context = program && { program, height: workspace.height, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay =
     overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
@@ -372,6 +379,18 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
           </div>
         </div>
 
+        {program && error && (
+          <div className="workspace-stale" role="status">
+            <Icon name="clock" size={17} />
+            <p>
+              Onyx did not answer the last refresh.{' '}
+              {workspace.height !== '0' ? `Showing the program as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
+            </p>
+            <button type="button" className="quiet-link" onClick={refresh}>
+              Refresh now
+            </button>
+          </div>
+        )}
         {!account && validId && (
           (release === V3_DEMO.release && id === V3_DEMO.program) || (release === DEMO.release && id === DEMO.program)
         ) && (
@@ -391,18 +410,15 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 </a>
               )}
             </div>
-            {emptyError ? (
-              <div role="alert" className="workspace-error">
-                <Icon name="info" />
-                <div>
-                  <p>{emptyError}</p>
-                  {error && (
-                    <button type="button" className="quiet-link" onClick={refresh}>
-                      Retry
-                    </button>
-                  )}
-                </div>
-              </div>
+            {failure ? (
+              <ProgramProblem
+                failure={failure}
+                id={id}
+                release={release}
+                message={error}
+                onRetry={refresh}
+                onSwitch={switchProgram}
+              />
             ) : program ? (
               <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} unit={programAssetUnit(program)} />
             ) : (
@@ -433,8 +449,23 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                   />
                 )
               })}
-              {program && policies.length === 0 && <p className="muted">This program has no spending policies yet.</p>}
-              {!program && !loading && !hasDynamicLanes(release) && LANES.map((lane) => <PolicyRow key={lane} lane={lane} />)}
+              {program && policies.length === 0 && (
+                <EmptyState icon="shield" title="No spending policies yet.">
+                  <p>The sponsor adds them while the program is a draft.</p>
+                </EmptyState>
+              )}
+              {failure && (
+                <EmptyState
+                  icon="shield"
+                  title={failure === 'unavailable' ? 'Policies load with the program.' : 'No program open.'}
+                >
+                  <p>
+                    {failure === 'unavailable'
+                      ? 'Each lane shows its approval rule and period cap once Onyx answers.'
+                      : 'Each lane shows its approval rule and period cap here.'}
+                  </p>
+                </EmptyState>
+              )}
             </div>
             <div className="policy-actions">
               {account?.chainId !== CHAIN_ID ? (
@@ -567,9 +598,13 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
             />
           ) : loading ? (
             <Skeleton label="Reading program activity…" />
+          ) : failure === 'unavailable' ? (
+            <EmptyState icon="clock" title="Activity loads with the program.">
+              <p>Reservations and transactions appear once Onyx answers.</p>
+            </EmptyState>
           ) : (
             <EmptyState icon="layers" title="Open a program to see its activity.">
-              <button type="button" className="quiet-link" onClick={() => setOverlay({ type: 'select' })}>
+              <button type="button" className="quiet-link fx-arrow" aria-haspopup="dialog" onClick={switchProgram}>
                 Switch program <Icon name="arrow" size={15} />
               </button>
             </EmptyState>
@@ -640,6 +675,64 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
       )}
       {visibleOverlay?.type === 'proof' && <ProofDrawer hash={visibleOverlay.hash} onClose={closeDialog} />}
     </div>
+  )
+}
+
+type ProgramFailure = 'invalid' | 'missing' | 'unavailable'
+
+function ProgramProblem({ failure, id, release, message, onRetry, onSwitch }: {
+  failure: ProgramFailure
+  id: string
+  release: Release
+  message?: string
+  onRetry: () => void
+  onSwitch: () => void
+}) {
+  if (failure === 'unavailable') {
+    return (
+      <ProblemState
+        tone="warning"
+        icon="alert"
+        title="This program can't be read right now."
+        actions={
+          <>
+            <button type="button" className="button button-small" onClick={onRetry}>
+              <Icon name="refresh" size={16} /> Retry
+            </button>
+            <Link href="/treasury?mode=sandbox" className="quiet-link fx-arrow">
+              Try the rules in the sandbox <Icon name="arrow" size={15} />
+            </Link>
+          </>
+        }
+      >
+        {message ?? 'Onyx is temporarily unavailable. Try again.'} Nothing on chain changes while this page waits.
+      </ProblemState>
+    )
+  }
+  // A missing default program has no better program to offer; a malformed link always does.
+  const onDemo = failure === 'missing' && id === DEMO.program && release === CURRENT_RELEASE
+  return (
+    <ProblemState
+      tone="info"
+      icon={failure === 'missing' ? 'search' : 'info'}
+      title={failure === 'missing' ? `There is no program #${id} on Treasury v${release}.` : "This link doesn't name a program."}
+      actions={
+        <>
+          <button type="button" className="button button-small" aria-haspopup="dialog" onClick={onSwitch}>
+            <Icon name="layers" size={16} /> Pick a program
+          </button>
+          {!onDemo && (
+            <Link href="/treasury" className="quiet-link fx-arrow">
+              Open the live program <Icon name="arrow" size={15} />
+            </Link>
+          )}
+        </>
+      }
+    >
+      {failure === 'missing'
+        ? 'Onyx has no record of it. Check the number in the link, or pick a program from the directory.'
+        : 'Enter a valid program ID and treasury version, or pick a program from the directory.'}
+    </ProblemState>
   )
 }
 

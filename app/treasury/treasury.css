@@ -342,15 +342,40 @@
 .policy-actions .quiet-link {
   font-size: 0.875rem;
 }
-.workspace-error {
-  display: flex;
-  align-items: start;
-  gap: 0.65rem;
+.overview-panel .problem-state {
   margin-block: auto;
-  padding: 1rem;
+}
+/* The mark watermarks a balance; behind a problem card it only shows as a clipped shape. */
+.overview-panel:has(> .problem-state)::before {
+  display: none;
+}
+/* A re-read failed while the program stayed on screen: say how old the figures are and keep polling. */
+.workspace-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border));
   border-radius: var(--radius);
-  background: var(--muted);
-  color: var(--error);
+  background: color-mix(in srgb, var(--warning) 8%, var(--card));
+  box-shadow: var(--surface-rim);
+  font-size: 0.875rem;
+  animation: panel-enter 0.35s var(--ease) both;
+}
+.workspace-stale > svg {
+  flex: none;
+  color: var(--warning);
+}
+.workspace-stale > p {
+  min-width: 0;
+  flex: 1 1 16rem;
+  color: var(--muted-foreground);
+}
+.workspace-stale .quiet-link {
+  color: var(--foreground);
+  font-weight: 600;
 }
 .receipt {
   --receipt-accent: var(--success);

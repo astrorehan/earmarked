@@ -230,6 +230,57 @@ test('a cold shared treasury link lands on the live check and preserves scroll d
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
+test('a failed poll keeps the program on screen, says how old it is, and recovers on the next poll', async ({ page }) => {
+  const workspace = await onyxFixture(page, 'active', { release: '4' })
+  await page.clock.install()
+  await page.goto('/treasury?program=1&release=4')
+  const balance = page.getByRole('region', { name: 'Program balance' })
+  await expect(balance.getByText('Total funded')).toBeVisible()
+
+  const outage = (url: URL) => url.pathname === '/api/treasury' && !url.searchParams.has('view')
+  await page.route(outage, (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' }))
+  await page.clock.runFor(15_000)
+  const notice = page.getByRole('status').filter({ hasText: 'Onyx did not answer the last refresh.' })
+  await expect(notice).toContainText('Showing the program as of block 1,468,696.')
+  await expect(balance.getByText('Total funded')).toBeVisible()
+  await expect(balance.getByRole('alert')).toHaveCount(0)
+
+  await page.unroute(outage)
+  workspace.height = '1468697'
+  await page.clock.runFor(15_000)
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByText('Block 1,468,697', { exact: true })).toBeVisible()
+})
+
+test('a program Onyx does not have offers another program instead of a retry', async ({ page }) => {
+  await page.route('**/api/treasury?*', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'directory') return route.fulfill({ json: { programs: [], next: null } })
+    return route.fulfill({ status: 404, json: { error: 'This record could not be found on Onyx.' } })
+  })
+  await page.goto('/treasury?program=999&release=4')
+  const problem = page.getByRole('region', { name: 'Program balance' }).getByRole('alert')
+  await expect(problem).toContainText('There is no program #999 on Treasury v4.')
+  await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+  await expect(problem.getByRole('link', { name: 'Open the live program' })).toHaveAttribute('href', '/treasury')
+  await expect(page.getByRole('region', { name: 'Spending policies' })).toContainText('No program open.')
+  await problem.getByRole('button', { name: 'Pick a program' }).click()
+  await expect(page.getByRole('dialog', { name: 'Switch program' })).toBeVisible()
+})
+
+test('a gateway page instead of JSON reads as Onyx being unavailable, with a way to keep exploring', async ({ page }) => {
+  await page.route('**/api/treasury?*', (route) =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' }))
+  await page.goto('/treasury?program=1&release=4')
+  const problem = page.getByRole('region', { name: 'Program balance' }).getByRole('alert')
+  await expect(problem).toContainText('Onyx is temporarily unavailable. Try again.')
+  await expect(problem).not.toContainText('JSON')
+  await expect(problem.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+  await expect(problem.getByRole('link', { name: 'Try the rules in the sandbox' }))
+    .toHaveAttribute('href', '/treasury?mode=sandbox')
+  await expect(page.getByRole('region', { name: 'Program activity' })).toContainText('Activity loads with the program.')
+})
+
 test('polling preserves scroll after a same-document live check fragment navigation', async ({ page }) => {
   const workspace = await onyxFixture(page, 'active', { release: '4' })
   await page.clock.install()

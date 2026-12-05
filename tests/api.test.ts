@@ -83,6 +83,26 @@ test('treasury reads report a recoverable timeout for a stalled Onyx request', a
   await assert.rejects(pending, { message: 'Onyx is temporarily unavailable. Try again.' })
 })
 
+test('treasury reads turn gateway pages and network failures into the Onyx outage message', async (t) => {
+  const answers: (() => Response)[] = [
+    () => new Response('<html>Bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }),
+    () => {
+      throw new TypeError('Failed to fetch')
+    },
+    () => Response.json({ error: 'This record could not be found on Onyx.' }, { status: 404 }),
+    () => new Response('not json', { status: 200 }),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => answers.shift()!())
+  const outage = 'Onyx is temporarily unavailable. Try again.'
+  await assert.rejects(readTreasury('program=1&release=4'), { message: outage, status: 502 })
+  await assert.rejects(readTreasury('program=1&release=4'), { message: outage, status: undefined })
+  await assert.rejects(readTreasury('program=999&release=4'), {
+    message: 'This record could not be found on Onyx.',
+    status: 404,
+  })
+  await assert.rejects(readTreasury('program=1&release=4'), { message: outage, status: 200 })
+})
+
 test('policy roles project address fields from the exact realm pinned in the program', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const url = new URL(input)
