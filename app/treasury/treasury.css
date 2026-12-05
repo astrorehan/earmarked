@@ -1609,6 +1609,13 @@
     text-align: left;
   }
 }
+@media (max-width: 430px) {
+  /* Phones give the legend two columns (globals.css); a reserve floor's six-track grid needs its spans widened to
+     match, or it keeps three narrow columns that break every amount from its unit. */
+  .allocation-legend[data-reserve-floor] > div {
+    grid-column: span 3;
+  }
+}
 @media (max-width: 480px) {
   .workspace-heading {
     align-items: flex-start;
