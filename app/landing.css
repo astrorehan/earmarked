@@ -410,8 +410,9 @@
   transform: translateX(-50%);
 }
 
+/* `backwards`, not `both`: a held end frame would keep its transform over the hover lift below. */
 .hero-phone-rise {
-  animation: phone-rise 1.05s var(--ease) both;
+  animation: phone-rise 1.05s var(--ease) backwards;
   filter: drop-shadow(0 38px 56px rgb(18 17 17 / 0.28));
   transition: transform 280ms var(--ease);
 }
@@ -3054,6 +3055,25 @@
 
 .ecosystem-ring-item:not([data-front]) .ecosystem-card {
   cursor: pointer;
+}
+
+/* In 3D the side cards sit behind the ring's own plane, so its box would take every pointer meant for them. */
+@media (min-width: 64rem) {
+  .ecosystem-ring {
+    pointer-events: none;
+  }
+
+  .ecosystem-card {
+    pointer-events: auto;
+  }
+}
+
+/* A side card comes into focus under the pointer, since a click brings it to the front. */
+@media (hover: hover) and (min-width: 64rem) {
+  .ecosystem-section[data-state='in'] .ecosystem-ring-item:not([data-front]):hover {
+    opacity: min(1, calc(var(--o, 1) + 0.25));
+    filter: blur(calc(var(--b, 0px) * 0.3)) brightness(1.08);
+  }
 }
 
 .stack-obsidian { --c1: #34322f; --c2: #050505; }

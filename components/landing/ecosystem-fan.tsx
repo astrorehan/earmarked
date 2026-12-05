@@ -244,7 +244,11 @@ export function EcosystemFan() {
                   className={`ecosystem-card ${card.tone}`}
                   onPointerMove={tilt}
                   onPointerLeave={untilt}
-                  onFocus={() => setActive(index)}
+                  // Keyboard focus turns the ring. A mouse press focuses the card too, but turning the ring then
+                  // would make this card the front one before its click, and the click would open it.
+                  onFocus={(event) => {
+                    if (event.currentTarget.matches(':focus-visible')) setActive(index)
+                  }}
                   onClick={(event) => {
                     // The first click on a side card brings it to the front; a click on the front card opens it.
                     if (!isFront && window.matchMedia('(min-width: 64rem)').matches) {
