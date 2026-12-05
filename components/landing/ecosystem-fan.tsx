@@ -1,25 +1,35 @@
-import type { CSSProperties, ReactNode } from 'react'
+'use client'
+
+// "Built on": the six Onyx packages as frosted-glass cards on a cover-flow ring. The front card turns slowly to the
+// next one, tilts toward the pointer, and tints the light behind the glass. The ring deals itself in when the section
+// scrolls into view and sinks away when it leaves. Phones get a swipeable row of the same cards.
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { BrandImage, Icon } from '@/components/ui'
 import { EXPLORER_URL, explorerPath, realms } from '@/lib/budget'
 import { LIVE_PROGRAM } from './live-program'
 
 type StackCard = {
   name: string
+  kind: string
   role: string
   href: string
   tone: string
+  tint: string
   logo: ReactNode
 }
 
+const ADVANCE_MS = 3600
 const v3Realms = realms(LIVE_PROGRAM.release)
 const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2$source`
 
 const CARDS: StackCard[] = [
   {
     name: 'Onyx Program #1',
+    kind: 'Live program',
     role: 'Live v3 ledger for the Gno Core Q4 Shared Grant.',
     href: explorerPath(v3Realms.treasury, LIVE_PROGRAM.id),
     tone: 'stack-obsidian',
+    tint: '#3c5a4e',
     logo: (
       <svg viewBox="0 0 40 40" width="34" height="34" fill="none" aria-hidden>
         <path d="M20 3L35 14.5L29 36H11L5 14.5L20 3Z" fill="#141816" />
@@ -31,68 +41,180 @@ const CARDS: StackCard[] = [
   },
   {
     name: 'Treasury v3',
+    kind: 'Realm',
     role: 'Holds GNOT, enforces the reserve floor, and settles claims.',
     href: explorerPath(v3Realms.treasury),
     tone: 'stack-emerald',
+    tint: '#14a06c',
     logo: <BrandImage brand="earmarked" size={44} />,
   },
   {
     name: 'Maintenance v3',
+    kind: 'Policy realm',
     role: 'Two matching reviewer votes decide a milestone.',
     href: explorerPath(v3Realms.maintenance),
     tone: 'stack-violet',
-    logo: (
-      <span className="stack-icon-glyph stack-glyph-violet">
-        <Icon name="layers" size={28} />
-      </span>
-    ),
+    tint: '#7444cc',
+    logo: <span className="stack-icon-glyph stack-glyph-violet"><Icon name="layers" size={28} /></span>,
   },
   {
     name: 'Reimbursements v3',
+    kind: 'Policy realm',
     role: 'A clerk submits expenses and a separate finance officer decides.',
     href: explorerPath(v3Realms.reimbursements),
     tone: 'stack-amber',
-    logo: (
-      <span className="stack-icon-glyph stack-glyph-amber">
-        <Icon name="receipt" size={28} />
-      </span>
-    ),
+    tint: '#ec9a2a',
+    logo: <span className="stack-icon-glyph stack-glyph-amber"><Icon name="receipt" size={28} /></span>,
   },
   {
     name: 'Optimistic v3',
+    kind: 'Policy realm',
     role: 'Priority emergency spending with a Guardian veto window.',
     href: explorerPath(v3Realms.optimistic),
     tone: 'stack-teal',
-    logo: (
-      <span className="stack-icon-glyph stack-glyph-teal">
-        <Icon name="flash" size={28} />
-      </span>
-    ),
+    tint: '#1f9aa5',
+    logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="flash" size={28} /></span>,
   },
   {
     name: 'Budget v2',
+    kind: 'Package',
     role: 'Reusable Gno package for ledger accounting and spending limits.',
     href: budgetPackageURL,
     tone: 'stack-forest',
-    logo: (
-      <span className="stack-icon-glyph stack-glyph-emerald">
-        <Icon name="code" size={28} />
-      </span>
-    ),
+    tint: '#1c6b4c',
+    logo: <span className="stack-icon-glyph stack-glyph-emerald"><Icon name="code" size={28} /></span>,
   },
 ]
 
-function arcStyle(index: number, count: number): CSSProperties {
-  const offset = index - (count - 1) / 2
+/** The signed distance from the front card around the ring, from −half to +half. */
+function ringOffset(index: number, active: number, count: number) {
+  let offset = (index - active) % count
+  if (offset > count / 2) offset -= count
+  if (offset < -count / 2) offset += count
+  return offset
+}
+
+function ringStyle(offset: number): CSSProperties {
+  const depth = Math.abs(offset)
   return {
-    '--arc': `rotateY(${offset * -10}deg) translateZ(${-Math.abs(offset) * 32}px) translateY(${Math.abs(offset) * 10}px)`,
-    zIndex: Math.round(10 - Math.abs(offset)),
+    '--x': `${offset * 14.5}rem`,
+    '--z': `${-depth * 190}px`,
+    '--ry': `${offset * -34}deg`,
+    '--o': depth > 2.5 ? 0 : 1 - depth * 0.2,
+    '--b': `${depth > 0 ? depth * 1.1 : 0}px`,
+    '--delay': `${depth * 90}ms`,
+    zIndex: 10 - Math.round(depth * 2),
   } as CSSProperties
 }
 
 export function EcosystemFan() {
+  const ref = useRef<HTMLElement>(null)
+  const rowRef = useRef<HTMLUListElement>(null)
+  const [active, setActive] = useState(1)
+  const [phase, setPhase] = useState<'out' | 'dealing' | 'in'>('out')
+  const [paused, setPaused] = useState(false)
+  const [reduced, setReduced] = useState(false)
+  const visible = phase !== 'out'
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReduced(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    let dealt: number | undefined
+    const observer = new IntersectionObserver(([entry]) => {
+      window.clearTimeout(dealt)
+      if (entry.isIntersecting) {
+        setPhase('dealing')
+        dealt = window.setTimeout(() => setPhase('in'), 1500)
+      } else {
+        setPhase('out')
+      }
+    }, { threshold: 0.18 })
+    if (ref.current) observer.observe(ref.current)
+    return () => {
+      media.removeEventListener('change', sync)
+      observer.disconnect()
+      window.clearTimeout(dealt)
+    }
+  }, [])
+
+  useEffect(() => {
+    // The ring turns by itself on wide screens only; on phones the visitor swipes.
+    if (phase !== 'in' || paused || reduced || !window.matchMedia('(min-width: 64rem)').matches) return
+    const timer = window.setTimeout(() => setActive((current) => (current + 1) % CARDS.length), ADVANCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [active, phase, paused, reduced])
+
+  // Phones start with the same front card as wide screens, centred in the row.
+  useEffect(() => {
+    const row = rowRef.current
+    const item = row?.children[1] as HTMLElement | undefined
+    if (!row || !item || window.matchMedia('(min-width: 64rem)').matches) return
+    row.scrollLeft = item.offsetLeft - (row.clientWidth - item.offsetWidth) / 2
+  }, [])
+
+  // On phones the row scrolls; the card nearest the middle becomes the front card.
+  function onRowScroll() {
+    const row = rowRef.current
+    if (!row || window.matchMedia('(min-width: 64rem)').matches) return
+    const middle = row.scrollLeft + row.clientWidth / 2
+    let nearest = 0
+    let distance = Infinity
+    Array.from(row.children).forEach((child, index) => {
+      const item = child as HTMLElement
+      const gap = Math.abs(item.offsetLeft + item.offsetWidth / 2 - middle)
+      if (gap < distance) {
+        distance = gap
+        nearest = index
+      }
+    })
+    setActive(nearest)
+  }
+
+  function show(index: number) {
+    setActive(index)
+    const row = rowRef.current
+    const item = row?.children[index] as HTMLElement | undefined
+    if (row && item && !window.matchMedia('(min-width: 64rem)').matches) {
+      row.scrollTo({ left: item.offsetLeft - (row.clientWidth - item.offsetWidth) / 2, behavior: reduced ? 'auto' : 'smooth' })
+    }
+  }
+
+  function tilt(event: PointerEvent<HTMLAnchorElement>) {
+    if (event.pointerType !== 'mouse') return
+    const card = event.currentTarget
+    const box = card.getBoundingClientRect()
+    const x = (event.clientX - box.left) / box.width
+    const y = (event.clientY - box.top) / box.height
+    card.style.setProperty('--tx', `${(0.5 - y) * 12}deg`)
+    card.style.setProperty('--ty', `${(x - 0.5) * 14}deg`)
+    card.style.setProperty('--gx', `${x * 100}%`)
+    card.style.setProperty('--gy', `${y * 100}%`)
+  }
+
+  function untilt(event: PointerEvent<HTMLAnchorElement>) {
+    const card = event.currentTarget
+    card.style.removeProperty('--tx')
+    card.style.removeProperty('--ty')
+  }
+
+  const front = CARDS[active]
+
   return (
-    <section id="built-on" className="ecosystem-section">
+    <section
+      ref={ref}
+      id="built-on"
+      className="ecosystem-section"
+      data-state={phase}
+      style={{ '--tint': front.tint } as CSSProperties}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false)
+      }}
+    >
       <div className="wrap">
         <div className="section-heading centered">
           <p className="label-mono">/ Built on</p>
@@ -101,23 +223,91 @@ export function EcosystemFan() {
       </div>
 
       <div className="ecosystem-stage">
-        <div className="ecosystem-glow" aria-hidden />
-        <ul className="ecosystem-fan">
-          {CARDS.map((card, index) => (
-            <li key={card.name} className="ecosystem-fan-item" style={arcStyle(index, CARDS.length)}>
-              <a href={card.href} className={`ecosystem-card ${card.tone}`}>
-                <span className="ecosystem-card-top">
-                  <span className="ecosystem-logo-box">{card.logo}</span>
-                  <Icon name="external" size={18} className="ecosystem-card-arrow" />
-                </span>
-                <span className="ecosystem-card-copy">
-                  <strong>{card.name}</strong>
-                  <small>{card.role}</small>
-                </span>
-              </a>
-            </li>
-          ))}
+        <div className="ecosystem-orbs" aria-hidden>
+          <span />
+          <span />
+          <span />
+        </div>
+        <ul ref={rowRef} className="ecosystem-ring" onScroll={onRowScroll}>
+          {CARDS.map((card, index) => {
+            const offset = ringOffset(index, active, CARDS.length)
+            const isFront = offset === 0
+            return (
+              <li
+                key={card.name}
+                className="ecosystem-ring-item"
+                data-front={isFront || undefined}
+                style={{ ...ringStyle(offset), '--deal': `${index * 80}ms` } as CSSProperties}
+              >
+                <a
+                  href={card.href}
+                  className={`ecosystem-card ${card.tone}`}
+                  onPointerMove={tilt}
+                  onPointerLeave={untilt}
+                  onFocus={() => setActive(index)}
+                  onClick={(event) => {
+                    // The first click on a side card brings it to the front; a click on the front card opens it.
+                    if (!isFront && window.matchMedia('(min-width: 64rem)').matches) {
+                      event.preventDefault()
+                      setActive(index)
+                    }
+                  }}
+                >
+                  <span className="ecosystem-card-glare" aria-hidden />
+                  <span className="ecosystem-card-top">
+                    <span className="ecosystem-logo-box">{card.logo}</span>
+                    <span className="ecosystem-card-index mono" aria-hidden>
+                      {String(index + 1).padStart(2, '0')} / {String(CARDS.length).padStart(2, '0')}
+                    </span>
+                  </span>
+                  <span className="ecosystem-card-copy">
+                    <span className="ecosystem-card-kind mono">{card.kind}</span>
+                    <strong>{card.name}</strong>
+                    <small>{card.role}</small>
+                    <span className="ecosystem-card-open">
+                      Open on Onyx <Icon name="external" size={15} />
+                    </span>
+                  </span>
+                </a>
+              </li>
+            )
+          })}
         </ul>
+      </div>
+
+      <div className="ecosystem-controls" role="group" aria-label="Browse the packages">
+        <button
+          type="button"
+          className="ecosystem-arrow"
+          aria-label="Show the previous package"
+          onClick={() => show((active - 1 + CARDS.length) % CARDS.length)}
+        >
+          <Icon name="arrow" size={18} />
+        </button>
+        <div className="ecosystem-dots">
+          {CARDS.map((card, index) => (
+            <button
+              key={card.name}
+              type="button"
+              className="ecosystem-dot"
+              aria-label={`Show ${card.name}`}
+              aria-pressed={index === active}
+              onClick={() => show(index)}
+            >
+              {index === active && phase === 'in' && !paused && !reduced && (
+                <span key={active} className="ecosystem-dot-fill" style={{ '--advance': `${ADVANCE_MS}ms` } as CSSProperties} />
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="ecosystem-arrow"
+          aria-label="Show the next package"
+          onClick={() => show((active + 1) % CARDS.length)}
+        >
+          <Icon name="arrow" size={18} />
+        </button>
       </div>
 
       <p className="ecosystem-footnote mono">

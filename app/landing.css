@@ -2399,120 +2399,200 @@
   color: var(--mint);
 }
 
-/* ---------- Ecosystem 3D Cover-Flow Fan ---------- */
+/* ---------- Ecosystem · Glass Cover-Flow Ring ---------- */
+
+@property --tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #14a06c;
+}
 
 .ecosystem-section {
   position: relative;
-  overflow: hidden;
+  isolation: isolate;
+  overflow: clip;
   margin-top: clamp(5.75rem, 9.5vw, 8.25rem);
+  transition: --tint 1100ms var(--ease);
 }
 
 .ecosystem-stage {
   position: relative;
-  margin-top: clamp(2.5rem, 4.5vw, 3.75rem);
+  height: 31rem;
+  margin-top: clamp(2rem, 4vw, 3rem);
+  perspective: 1800px;
 }
 
-.ecosystem-glow {
+/* Light behind the glass, tinted by the front card. */
+.ecosystem-orbs {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: min(60rem, 100%);
-  height: 19rem;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(0 156 102 / 0.18), transparent);
-  filter: blur(36px);
+  z-index: -1;
+  inset: -5rem 0;
   pointer-events: none;
 }
 
-.ecosystem-fan {
+.ecosystem-orbs span {
+  position: absolute;
+  border-radius: 50%;
+  opacity: light-dark(0.4, 0.62);
+  animation: ecosystem-orb 16s ease-in-out infinite alternate;
+}
+
+.ecosystem-orbs span:nth-child(1) {
+  top: 50%;
+  left: 50%;
+  width: min(44rem, 90vw);
+  height: 26rem;
+  background: radial-gradient(closest-side, var(--tint), transparent);
+  translate: -50% -50%;
+}
+
+.ecosystem-orbs span:nth-child(2) {
+  top: 18%;
+  left: 14%;
+  width: 24rem;
+  height: 22rem;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 55%, #72e0ad), transparent);
+  animation-duration: 19s;
+}
+
+.ecosystem-orbs span:nth-child(3) {
+  top: 34%;
+  right: 12%;
+  width: 26rem;
+  height: 20rem;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 45%, #f7ce96), transparent);
+  animation-direction: alternate-reverse;
+  animation-duration: 23s;
+}
+
+@keyframes ecosystem-orb {
+  from { transform: translate3d(-3%, 2%, 0) scale(0.96); }
+  to { transform: translate3d(4%, -4%, 0) scale(1.08); }
+}
+
+.ecosystem-ring {
   position: relative;
-  display: flex;
-  gap: 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  list-style: none;
+  height: 100%;
   margin: 0;
-  padding: 0.75rem 1.5rem 3.5rem;
+  padding: 0;
+  list-style: none;
+  transform-style: preserve-3d;
 }
 
-.ecosystem-fan::-webkit-scrollbar {
-  display: none;
+.ecosystem-ring-item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  opacity: var(--o, 1);
+  filter: blur(var(--b, 0px));
+  transform: translate(-50%, -50%) translate3d(var(--x, 0), 0, var(--z, 0)) rotateY(var(--ry, 0deg));
+  transition:
+    filter 700ms var(--ease),
+    opacity 700ms var(--ease),
+    transform 1050ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.ecosystem-fan-item {
-  flex: none;
-  scroll-snap-align: center;
-  transition: transform 420ms var(--ease);
+/* Leaving view: the ring gathers, tips back and sinks. Entering: it deals out from the middle. */
+.ecosystem-section[data-state='out'] .ecosystem-ring-item {
+  opacity: 0;
+  filter: blur(14px);
+  transform: translate(-50%, -50%) translate3d(calc(var(--x, 0) * 0.3), 8rem, -460px) rotateX(42deg)
+    rotateY(calc(var(--ry, 0deg) * 0.4));
+  transition-duration: 650ms;
 }
 
-@media (min-width: 1200px) {
-  .ecosystem-fan {
-    justify-content: center;
-    gap: 0;
-    overflow: visible;
-    padding-inline: 0;
-    perspective: 1600px;
-  }
-
-  .ecosystem-fan-item {
-    margin-inline: -0.45rem;
-    transform: var(--arc);
-  }
-
-  @media (hover: hover) {
-    .ecosystem-fan-item:hover {
-      z-index: 20 !important;
-      transform: none;
-    }
-  }
+.ecosystem-section[data-state='dealing'] .ecosystem-ring-item {
+  transition-delay: var(--delay, 0ms);
+  transition-duration: 1100ms, 900ms, 1300ms;
 }
 
 .ecosystem-card {
+  position: relative;
+  isolation: isolate;
   display: flex;
-  width: 12.4rem;
-  height: 16.8rem;
+  width: 17.5rem;
+  height: 23rem;
   flex-direction: column;
   justify-content: space-between;
-  padding: 1.25rem;
-  border-radius: 1.75rem;
+  padding: 1.5rem;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 2rem;
+  background: linear-gradient(
+    155deg,
+    light-dark(color-mix(in srgb, var(--c1) 90%, transparent), color-mix(in srgb, var(--c1) 74%, transparent)),
+    light-dark(color-mix(in srgb, var(--c2) 80%, transparent), color-mix(in srgb, var(--c2) 56%, transparent))
+  );
   color: #fff;
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
   box-shadow:
-    0 28px 54px -22px rgb(18 17 17 / 0.48),
-    inset 0 0 0 1px rgb(255 255 255 / 0.12);
-  transition: transform 360ms var(--ease);
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 -44px 60px -44px rgb(0 0 0 / 0.5),
+    0 40px 80px -34px rgb(0 0 0 / 0.55);
+  transform: rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg));
+  transition:
+    box-shadow 600ms var(--ease),
+    transform 500ms var(--ease);
 }
 
-@media (hover: hover) {
-  .ecosystem-card:hover {
-    transform: translateY(-8px);
-  }
+.ecosystem-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgb(255 255 255 / 0.3), transparent 55%),
+    radial-gradient(90% 60% at 100% 100%, rgb(0 0 0 / 0.28), transparent 60%);
+  content: '';
 }
 
-.stack-forest {
-  background: linear-gradient(160deg, #163d2e, #081811);
+/* A thin light rim that catches the top-left edge. */
+.ecosystem-card::after {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(140deg, rgb(255 255 255 / 0.75), transparent 32%, transparent 68%, rgb(255 255 255 / 0.28));
+  content: '';
+  pointer-events: none;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
 }
 
-.stack-obsidian {
-  background: linear-gradient(160deg, #242322, #090909);
+.ecosystem-card-glare {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: radial-gradient(circle at var(--gx, 28%) var(--gy, 0%), rgb(255 255 255 / 0.42), transparent 46%);
+  opacity: 0;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+  transition: opacity 500ms var(--ease);
 }
 
-.stack-emerald {
-  background: linear-gradient(225deg, #1ba672, #006a46);
+.ecosystem-ring-item[data-front] .ecosystem-card {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -44px 60px -44px rgb(0 0 0 / 0.5),
+    0 50px 100px -34px color-mix(in srgb, var(--c1) 70%, rgb(0 0 0 / 0.6));
 }
 
-.stack-violet {
-  background: linear-gradient(225deg, #7444cc, #482499);
+.ecosystem-ring-item[data-front] .ecosystem-card-glare,
+.ecosystem-card:hover .ecosystem-card-glare {
+  opacity: 1;
 }
 
-.stack-amber {
-  background: linear-gradient(225deg, #f1a82e, #c86414);
+.ecosystem-ring-item:not([data-front]) .ecosystem-card {
+  cursor: pointer;
 }
 
-.stack-teal {
-  background: linear-gradient(225deg, #228d97, #125463);
-}
+.stack-obsidian { --c1: #34322f; --c2: #050505; }
+.stack-emerald { --c1: #1ba672; --c2: #00573a; }
+.stack-violet { --c1: #8656dd; --c2: #3c1d86; }
+.stack-amber { --c1: #f4ae35; --c2: #b8560e; }
+.stack-teal { --c1: #29a4af; --c2: #0d4653; }
+.stack-forest { --c1: #21553f; --c2: #06130d; }
 
 .ecosystem-card-top {
   display: flex;
@@ -2522,12 +2602,19 @@
 
 .ecosystem-logo-box {
   display: inline-grid;
-  width: 3.75rem;
-  height: 3.75rem;
+  width: 4.25rem;
+  height: 4.25rem;
   place-items: center;
-  border-radius: 1.1rem;
-  background: #ffffff;
-  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 0.32);
+  border-radius: 1.3rem;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow:
+    inset 0 -2px 0 rgb(0 0 0 / 0.06),
+    0 12px 26px -10px rgb(0 0 0 / 0.45);
+  transition: transform 700ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ecosystem-ring-item[data-front] .ecosystem-logo-box {
+  transform: translateZ(0) rotate(-6deg) scale(1.06);
 }
 
 .stack-icon-glyph {
@@ -2535,55 +2622,165 @@
   place-items: center;
 }
 
-.stack-glyph-violet {
-  color: #5d32b8;
-}
+.stack-glyph-violet { color: #5d32b8; }
+.stack-glyph-amber { color: #c86414; }
+.stack-glyph-teal { color: #137988; }
+.stack-glyph-emerald { color: #007a52; }
 
-.stack-glyph-amber {
-  color: #c86414;
-}
-
-.stack-glyph-teal {
-  color: #137988;
-}
-
-.stack-glyph-emerald {
-  color: #007a52;
-}
-
-.ecosystem-card-arrow {
-  opacity: 0.55;
-  transition:
-    opacity 180ms var(--ease),
-    translate 180ms var(--ease);
-}
-
-.ecosystem-card:hover .ecosystem-card-arrow {
-  opacity: 1;
-  translate: 1px -1px;
+.ecosystem-card-index {
+  color: rgb(255 255 255 / 0.66);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
 }
 
 .ecosystem-card-copy {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.45rem;
+}
+
+.ecosystem-card-kind {
+  color: rgb(255 255 255 / 0.72);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .ecosystem-card-copy strong {
-  font-size: 1.25rem;
+  font-size: 1.6rem;
   font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
 }
 
 .ecosystem-card-copy small {
-  color: rgb(255 255 255 / 0.78);
-  font-size: 0.84rem;
-  line-height: 1.38;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.9rem;
+  line-height: 1.42;
+}
+
+.ecosystem-card-open {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid rgb(255 255 255 / 0.24);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    background-color 300ms var(--ease),
+    opacity 500ms var(--ease) 150ms,
+    translate 500ms var(--ease) 150ms;
+}
+
+.ecosystem-ring-item[data-front] .ecosystem-card-open {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.ecosystem-card:hover .ecosystem-card-open {
+  background: rgb(255 255 255 / 0.24);
+}
+
+.ecosystem-card-open svg {
+  transition: transform 300ms var(--ease);
+}
+
+.ecosystem-card:hover .ecosystem-card-open svg {
+  transform: translate(2px, -2px);
+}
+
+.ecosystem-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.ecosystem-arrow {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  color: var(--foreground);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 250ms var(--ease),
+    transform 250ms var(--ease);
+}
+
+.ecosystem-arrow:first-child svg {
+  rotate: 180deg;
+}
+
+.ecosystem-arrow:hover {
+  border-color: var(--input-border);
+  transform: scale(1.08);
+}
+
+.ecosystem-arrow:hover svg {
+  animation: arrow-nudge 700ms var(--ease);
+}
+
+.ecosystem-arrow:active {
+  transform: scale(0.94);
+}
+
+.ecosystem-dots {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.ecosystem-dot {
+  display: grid;
+  width: 0.55rem;
+  height: 1.5rem;
+  align-items: center;
+  padding: 0;
+  transition: width 450ms var(--ease);
+}
+
+.ecosystem-dot::before,
+.ecosystem-dot-fill {
+  height: 0.55rem;
+  grid-area: 1 / 1;
+  border-radius: 999px;
+}
+
+.ecosystem-dot::before {
+  background: var(--input-border);
+  content: '';
+  transition: background-color 300ms var(--ease);
+}
+
+.ecosystem-dot[aria-pressed='true'] {
+  width: 2.25rem;
+}
+
+.ecosystem-dot[aria-pressed='true']::before {
+  background: color-mix(in srgb, var(--tint) 40%, var(--input-border));
+}
+
+.ecosystem-dot-fill {
+  background: var(--tint);
+  transform-origin: left;
+  animation: progress-fill var(--advance, 3600ms) linear both;
 }
 
 .ecosystem-footnote {
   max-width: 36rem;
-  margin: 0 auto;
+  margin: 1.75rem auto 0;
   padding-inline: 1rem;
   color: color-mix(in srgb, var(--foreground) 80%, transparent);
   font-size: 0.82rem;
@@ -2594,6 +2791,60 @@
 
 .ecosystem-footnote span {
   color: var(--muted-foreground);
+}
+
+@media (max-width: 63.99rem) {
+  .ecosystem-stage {
+    height: auto;
+    perspective: none;
+  }
+
+  .ecosystem-ring {
+    display: flex;
+    gap: 1rem;
+    overflow-x: auto;
+    padding: 1.5rem max(1.5rem, calc(50vw - 8.25rem)) 2.5rem;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .ecosystem-ring::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ecosystem-ring-item {
+    position: relative;
+    top: auto;
+    left: auto;
+    flex: none;
+    opacity: 1;
+    filter: none;
+    scroll-snap-align: center;
+    transform: none;
+    transition:
+      opacity 600ms var(--ease),
+      transform 600ms var(--ease);
+  }
+
+  .ecosystem-ring-item:not([data-front]) {
+    opacity: 0.72;
+    transform: scale(0.93);
+  }
+
+  .ecosystem-section[data-state='out'] .ecosystem-ring-item {
+    opacity: 0;
+    filter: none;
+    transform: translateY(3rem) scale(0.9);
+  }
+
+  .ecosystem-section[data-state='dealing'] .ecosystem-ring-item {
+    transition-delay: var(--deal, 0ms);
+  }
+
+  .ecosystem-card {
+    width: 16.5rem;
+    height: 21.5rem;
+  }
 }
 
 /* ---------- FAQ (Editorial Hairline Accordion) ---------- */
@@ -3025,8 +3276,7 @@
 
   .fan-card:hover,
   .hero-phone-anchor:hover .hero-phone-rise,
-  .ecosystem-fan-item:hover,
-  .ecosystem-card:hover {
+  .ecosystem-card {
     transform: none !important;
   }
 }
