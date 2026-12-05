@@ -131,9 +131,12 @@
   text-align: left;
 }
 .workspace-program-title {
-  color: var(--muted-foreground);
-  font-size: 1.05rem;
-  font-weight: 650;
+  margin-top: -0.2rem;
+  color: var(--foreground);
+  font-size: clamp(1.05rem, 1.8vw, 1.25rem);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .program-metadata {
@@ -269,21 +272,29 @@
     var(--card);
   box-shadow: var(--surface-rim), var(--shadow-float);
 }
-.overview-panel::before {
-  position: absolute;
-  z-index: -1;
-  top: 2.75rem;
-  right: clamp(0.9rem, 3vw, 1.9rem);
-  width: clamp(6rem, 15vw, 10rem);
-  aspect-ratio: 1;
-  background: url('/brand/earmarked.svg') center / contain no-repeat;
-  opacity: 0.15;
-  pointer-events: none;
-  content: '';
-}
+/* The balance reads straight under its heading. When the policy column makes the card taller than its ledger, the
+   mark fills the spare corner below; with too little room it stays out rather than sit on the figures. */
 .overview-panel .ledger {
-  margin-block: auto;
-  padding-block: 0.6rem;
+  margin-block: 0.35rem auto;
+}
+.overview-mark {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 10rem;
+  container: overview-mark / size;
+  pointer-events: none;
+}
+.overview-mark > span {
+  display: block;
+  height: calc(100% - 1rem);
+  margin-top: 1rem;
+  background: url('/brand/earmarked.svg') right bottom / contain no-repeat;
+  opacity: 0.13;
+}
+@container overview-mark (height < 5.5rem) {
+  .overview-mark > span {
+    display: none;
+  }
 }
 .overview-panel .ledger-available dd {
   color: var(--primary);
@@ -344,10 +355,6 @@
 }
 .overview-panel .problem-state {
   margin-block: auto;
-}
-/* The mark watermarks a balance; behind a problem card it only shows as a clipped shape. */
-.overview-panel:has(> .problem-state)::before {
-  display: none;
 }
 /* A re-read failed while the program stayed on screen: say how old the figures are and keep polling. */
 .workspace-stale {
@@ -1403,6 +1410,9 @@
 .sandbox-floor .form-field {
   flex-basis: 8.5rem;
 }
+.sandbox-floor .form-field {
+  flex-basis: 11rem;
+}
 .sandbox-clock .button-small,
 .sandbox-ledger-actions .button-small {
   min-height: 2.75rem;
@@ -1519,7 +1529,7 @@
 @media (max-width: 600px) {
   .workspace-mode {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
     border-radius: var(--radius);
   }

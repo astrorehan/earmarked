@@ -167,7 +167,7 @@ export function Sandbox() {
     <div className="sandbox">
       <header className="sandbox-heading">
         <span className="sandbox-badge">
-          <Icon name="flash" size={16} /> Local Simulation · Mirrors treasury.gno v3 rules (no wallet required)
+          <Icon name="flash" size={16} /> Local simulation · mirrors the treasury.gno v3 rules · no wallet needed
         </span>
         <h1 className="text-display">Interactive sandbox</h1>
         <p className="muted">Try three spending policies on one 1.00 GNOT fund. Switch roles to submit, review, challenge, or withdraw.</p>
@@ -182,6 +182,7 @@ export function Sandbox() {
             </div>
           </div>
           <LedgerOverview balance={sandboxLedger(state)} reserveFloor={String(state.reserveFloor)} />
+          <span className="overview-mark" aria-hidden><span /></span>
         </section>
         <section className="dashboard-panel sandbox-policies" aria-label="Sandbox spending policies">
           <div className="dashboard-heading"><h2>Spending policies</h2></div>

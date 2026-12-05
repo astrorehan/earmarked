@@ -72,10 +72,10 @@ export function TreasuryScreen() {
   const mode = (
     <nav className="workspace-mode" aria-label="Treasury mode">
       <Link href={livePath} aria-current={!sandbox ? 'page' : undefined}>
-        <Icon name="bank" size={16} /> Live Onyx Ledger
+        <Icon name="bank" size={16} /> Live on Onyx
       </Link>
       <Link href={`/treasury?${local}`} aria-current={sandbox ? 'page' : undefined}>
-        <Icon name="flash" size={16} /> Interactive Sandbox (No Wallet)
+        <Icon name="flash" size={16} /> Sandbox · no wallet
       </Link>
     </nav>
   )
@@ -294,6 +294,7 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
         <div className="workspace-heading">
           <div className="workspace-identity">
             <h1 className="text-display">Treasury</h1>
+            {program?.title && <p className="workspace-program-title">{program.title}</p>}
             <div className="program-metadata">
               <span className="workspace-compact-network label-mono">Onyx testnet</span>
               {program ? (
@@ -329,7 +330,6 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 </>
               ) : loading && <Skeleton label="Reading Onyx…" variant="chip" />}
             </div>
-            {program?.title && <p className="workspace-program-title">{program.title}</p>}
           </div>
           <div className="program-toolbar" role="group" aria-label="Program controls">
             <button
@@ -420,7 +420,10 @@ function LiveTreasuryScreen({ mode }: { mode: React.ReactNode }) {
                 onSwitch={switchProgram}
               />
             ) : program ? (
-              <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} unit={programAssetUnit(program)} />
+              <>
+                <LedgerOverview balance={program.balance} reserveFloor={program.reserveFloor} unit={programAssetUnit(program)} />
+                <span className="overview-mark" aria-hidden><span /></span>
+              </>
             ) : (
               <Skeleton label="Reading program balance…" variant="ledger" />
             )}

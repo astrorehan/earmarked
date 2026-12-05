@@ -499,7 +499,7 @@ test('the sandbox exercises the v3 guards, evidence, expiry and payouts without 
     return route.abort()
   })
   await page.goto('/treasury?mode=sandbox')
-  await expect(page.getByText(/Local Simulation · Mirrors treasury.gno v3 rules/)).toBeVisible()
+  await expect(page.getByText(/Local simulation · mirrors the treasury.gno v3 rules/)).toBeVisible()
   const log = page.getByRole('region', { name: 'Sandbox event log' })
   const balance = page.getByRole('region', { name: 'Sandbox balance' })
   const walkthrough = page.getByRole('region', { name: 'Scenario walkthrough' })
