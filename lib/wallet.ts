@@ -182,7 +182,7 @@ export async function readWallet(): Promise<WalletAccount> {
 }
 
 export async function connectWallet() {
-  const response = await requireWallet().AddEstablish('Shared Budget')
+  const response = await requireWallet().AddEstablish('Earmarked')
   if (response.type !== 'ALREADY_CONNECTED') check(response, 'Adena connection was declined.')
   return readWallet()
 }

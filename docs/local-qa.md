@@ -1,8 +1,8 @@
-# Shared Budget local QA
+# Earmarked local QA
 
 ## Reproduce
 
-Run these commands from the Shared Budget checkout with Python and Go installed. Use Gno v1.8.0 source at `23a4d6f1b2595e319077a11f8f82d2fb66e319a8` and its Go version from `go.mod`. The Gno suite loads dependencies from the pinned source tree and runs against an in-memory application with test accounts and explicit block heights. [CI workflow](../.github/workflows/ci.yml)
+Run these commands from the Earmarked checkout with Python and Go installed. Use Gno v1.8.0 source at `23a4d6f1b2595e319077a11f8f82d2fb66e319a8` and its Go version from `go.mod`. The Gno suite loads dependencies from the pinned source tree and runs against an in-memory application with test accounts and explicit block heights. [CI workflow](../.github/workflows/ci.yml)
 
 ```sh
 python scripts/test-gno.py /path/to/gno-1.8.0

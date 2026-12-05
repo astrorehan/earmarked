@@ -10,7 +10,9 @@ import {
 import type { Receipt } from '@/lib/wallet'
 import { readTreasury } from './read'
 
-const storageKey = 'shared-budget-receipts'
+const storageKey = 'earmarked-receipts'
+// Receipts saved before the rename to Earmarked.
+const legacyStorageKey = 'shared-budget-receipts'
 
 export function useReceipts(onSettled: () => void) {
   const [receipts, setReceipts] = useState<Receipt[]>([])
@@ -18,7 +20,8 @@ export function useReceipts(onSettled: () => void) {
 
   useEffect(() => {
     try {
-      setReceipts(restoreReceipts(localStorage.getItem(storageKey)))
+      setReceipts(restoreReceipts(localStorage.getItem(storageKey) ?? localStorage.getItem(legacyStorageKey)))
+      localStorage.removeItem(legacyStorageKey)
     } catch {
       /* Receipts can still be tracked in this tab. */
     }

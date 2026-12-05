@@ -1,6 +1,6 @@
-# Shared Budget architecture (v4 protocol)
+# Earmarked architecture (v4 protocol)
 
-Shared Budget is a composable, DAO-ready multi-policy treasury protocol for Gno.land. One Treasury realm holds native coins (such as `ugnot`) or registered **GRC20 tokens** (`gno.land/p/nt/grc20/v0`) across isolated programs. Each program defines a protected **reserve floor** ("Dana Darurat"), optional governance timelock (`govDelay`), block-height periods, and up to **8 pinned policy lanes**—including reusing the same policy realm across multiple lanes in one program—competing atomically over the same available balance via `cross(cur)`.
+Earmarked is a composable, DAO-ready multi-policy treasury protocol for Gno.land. One Treasury realm holds native coins (such as `ugnot`) or registered **GRC20 tokens** (`gno.land/p/nt/grc20/v0`) across isolated programs. Each program defines a protected **reserve floor** ("Dana Darurat"), optional governance timelock (`govDelay`), block-height periods, and up to **8 pinned policy lanes**—including reusing the same policy realm across multiple lanes in one program—competing atomically over the same available balance via `cross(cur)`.
 
 The v3 and v4 releases are deployed on `onyx-1`. In v4 Program #2, pruning across the Treasury and three policy realms freed **40,068 bytes** and refunded **4.0068 GNOT**. The v4 Program #3 ledger records DAO realm sponsorship and showed `issuance_closed` on 3 December 2026. [Onyx evidence](ONYX.md)
 

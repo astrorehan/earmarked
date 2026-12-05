@@ -119,7 +119,7 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
   )
   const link = document.createElement('a')
   link.href = url
-  link.download = `shared-budget-v${program.release}-${program.id}.csv`
+  link.download = `earmarked-v${program.release}-${program.id}.csv`
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }

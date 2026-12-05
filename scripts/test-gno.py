@@ -1,4 +1,4 @@
-"""Run Shared Budget Gno unit tests and signed local-chain QA with pinned Gno source."""
+"""Run Earmarked Gno unit tests and signed local-chain QA with pinned Gno source."""
 
 import argparse
 import os
@@ -21,7 +21,7 @@ def main():
     return subprocess.run(
         ["go", "test", "-v", "-count=1", *selection, *map(str, tests)],
         cwd=gno_root,
-        env=dict(os.environ, GNOROOT=str(gno_root), SHARED_BUDGET_QA_ROOT=str(repo_root)),
+        env=dict(os.environ, GNOROOT=str(gno_root), EARMARKED_QA_ROOT=str(repo_root)),
     ).returncode
 
 

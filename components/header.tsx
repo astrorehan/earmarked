@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { shortenAddress } from '@/lib/budget'
 import { BrandImage, Icon, Status } from './ui'
 
-const themeEvent = 'shared-budget-theme-changed'
+const themeEvent = 'earmarked-theme-changed'
 const darkQuery = '(prefers-color-scheme: dark)'
 
 function subscribeTheme(callback: () => void) {
@@ -27,7 +27,7 @@ function toggleTheme() {
   const theme = isDark() ? 'light' : 'dark'
   document.documentElement.dataset.theme = theme
   try {
-    localStorage.setItem('shared-budget-theme', theme)
+    localStorage.setItem('earmarked-theme', theme)
   } catch {
     /* The page can still change theme. */
   }
@@ -50,9 +50,9 @@ export function Header({
   return (
     <header className={product ? 'workspace-header' : 'site-header'}>
       <nav className={product ? 'workspace-nav wrap' : 'nav-pill'} aria-label="Main navigation">
-        <Link className="brand" href="/" aria-label="Shared Budget home">
-          <BrandImage brand="shared-budget" size={29} />
-          <span>Shared Budget</span>
+        <Link className="brand" href="/" aria-label="Earmarked home">
+          <BrandImage brand="earmarked" size={29} />
+          <span>Earmarked</span>
         </Link>
         {product ? (
           <div className="workspace-navigation">

@@ -32,8 +32,8 @@ export function evidenceCommitment(program: string, lane: string, item: string, 
 
 export function sampleReceiptFile() {
   return new File(
-    ['Shared Budget sample receipt\nReference SB-DEMO-01\nWork: project maintenance and supplies\n'],
-    'shared-budget-sample-receipt.txt',
+    ['Earmarked sample receipt\nReference EM-DEMO-01\nWork: project maintenance and supplies\n'],
+    'earmarked-sample-receipt.txt',
     { type: 'text/plain' },
   )
 }

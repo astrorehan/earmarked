@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shared Budget · Editorial Landing Stylesheet
+   Earmarked · Editorial Landing Stylesheet
    ========================================================================== */
 
 /* ---------- Keyframes ---------- */
@@ -2414,6 +2414,11 @@
   width: clamp(19rem, 38vw, 31rem);
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+.final-cta-watermark svg {
+  width: 100%;
+  height: auto;
 }
 
 .final-cta-horizon {

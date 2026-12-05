@@ -1,4 +1,4 @@
-"""Exercise Shared Budget v4 on Gno's in-memory integration node."""
+"""Exercise Earmarked v4 on Gno's in-memory integration node."""
 
 import argparse
 import hashlib
@@ -25,7 +25,7 @@ def run_integration(root, archive, prefix="shared_budget_"):
         fixture = Path(handle.name)
 
     try:
-        with tempfile.TemporaryDirectory(prefix="shared-budget-smoke-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="earmarked-smoke-") as scratch:
             options = []
             if os.name == "nt":
                 # v1.8.0 joins an ABCI route with a filesystem separator here.

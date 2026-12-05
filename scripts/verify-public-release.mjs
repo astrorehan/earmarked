@@ -20,7 +20,7 @@ async function read(url, headers) {
   let body;
   try {
     response = await fetch(url, {
-      headers: { "User-Agent": "shared-budget-release-smoke", ...headers },
+      headers: { "User-Agent": "earmarked-release-smoke", ...headers },
       signal: AbortSignal.timeout(15_000),
     });
     body = Buffer.from(await response.arrayBuffer());

@@ -39,7 +39,7 @@ function workspace() {
 
 async function stubWallet(page: Page, address: string, { connected = true } = {}) {
   await page.addInitScript(({ address, chainId, connected }) => {
-    if (connected) sessionStorage.setItem('shared-budget-wallet', 'connected')
+    if (connected) sessionStorage.setItem('earmarked-wallet', 'connected')
     const provider = {
       address,
       AddEstablish: () => ({ status: 'success', data: null }),
@@ -610,7 +610,7 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download page CSV' }).click()
   const download = await downloading
-  expect(download.suggestedFilename()).toBe('shared-budget-v4-9.csv')
+  expect(download.suggestedFilename()).toBe('earmarked-v4-9.csv')
   expect((await readFile(await download.path(), 'utf8')).split('\r\n')).toEqual([
     'block,tx_hash,event,lane,item,amount_raw,program_asset,origin_period,actor,decision',
     `"160","${receiptHash}","Withdrawn","travel","1","125","uother","","${payee}",""`,

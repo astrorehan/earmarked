@@ -1,4 +1,4 @@
-# Add a micro-grant policy to Shared Budget
+# Add a micro-grant policy to Earmarked
 
 This realm lets one designated approver award grants from a shared treasury. The treasury enforces the lane caps, holds the funds (native coins or GRC20), and pays recipients when they withdraw.
 

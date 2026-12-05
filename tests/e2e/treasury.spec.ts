@@ -406,7 +406,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await page.getByRole('button', { name: 'Review reimbursements', exact: true }).click()
   await page.getByRole('button', { name: /Expense #1/ }).click()
   await expect(page).toHaveURL(/lane=reimbursements&item=1/)
-  await page.evaluate(() => sessionStorage.removeItem('shared-budget-wallet'))
+  await page.evaluate(() => sessionStorage.removeItem('earmarked-wallet'))
   await page.reload()
   await page.getByRole('dialog').getByRole('button', { name: 'Connect wallet to act' }).click()
   await page.evaluate(
@@ -509,7 +509,7 @@ test('a visitor can read transaction history and period usage on a phone', async
   await expect(page.getByText('Program opened and funded')).toBeVisible()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download page CSV' }).click()
-  expect((await download).suggestedFilename()).toBe('shared-budget-v1-1.csv')
+  expect((await download).suggestedFilename()).toBe('earmarked-v1-1.csv')
   await page.getByRole('button', { name: 'Period 0', exact: true }).click()
   await expect(page.getByRole('dialog').getByText('Maintenance · Period 0')).toBeVisible()
   await expect(page.getByRole('dialog').getByText('Blocks 100–399')).toBeVisible()

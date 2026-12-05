@@ -58,7 +58,7 @@ type Overlay =
   | { type: 'action'; action: Action; account: WalletAccount }
   | { type: 'proof'; hash: string }
 
-const walletSession = 'shared-budget-wallet'
+const walletSession = 'earmarked-wallet'
 
 export function TreasuryScreen() {
   const params = useSearchParams()

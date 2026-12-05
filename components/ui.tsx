@@ -100,7 +100,7 @@ export function BrandImage({
   brand,
   size = 26,
 }: {
-  brand: 'shared-budget' | 'gno-land' | 'adena'
+  brand: 'earmarked' | 'gno-land' | 'adena'
   size?: number
 }) {
   return (

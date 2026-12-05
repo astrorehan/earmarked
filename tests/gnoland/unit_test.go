@@ -15,7 +15,7 @@ import (
 func testRoots(t *testing.T) (gnoRoot, repoRoot string) {
 	t.Helper()
 	gnoRoot = os.Getenv("GNOROOT")
-	repoRoot = os.Getenv("SHARED_BUDGET_QA_ROOT")
+	repoRoot = os.Getenv("EARMARKED_QA_ROOT")
 	require.NotEmpty(t, gnoRoot, "run via scripts/test-gno.py")
 	require.NotEmpty(t, repoRoot, "run via scripts/test-gno.py")
 	return gnoRoot, repoRoot

@@ -1,4 +1,4 @@
-# Shared Budget
+# Earmarked
 
 **A composable, DAO-ready multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once (in native `ugnot`, bank denoms, or GRC20 tokens) and plug in up to 8 independent approval lanes—each with its own governance paradigm, spending caps, and protected emergency reserve floor ("Dana Darurat")—competing atomically over the same pool.
 
@@ -17,11 +17,11 @@ Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy th
 
 ---
 
-## Why Shared Budget is different
+## Why Earmarked is different
 
-Most grant/bounty contracts either lock funds inside one isolated escrow per task or put every expense behind a single slow multisig. Shared Budget enforces **cross-committee solvency, tiered liquidity, DAO composability, and pluggable approval paradigms** at the Gno interrealm boundary:
+Most grant/bounty contracts either lock funds inside one isolated escrow per task or put every expense behind a single slow multisig. Earmarked enforces **cross-committee solvency, tiered liquidity, DAO composability, and pluggable approval paradigms** at the Gno interrealm boundary:
 
-| Capability | Plain Multisig | Open Collective | Single-Escrow Realms | **Shared Budget** |
+| Capability | Plain Multisig | Open Collective | Single-Escrow Realms | **Earmarked** |
 | --- | --- | --- | --- | --- |
 | Multiple committees share one funded pool atomically | No | Off-chain | No (fragmented escrows) | **Yes — up to 8 lanes via `cross(cur)`, reusable across realms (`v4`)** |
 | Different governance rules per spending lane | Same signers for all | Admin-only | One fixed workflow | **M-of-N Quorum · Dual-Control · Optimistic Challenge-Veto · Custom** |

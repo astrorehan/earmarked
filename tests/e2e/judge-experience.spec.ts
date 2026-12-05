@@ -150,7 +150,7 @@ test('Activity retries a failed filtered page without losing its query or select
     }
   })
   await page.addInitScript(({ address, chainId }) => {
-    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    sessionStorage.setItem('earmarked-wallet', 'connected')
     Object.assign(window, {
       adena: { GetAccount: async () => ({ status: 'success', data: { address, chainId } }) },
     })
@@ -530,7 +530,7 @@ test('the sandbox exercises the v3 guards, evidence, expiry and payouts without 
 test('the gnokey disclosure stays in sync with the current action and copies the exact call', async ({ page, context }) => {
   await onyxFixture(page, 'active')
   await page.addInitScript(({ address, chainId }) => {
-    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    sessionStorage.setItem('earmarked-wallet', 'connected')
     Object.assign(window, {
       adena: { GetAccount: async () => ({ status: 'success', data: { address, chainId } }) },
     })

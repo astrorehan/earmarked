@@ -7,11 +7,12 @@ import './dialog.css'
 
 export const metadata: Metadata = {
   title: {
-    default: 'Shared Budget · Composable multi-policy treasury on Gno.land',
-    template: '%s · Shared Budget',
+    default: 'Earmarked · Composable multi-policy treasury on Gno.land',
+    template: '%s · Earmarked',
   },
+  applicationName: 'Earmarked',
   description: 'Compose Quorum, Dual-Control, and Optimistic Challenge-Veto policies in one treasury with a protected emergency reserve on Gno.land Onyx.',
-  icons: { icon: '/brand/shared-budget.svg', apple: '/brand/shared-budget.png' },
+  icons: { icon: '/brand/earmarked.svg', apple: '/brand/earmarked.png' },
 }
 
 export const viewport: Viewport = {
@@ -21,7 +22,7 @@ export const viewport: Viewport = {
   ],
 }
 
-const themeInit = `try { const theme = localStorage.getItem('shared-budget-theme'); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {}`
+const themeInit = `try { const theme = (localStorage.getItem('earmarked-theme') ?? localStorage.getItem('shared-budget-theme')); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {}`
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -1,4 +1,4 @@
-# Shared Budget on Onyx
+# Earmarked on Onyx
 
 Verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 

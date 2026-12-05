@@ -1,4 +1,4 @@
-name: Shared Budget CI
+name: Earmarked CI
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
         run: python scripts/test-gno.py .ci/gno
       - name: Local multi-policy integration
         run: |
-          log="$RUNNER_TEMP/shared-budget-integration.log"
+          log="$RUNNER_TEMP/earmarked-integration.log"
           if python test_local.py .ci/gno > "$log" 2>&1; then
             tail -n 5 "$log"
           else

@@ -142,7 +142,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
     workspace.activity.emergency.items = []
   })
   await page.addInitScript(({ guardian, chainId }) => {
-    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    sessionStorage.setItem('earmarked-wallet', 'connected')
     const browser = window as unknown as {
       adena: { address: string }
       pruneV3: (method: string, args: string[]) => Promise<void>
@@ -427,7 +427,7 @@ test('a v3 sponsor can preview units, fill a policy preset and batch the three s
     workspace.program.policies = Object.fromEntries(added.map((entry) => [entry.lane, entry]))
   })
   await page.addInitScript(({ address, chainId }) => {
-    sessionStorage.setItem('shared-budget-wallet', 'connected')
+    sessionStorage.setItem('earmarked-wallet', 'connected')
     const browser = window as unknown as { adena: unknown; addStandardV3: (messages: unknown[]) => Promise<void> }
     browser.adena = {
       GetAccount: async () => ({ status: 'success', data: { address, chainId } }),

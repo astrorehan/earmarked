@@ -6,7 +6,7 @@ import './treasury.css'
 
 export const metadata: Metadata = {
   title: 'Treasury',
-  description: 'Explore Shared Budget programs, policy approvals, and payouts on Onyx testnet.',
+  description: 'Explore Earmarked programs, policy approvals, and payouts on Onyx testnet.',
 }
 
 export default function TreasuryPage() {

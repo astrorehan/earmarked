@@ -6,7 +6,9 @@ import { Icon } from '@/components/ui'
 import { DEMO, formatGnot, programURL, spendingCheckURL, V3_DEMO, type Release } from '@/lib/budget'
 import { ProofLink } from './proof-drawer'
 
-const dismissalKey = 'shared-budget-onyx-tour-dismissed'
+const dismissalKey = 'earmarked-onyx-tour-dismissed'
+// Dismissals saved before the rename to Earmarked.
+const legacyDismissalKey = 'shared-budget-onyx-tour-dismissed'
 
 const settledSteps = [
   {
@@ -65,17 +67,18 @@ const liveSteps = [
 export function JudgeGuide({ release, onInspect }: { release: Release; onInspect: (hash: string) => void }) {
   const live = release === '3'
   const key = live ? `${dismissalKey}-v3` : dismissalKey
+  const legacyKey = live ? `${legacyDismissalKey}-v3` : legacyDismissalKey
   const steps = live ? liveSteps : settledSteps
   const [visible, setVisible] = useState(false)
   const [step, setStep] = useState(0)
 
   useEffect(() => {
     try {
-      setVisible(localStorage.getItem(key) !== 'true')
+      setVisible((localStorage.getItem(key) ?? localStorage.getItem(legacyKey)) !== 'true')
     } catch {
       setVisible(true)
     }
-  }, [key])
+  }, [key, legacyKey])
 
   function dismiss() {
     setVisible(false)

@@ -276,7 +276,7 @@
   right: clamp(0.9rem, 3vw, 1.9rem);
   width: clamp(6rem, 15vw, 10rem);
   aspect-ratio: 1;
-  background: url('/brand/shared-budget.svg') center / contain no-repeat;
+  background: url('/brand/earmarked.svg') center / contain no-repeat;
   opacity: 0.15;
   pointer-events: none;
   content: '';

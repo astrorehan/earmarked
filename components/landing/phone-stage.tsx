@@ -62,7 +62,7 @@ const FAN_CARDS: FanCardData[] = [
     side: 'left',
     icon: (
       <span className="fan-badge fan-badge-emerald">
-        <BrandImage brand="shared-budget" size={24} />
+        <BrandImage brand="earmarked" size={24} />
       </span>
     ),
   },
@@ -141,8 +141,8 @@ function PhoneScreen() {
     <div className="phone-screen-ui">
       <div className="phone-topbar">
         <span className="phone-brand">
-          <BrandImage brand="shared-budget" size={18} />
-          <strong>Shared Budget</strong>
+          <BrandImage brand="earmarked" size={18} />
+          <strong>Earmarked</strong>
         </span>
         <span className="phone-live-chip">
           <span className="amount-dot dot-green" />

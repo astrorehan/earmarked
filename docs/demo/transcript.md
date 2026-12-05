@@ -1,4 +1,4 @@
-# Shared Budget demo transcript
+# Earmarked demo transcript
 
 The 1:44 video is silent with English captions in the picture. It shows a recorded v2 spending scenario and Maintenance payout, followed by two v4 checks on Onyx. [WebM file](../../public/demo/earmarked.webm) · [Current judge path](../../README.md#1-minute-judge-path-no-wallet-required)
 

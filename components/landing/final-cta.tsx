@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
+import { EarmarkedMark } from '@/components/brand-mark'
 import { BrandImage, Icon } from '@/components/ui'
 import { LIVE_PROGRAM_URL } from './live-program'
 
@@ -22,18 +23,7 @@ export function FinalCta() {
     <section className="wrap landing-section">
       <div className="final-cta dark-surface">
         <div className="final-cta-watermark" aria-hidden>
-          <svg viewBox="0 0 64 64" fill="none">
-            <path
-              fill="url(#cta-mark-grad)"
-              d="M17 23a6 6 0 0 1 6-6h23a2 2 0 0 1 2 2v2a5 5 0 0 1-5 5H29a4 4 0 0 0-4 4v4h-2a6 6 0 0 1-6-6v-5Zm30 18a6 6 0 0 1-6 6H18a2 2 0 0 1-2-2v-2a5 5 0 0 1 5-5h14a4 4 0 0 0 4-4v-4h2a6 6 0 0 1 6 6v5Z"
-            />
-            <defs>
-              <linearGradient id="cta-mark-grad" x1="32" y1="14" x2="32" y2="52" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#fbfaf4" stopOpacity="0.09" />
-                <stop offset="1" stopColor="#fbfaf4" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <EarmarkedMark tone="ghost" size={496} />
         </div>
         <div className="final-cta-horizon" aria-hidden />
         <div className="final-cta-meteors" aria-hidden>
@@ -68,7 +58,7 @@ export function FinalCta() {
                 <Icon name="layers" size={16} />
               </span>
               <span className="cta-coin">
-                <BrandImage brand="shared-budget" size={22} />
+                <BrandImage brand="earmarked" size={22} />
               </span>
               <span className="cta-coin cta-coin-amber">
                 <Icon name="receipt" size={16} />

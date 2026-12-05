@@ -34,7 +34,7 @@ const CARDS: StackCard[] = [
     role: 'Holds GNOT, enforces the reserve floor, and settles claims.',
     href: explorerPath(v3Realms.treasury),
     tone: 'stack-emerald',
-    logo: <BrandImage brand="shared-budget" size={44} />,
+    logo: <BrandImage brand="earmarked" size={44} />,
   },
   {
     name: 'Maintenance v3',

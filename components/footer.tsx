@@ -7,8 +7,8 @@ export function Footer() {
     <footer className="site-footer wrap">
       <div>
         <Link className="brand" href="/">
-          <BrandImage brand="shared-budget" size={32} />
-          <span>Shared Budget</span>
+          <BrandImage brand="earmarked" size={32} />
+          <span>Earmarked</span>
         </Link>
         <p>A composable treasury for open-source work on Gno.land.</p>
       </div>

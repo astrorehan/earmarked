@@ -1,6 +1,6 @@
 # Treasurer and approver session
 
-Status on 3 December 2026 is **prepared, awaiting a session**. Allow 15 minutes with a treasurer and a separate approver from the same team outside the Shared Budget project. Have each person use their usual device in a signed-out browser. One person facilitates and records observations.
+Status on 3 December 2026 is **prepared, awaiting a session**. Allow 15 minutes with a treasurer and a separate approver from the same team outside the Earmarked project. Have each person use their usual device in a signed-out browser. One person facilitates and records observations.
 
 ## Prepare one redacted budget row
 

@@ -188,7 +188,7 @@ export function TreasuryDiagram() {
       </div>
 
       <div ref={hubRef} className="diagram-hub">
-        <BrandImage brand="shared-budget" size={48} />
+        <BrandImage brand="earmarked" size={48} />
         <span className="label-mono diagram-hub-caption">Shared Treasury</span>
       </div>
 

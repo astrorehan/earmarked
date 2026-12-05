@@ -178,7 +178,7 @@ const questions = [
   {
     question: 'Which network is this on?',
     answer:
-      'Shared Budget runs on the Gno.land Onyx testnet (chain onyx-1). Use test GNOT from the Gno Faucet to fund a program and pay for transactions.',
+      'Earmarked runs on the Gno.land Onyx testnet (chain onyx-1). Use test GNOT from the Gno Faucet to fund a program and pay for transactions.',
   },
 ]
 
