@@ -856,6 +856,7 @@ button.policy-row:active {
 .spend-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
   gap: 0.65rem;
 }
 .spend-slider input[type='range'] {

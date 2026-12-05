@@ -1067,6 +1067,9 @@
 .live-spending {
   margin-top: 1rem;
 }
+.live-spending .spend-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+}
 .live-spending .spend-fields select {
   min-width: 0;
 }
@@ -1559,16 +1562,23 @@
   .activity-amount {
     max-width: 7rem;
   }
-  .role-preview-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .role-preview > .role-preview-actions {
+    display: flex;
+    gap: 0.6rem;
+    margin-inline: calc(-1 * clamp(1rem, 2.6vw, 1.7rem));
+    padding: 0.1rem clamp(1rem, 2.6vw, 1.7rem) 0.35rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: clamp(1rem, 2.6vw, 1.7rem);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
   }
-  .role-preview-actions li {
-    gap: 0.3rem;
-    padding: 0.5rem;
+  .role-preview > .role-preview-actions::-webkit-scrollbar {
+    display: none;
   }
-  .role-preview-actions li > svg {
-    width: 0.85rem;
-    height: 0.85rem;
+  .role-preview > .role-preview-actions li {
+    flex: 0 0 min(78%, 17rem);
+    scroll-snap-align: start;
   }
   .role-chip {
     margin: 0.2rem 0 0;
