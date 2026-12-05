@@ -1,7 +1,13 @@
+'use client'
+
+// How it works: one request's path through the treasury, told as four steps beside a sticky stage. As each step
+// reaches the middle of the screen the stage swaps to its picture: the ledger that reserves, the policy coins that
+// approve, the evidence commitment, and the payout. Phones show each picture inline above its step.
 import Image from 'next/image'
 import Link from 'next/link'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Amount } from '@/components/budget-card'
-import { Icon } from '@/components/ui'
+import { Icon, type IconName } from '@/components/ui'
 import { explorerPath, formatAmount, realms } from '@/lib/budget'
 import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL } from './live-program'
 
@@ -106,7 +112,103 @@ function PayoutVisual() {
   )
 }
 
+function EvidenceVisual() {
+  return (
+    <div className="story-evidence">
+      <Image src="/landing/emerald-dawn.jpg" alt="" fill sizes="(min-width: 1024px) 640px, 100vw" className="bento-evidence-art" />
+      <div className="bento-evidence-scrim" aria-hidden />
+      <div className="story-commit">
+        <div className="story-commit-file">
+          <Icon name="fileCheck" size={22} />
+          <span>
+            <strong>Milestone proof</strong>
+            <small className="mono">file + nonce · stays off-chain</small>
+          </span>
+        </div>
+        <span className="story-commit-arrow" aria-hidden />
+        <div className="story-commit-hash">
+          <span className="bento-evidence-chip mono"><span className="amount-dot dot-green" /> SHA-256 commitment</span>
+          <dl>
+            <div><dt>Program</dt><dd className="mono">#{LIVE_PROGRAM.id}</dd></div>
+            <div><dt>Lane</dt><dd className="mono">maintenance</dd></div>
+            <div><dt>Item</dt><dd className="mono">#1</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type Step = {
+  id: string
+  kicker: string
+  icon: IconName
+  title: string
+  body: string
+  tint: string
+  visual: ReactNode
+  link?: ReactNode
+}
+
+const STEPS: Step[] = [
+  {
+    id: 'reserve',
+    kicker: 'Reserve',
+    icon: 'bank',
+    title: 'Reserve funds when work is submitted',
+    body: 'Treasury checks the shared balance, reserve floor, and each policy’s item and period caps in one transaction before locking funds.',
+    tint: '#0f7a52',
+    visual: <ReserveVisual />,
+  },
+  {
+    id: 'approve',
+    kicker: 'Approve',
+    icon: 'users',
+    title: 'Give each policy its own approval',
+    body: 'Two matching reviewer votes decide a milestone. A separate finance officer decides an expense. Emergency proposals can settle after the challenge window if no Guardian vetoes.',
+    tint: '#6d45c2',
+    visual: <PoliciesVisual />,
+  },
+  {
+    id: 'evidence',
+    kicker: 'Prove',
+    icon: 'shieldKey',
+    title: 'Commit to the evidence',
+    body: 'Reviewers verify receipts and milestone proof off-chain. Every on-chain vote and decision binds directly to the item’s cryptographic commitment.',
+    tint: '#1f8f7a',
+    visual: <EvidenceVisual />,
+    link: (
+      <a className="bento-evidence-link" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
+        Inspect milestone votes <Icon name="external" size={15} />
+      </a>
+    ),
+  },
+  {
+    id: 'pay',
+    kicker: 'Pay',
+    icon: 'wallet',
+    title: 'Pay the recipient directly',
+    body: 'After approval, the recipient withdraws straight from Treasury. Rejected or expired reservations return immediately to the shared pool.',
+    tint: '#c97a1c',
+    visual: <PayoutVisual />,
+  },
+]
+
 export function HowItWorks() {
+  const [active, setActive] = useState(0)
+  const steps = useRef<(HTMLLIElement | null)[]>([])
+
+  useEffect(() => {
+    // A step is current while it crosses the middle band of the screen.
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) setActive(Number((entry.target as HTMLElement).dataset.step))
+      }
+    }, { rootMargin: '-42% 0px -48% 0px' })
+    for (const step of steps.current) if (step) observer.observe(step)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <section id="how" className="dark-chapter dark-surface">
       <div className="chapter-inner">
@@ -125,77 +227,45 @@ export function HowItWorks() {
           </div>
         </div>
 
-        <div className="bento-grid">
-          <article className="bento-card bento-featured">
-            <div className="bento-stage">
-              <ReserveVisual />
-            </div>
-            <div className="bento-copy">
-              <Icon name="bank" className="bento-icon" size={26} strokeWidth={1.5} />
-              <h3>Reserve funds when work is submitted</h3>
-              <p>
-                Treasury checks the shared balance, reserve floor, and each policy’s item and period
-                caps in one transaction before locking funds.
-              </p>
-            </div>
-          </article>
-
-          <article className="bento-card bento-featured">
-            <div className="bento-stage">
-              <PoliciesVisual />
-            </div>
-            <div className="bento-copy">
-              <Icon name="users" className="bento-icon" size={26} strokeWidth={1.5} />
-              <h3>Give each policy its own approval</h3>
-              <p>
-                Two matching reviewer votes decide a milestone. A separate finance officer decides
-                an expense. Emergency proposals can settle after the challenge window if no Guardian vetoes.
-              </p>
-            </div>
-          </article>
-
-          <article className="bento-card bento-evidence">
-            <Image
-              src="/landing/emerald-dawn.jpg"
-              alt=""
-              fill
-              sizes="(min-width: 768px) 580px, 100vw"
-              className="bento-evidence-art"
-            />
-            <div className="bento-evidence-scrim" aria-hidden />
-            <div className="bento-evidence-chip mono">
-              <span className="amount-dot dot-green" />
-              SHA-256 commitment
-            </div>
-            <div className="bento-copy">
-              <Icon name="shieldKey" className="bento-icon" size={26} strokeWidth={1.5} />
-              <h3>Commit to the evidence</h3>
-              <p>
-                Reviewers verify receipts and milestone proof off-chain. Every on-chain vote and
-                decision binds directly to the item’s cryptographic commitment.
-              </p>
-              <a
-                className="bento-evidence-link"
-                href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}
+        <div className="story" style={{ '--story-progress': (active + 1) / STEPS.length, '--story-tint': STEPS[active].tint } as CSSProperties}>
+          <ol className="story-steps" role="list">
+            {STEPS.map((step, index) => (
+              <li
+                key={step.id}
+                ref={(element) => { steps.current[index] = element }}
+                data-step={index}
+                className="story-step"
+                data-state={index < active ? 'past' : index === active ? 'on' : 'next'}
               >
-                Inspect milestone votes <Icon name="external" size={15} />
-              </a>
-            </div>
-          </article>
+                <span className="story-step-num mono" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
+                <div className="story-step-visual" aria-hidden>{step.visual}</div>
+                <div className="story-step-copy">
+                  <p className="story-kicker label-mono"><Icon name={step.icon} size={15} /> {step.kicker}</p>
+                  <h3>{step.title}</h3>
+                  <p>{step.body}</p>
+                  {step.link}
+                </div>
+              </li>
+            ))}
+          </ol>
 
-          <article className="bento-card bento-featured">
-            <div className="bento-stage">
-              <PayoutVisual />
+          <div className="story-stage" aria-hidden>
+            <div className="story-frame">
+              <div className="story-frame-glow" />
+              {STEPS.map((step, index) => (
+                <div
+                  key={step.id}
+                  className="story-layer"
+                  data-state={index < active ? 'past' : index === active ? 'on' : 'next'}
+                >
+                  {step.visual}
+                </div>
+              ))}
+              <div className="story-frame-meta mono">
+                <span>{String(active + 1).padStart(2, '0')}</span> / {String(STEPS.length).padStart(2, '0')} · {STEPS[active].kicker}
+              </div>
             </div>
-            <div className="bento-copy">
-              <Icon name="wallet" className="bento-icon" size={26} strokeWidth={1.5} />
-              <h3>Pay the recipient directly</h3>
-              <p>
-                After approval, the recipient withdraws straight from Treasury. Rejected or expired
-                reservations return immediately to the shared pool.
-              </p>
-            </div>
-          </article>
+          </div>
         </div>
 
         <p className="chapter-footnote">

@@ -1632,58 +1632,346 @@
   line-height: 1.55;
 }
 
-.bento-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
-  margin-top: 3.25rem;
+/* The money path: four steps beside a sticky stage that swaps its picture as each step reaches the middle. */
+
+@property --story-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0f7a52;
 }
 
-.bento-card {
+.story {
   position: relative;
-  isolation: isolate;
-  display: flex;
-  min-height: 33.5rem;
-  flex-direction: column;
-  justify-content: flex-end;
+  display: grid;
+  gap: 2rem;
+  margin-top: 3.25rem;
+  transition: --story-tint 800ms var(--ease);
+}
+
+.story-steps {
+  position: relative;
+  display: grid;
+  gap: 3.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story-step {
+  position: relative;
+  display: grid;
+}
+
+.story-step-num {
+  display: none;
+}
+
+.story-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--mint);
+}
+
+.story-step-copy {
+  display: grid;
+  max-width: 29rem;
+  gap: 0.8rem;
+}
+
+.story-step-copy h3 {
+  font-size: clamp(1.55rem, 2.3vw, 2.05rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.story-step-copy p {
+  color: rgb(251 250 244 / 0.64);
+  font-size: 1.04rem;
+  line-height: 1.6;
+}
+
+/* Phones and tablets: each step carries its own picture. */
+.story-step-visual {
+  position: relative;
+  height: 20rem;
+  margin-bottom: 1.5rem;
   overflow: hidden;
-  border-radius: 2.25rem;
+  border-radius: 1.75rem;
   background: rgb(255 255 255 / 0.035);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 
-.bento-stage {
+.story-stage {
+  display: none;
+}
+
+.story-evidence {
   position: absolute;
-  inset: 0 0 auto;
-  height: 62%;
+  inset: 0;
   overflow: hidden;
 }
 
-.bento-copy {
-  position: relative;
-  z-index: 2;
+.story-commit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: min(86%, 22rem);
+  justify-items: center;
+  gap: 0.9rem;
+  translate: -50% -50%;
+}
+
+.story-commit-file {
   display: flex;
-  flex-direction: column;
+  width: 100%;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1.1rem;
+  background: #fbfaf4;
+  color: #14221c;
+  box-shadow: 0 24px 50px -20px rgb(0 0 0 / 0.8);
+  rotate: -3deg;
+}
+
+.story-commit-file svg {
+  color: #007a52;
+}
+
+.story-commit-file span {
+  display: grid;
+  line-height: 1.3;
+}
+
+.story-commit-file strong {
+  font-size: 0.92rem;
+}
+
+.story-commit-file small {
+  color: #54625a;
+  font-size: 0.7rem;
+}
+
+.story-commit-arrow {
+  width: 2px;
+  height: 2.2rem;
+  background: repeating-linear-gradient(to bottom, var(--mint) 0 6px, transparent 6px 12px);
+  background-size: 2px 12px;
+  animation: story-flow 900ms linear infinite;
+}
+
+@keyframes story-flow {
+  to {
+    background-position: 0 12px;
+  }
+}
+
+.story-commit-hash {
+  display: grid;
+  width: 100%;
   gap: 0.7rem;
-  padding: clamp(1.5rem, 3vw, 2.25rem);
+  padding: 0.95rem 1rem;
+  border-radius: 1.1rem;
+  background: rgb(16 18 17 / 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    0 24px 50px -20px rgb(0 0 0 / 0.8);
+  rotate: 2deg;
 }
 
-.bento-icon {
-  color: var(--foreground);
+.story-commit .bento-evidence-chip {
+  position: static;
+  width: fit-content;
 }
 
-.bento-copy h3 {
-  font-size: clamp(1.45rem, 2vw, 1.75rem);
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.15;
+.story-commit-hash dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem 1.25rem;
 }
 
-.bento-copy p {
-  max-width: 27rem;
-  color: rgb(251 250 244 / 0.62);
-  font-size: 1.02rem;
-  line-height: 1.55;
+.story-commit-hash dt {
+  color: rgb(251 250 244 / 0.5);
+  font-size: 0.66rem;
+}
+
+.story-commit-hash dd {
+  font-size: 0.8rem;
+}
+
+@media (min-width: 64rem) {
+  .story {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+    gap: clamp(2rem, 4vw, 4rem);
+  }
+
+  .story-steps {
+    gap: 0;
+    padding-left: 3.75rem;
+  }
+
+  /* The rail and how far along it the reader is. */
+  .story-steps::before,
+  .story-steps::after {
+    position: absolute;
+    top: 30vh;
+    bottom: 30vh;
+    left: 1.05rem;
+    width: 2px;
+    border-radius: 2px;
+    content: '';
+  }
+
+  .story-steps::before {
+    background: rgb(255 255 255 / 0.1);
+  }
+
+  .story-steps::after {
+    background: linear-gradient(var(--mint), var(--story-tint));
+    transform: scaleY(var(--story-progress, 0.25));
+    transform-origin: top;
+    transition: transform 700ms var(--ease);
+  }
+
+  .story-step {
+    min-height: 62vh;
+    align-content: center;
+  }
+
+  .story-step-num {
+    position: absolute;
+    top: 50%;
+    left: -3.75rem;
+    z-index: 1;
+    display: grid;
+    width: 2.2rem;
+    height: 2.2rem;
+    place-items: center;
+    border-radius: 50%;
+    background: #1b1a19;
+    color: rgb(251 250 244 / 0.5);
+    font-size: 0.72rem;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+    translate: 0 -50%;
+    transition:
+      background-color 500ms var(--ease),
+      box-shadow 500ms var(--ease),
+      color 500ms var(--ease),
+      transform 500ms var(--ease);
+  }
+
+  .story-step[data-state='past'] .story-step-num {
+    background: #1f2b25;
+    color: var(--mint);
+  }
+
+  .story-step[data-state='on'] .story-step-num {
+    background: var(--story-tint);
+    color: #fff;
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--story-tint) 26%, transparent),
+      0 10px 24px -8px var(--story-tint);
+    transform: scale(1.12);
+  }
+
+  .story-step-copy {
+    opacity: 0.34;
+    transform: translateX(-8px);
+    transition:
+      opacity 600ms var(--ease),
+      transform 600ms var(--ease);
+  }
+
+  .story-step[data-state='on'] .story-step-copy {
+    opacity: 1;
+    transform: none;
+  }
+
+  .story-step-visual {
+    display: none;
+  }
+
+  .story-stage {
+    position: sticky;
+    top: max(6rem, calc(50vh - 17.5rem));
+    display: block;
+    height: 35rem;
+  }
+
+  .story-frame {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 2.25rem;
+    background: rgb(255 255 255 / 0.035);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    perspective: 1200px;
+  }
+
+  .story-frame-glow {
+    position: absolute;
+    z-index: -1;
+    inset: -20%;
+    background: radial-gradient(42% 38% at 50% 46%, color-mix(in srgb, var(--story-tint) 60%, transparent), transparent 72%);
+    opacity: 0.6;
+  }
+
+  .story-layer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    filter: blur(10px);
+    pointer-events: none;
+    transform: translateY(14%) rotateX(14deg) scale(0.92);
+    transition:
+      filter 600ms var(--ease),
+      opacity 550ms var(--ease),
+      transform 900ms var(--ease);
+  }
+
+  .story-layer[data-state='past'] {
+    transform: translateY(-14%) rotateX(-12deg) scale(0.94);
+  }
+
+  .story-layer[data-state='on'] {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+
+  .story-layer .bento-cream-sheet {
+    top: 50%;
+    width: min(80%, 29rem);
+    transform: translate(-48%, -50%) rotate(-6deg);
+  }
+
+  .story-layer .bento-payout-stage {
+    position: absolute;
+    inset: 16% 0 0;
+    height: auto;
+  }
+
+  .story-frame-meta {
+    position: absolute;
+    bottom: 1.25rem;
+    left: 1.5rem;
+    color: rgb(251 250 244 / 0.5);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .story-frame-meta span {
+    color: #fff;
+  }
 }
 
 /* Bento Card 1 · Tilted Warm-Cream Ledger Sheet */
@@ -3105,23 +3393,6 @@
     gap: 1.25rem;
   }
 
-  .bento-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .bento-card {
-    min-height: 0;
-  }
-
-  .bento-stage {
-    position: relative;
-    height: 19rem;
-  }
-
-  .bento-evidence {
-    min-height: 26rem;
-  }
-
   .faq-section {
     grid-template-columns: 1fr;
     gap: 1.5rem;
@@ -3228,10 +3499,6 @@
 
   .dark-chapter {
     border-radius: 2.25rem;
-  }
-
-  .bento-card {
-    border-radius: 1.75rem;
   }
 
   .bento-cream-sheet {
