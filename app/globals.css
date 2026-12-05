@@ -1762,3 +1762,77 @@ button.policy-row:active {
     translate: 4px 0;
   }
 }
+
+/* ---------- Route states: the 404 page and the error boundary ---------- */
+/* The glow spills past the column, so the full-width main clips it at the viewport edges. */
+.route-state {
+  overflow-x: clip;
+}
+.route-state-body {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-height: min(70dvh, 46rem);
+  align-content: center;
+  justify-items: center;
+  gap: 1.15rem;
+  padding-block: clamp(4rem, 9vw, 6.5rem) clamp(2rem, 5vw, 3.5rem);
+  text-align: center;
+}
+.route-state-glow {
+  position: absolute;
+  z-index: -1;
+  inset: -7rem -30vw -3rem;
+  background:
+    radial-gradient(36% 44% at 30% 32%, light-dark(rgb(114 224 173 / 0.32), rgb(114 224 173 / 0.09)), transparent 70%),
+    radial-gradient(28% 38% at 74% 24%, light-dark(rgb(247 206 150 / 0.3), rgb(239 178 101 / 0.06)), transparent 72%),
+    radial-gradient(42% 40% at 56% 62%, light-dark(rgb(160 226 200 / 0.26), rgb(0 122 82 / 0.15)), transparent 70%);
+  pointer-events: none;
+}
+.route-state-chip {
+  padding: 0.42rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(10px);
+  color: color-mix(in srgb, var(--foreground) 78%, transparent);
+  box-shadow: var(--shadow-card);
+  animation: route-rise 0.7s var(--ease) both;
+}
+.route-state-title {
+  max-width: 13ch;
+  font-size: clamp(2.6rem, 1.6rem + 4.4vw, 4.85rem);
+  text-wrap: balance;
+  animation: route-rise 0.8s var(--ease) 0.06s both;
+}
+.route-state-lede {
+  max-width: 36rem;
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+  animation: route-rise 0.8s var(--ease) 0.14s both;
+}
+.route-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 0.55rem;
+  animation: route-rise 0.8s var(--ease) 0.22s both;
+}
+.route-state-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.9rem;
+  font-size: 0.9375rem;
+  animation: route-rise 0.8s var(--ease) 0.3s both;
+}
+@keyframes route-rise {
+  from {
+    opacity: 0;
+    translate: 0 0.9rem;
+  }
+}
