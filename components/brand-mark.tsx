@@ -1,5 +1,7 @@
 import { useId } from 'react'
 
+const TILE = 'M19 1h24.17a4 4 0 0 1 2.83 1.17L61.83 18A4 4 0 0 1 63 20.83V45a18 18 0 0 1-18 18H19A18 18 0 0 1 1 45V19A18 18 0 0 1 19 1Z'
+
 /**
  * The Earmarked mark drawn inline, so its parts can be styled and animated: a green tile with its top corner folded
  * down (an earmarked page), and an E whose middle bar is set apart (the earmarked lane).
@@ -8,11 +10,14 @@ export function EarmarkedMark({
   size = 32,
   className,
   tone = 'color',
+  sheen = false,
 }: {
   size?: number
   className?: string
   /** `color` is the full-colour mark. `ghost` draws only light outlines and fills for watermarks on dark panels. */
   tone?: 'color' | 'ghost'
+  /** Adds a light band (`.mark-sheen`), clipped to the tile and parked off it, for a stylesheet to sweep across. */
+  sheen?: boolean
 }) {
   const id = useId().replace(/:/g, '')
   const ghost = tone === 'ghost'
@@ -50,12 +55,21 @@ export function EarmarkedMark({
           <stop stopColor="#e4fbef" stopOpacity={ghost ? 0.32 : 1} />
           <stop offset="1" stopColor="#8fe0b9" stopOpacity={ghost ? 0.1 : 1} />
         </linearGradient>
+        {sheen && (
+          <>
+            <clipPath id={`${id}-clip`}>
+              <path d={TILE} />
+            </clipPath>
+            <linearGradient id={`${id}-sheen`} x2="1" y2="0">
+              <stop stopColor="#fffaf5" stopOpacity="0" />
+              <stop offset="0.5" stopColor="#fffaf5" stopOpacity={ghost ? 0.2 : 0.42} />
+              <stop offset="1" stopColor="#fffaf5" stopOpacity="0" />
+            </linearGradient>
+          </>
+        )}
       </defs>
       <g className="mark-tile">
-        <path
-          fill={`url(#${id}-face)`}
-          d="M19 1h24.17a4 4 0 0 1 2.83 1.17L61.83 18A4 4 0 0 1 63 20.83V45a18 18 0 0 1-18 18H19A18 18 0 0 1 1 45V19A18 18 0 0 1 19 1Z"
-        />
+        <path fill={`url(#${id}-face)`} d={TILE} />
         <path
           stroke={`url(#${id}-edge)`}
           strokeWidth="2"
@@ -73,6 +87,11 @@ export function EarmarkedMark({
         d="M17 22a4 4 0 0 1 4-4h16.5a3.5 3.5 0 0 1 0 7H24v14h19.5a3.5 3.5 0 0 1 0 7H21a4 4 0 0 1-4-4Z"
       />
       <rect className="mark-lane" x="28" y="28.5" width="13" height="7" rx="3.5" fill="#c9f7df" fillOpacity={ghost ? 0.22 : 1} />
+      {sheen && (
+        <g clipPath={`url(#${id}-clip)`}>
+          <rect className="mark-sheen" x="-30" y="-8" width="22" height="80" fill={`url(#${id}-sheen)`} />
+        </g>
+      )}
     </svg>
   )
 }

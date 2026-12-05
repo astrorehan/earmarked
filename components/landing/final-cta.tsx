@@ -1,5 +1,9 @@
+'use client'
+
+// The closing panel. When it scrolls into view the Earmarked mark rises out of the green horizon, folds its page
+// corner down and lights its lane, and a short green light keeps running around the panel's border.
 import Link from 'next/link'
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
 import { BrandImage, Icon } from '@/components/ui'
 import { LIVE_PROGRAM_URL } from './live-program'
@@ -18,66 +22,99 @@ const METEORS = [
   { left: '93%', delay: '0.9s', duration: '4.3s' },
 ] as const
 
+// The orbiting light is four dashes of one closed path whose leading ends meet: a faint tail, two brighter lengths
+// and a white head. The stylesheet sets their lengths and offsets.
+const ORBIT = ['orbit-tail', 'orbit-mid', 'orbit-body', 'orbit-head'] as const
+
+/** Index for the staggered entrance of the coin row. */
+const coin = (index: number) => ({ '--i': index }) as CSSProperties
+
 export function FinalCta() {
+  const ref = useRef<HTMLDivElement>(null)
+  // Server HTML shows the finished panel. Once the script runs, a panel that is still out of sight is "armed" (its
+  // mark and coins wait hidden) and plays its entrance the first time most of it is on screen.
+  const [reveal, setReveal] = useState<'armed' | 'shown'>()
+  const [live, setLive] = useState(false)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const observer = new IntersectionObserver(([entry]) => {
+      setLive(entry.isIntersecting)
+      if (entry.intersectionRatio >= 0.3) setReveal('shown')
+      else setReveal((current) => current ?? 'armed')
+    }, { threshold: [0, 0.3] })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <section className="wrap landing-section">
-      <div className="final-cta dark-surface">
-        <div className="final-cta-watermark" aria-hidden>
-          <EarmarkedMark tone="ghost" size={496} />
-        </div>
-        <div className="final-cta-horizon" aria-hidden />
-        <div className="final-cta-meteors" aria-hidden>
-          {METEORS.map((m, idx) => (
-            <span
-              key={idx}
-              className="meteor"
-              style={
-                {
-                  left: m.left,
-                  animationDelay: m.delay,
-                  animationDuration: m.duration,
-                } as CSSProperties
-              }
-            />
-          ))}
-        </div>
-
-        <div className="final-cta-inner">
-          <div className="cta-coin-row" aria-hidden>
-            <span className="cta-coin-group">
-              <span className="cta-coin">
-                <BrandImage brand="gno-land" size={20} />
-              </span>
-              <span className="cta-coin">
-                <BrandImage brand="adena" size={20} />
-              </span>
-            </span>
-            <Icon name="arrow" size={16} className="cta-coin-arrow" />
-            <span className="cta-coin-group">
-              <span className="cta-coin cta-coin-violet">
-                <Icon name="layers" size={16} />
-              </span>
-              <span className="cta-coin">
-                <BrandImage brand="earmarked" size={22} />
-              </span>
-              <span className="cta-coin cta-coin-amber">
-                <Icon name="receipt" size={16} />
-              </span>
-              <span className="cta-coin cta-coin-teal">
-                <Icon name="flash" size={16} />
-              </span>
-            </span>
+      <div ref={ref} className="final-cta-frame" data-reveal={reveal} data-live={live || undefined}>
+        <div className="final-cta dark-surface">
+          <div className="final-cta-watermark" aria-hidden>
+            <EarmarkedMark tone="ghost" size={496} sheen />
+          </div>
+          <div className="final-cta-horizon" aria-hidden />
+          <div className="final-cta-meteors" aria-hidden>
+            {METEORS.map((m, idx) => (
+              <span
+                key={idx}
+                className="meteor"
+                style={
+                  {
+                    left: m.left,
+                    animationDelay: m.delay,
+                    animationDuration: m.duration,
+                  } as CSSProperties
+                }
+              />
+            ))}
           </div>
 
-          <h2 className="text-title">Open the v3 treasury.</h2>
-          <p>
-            Inspect the live program’s three spending policies and protected reserve on Onyx.
-            Connect Adena to fund a treasury with your own mix of policies.
-          </p>
-          <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button">
-            Inspect live Program #1 <Icon name="arrow" />
-          </Link>
+          <div className="final-cta-inner">
+            <div className="cta-coin-row" aria-hidden>
+              <span className="cta-coin-group">
+                <span className="cta-coin" style={coin(0)}>
+                  <BrandImage brand="gno-land" size={20} />
+                </span>
+                <span className="cta-coin" style={coin(1)}>
+                  <BrandImage brand="adena" size={20} />
+                </span>
+              </span>
+              <Icon name="arrow" size={16} className="cta-coin-arrow" />
+              <span className="cta-coin-group">
+                <span className="cta-coin cta-coin-violet" style={coin(3)}>
+                  <Icon name="layers" size={16} />
+                </span>
+                <span className="cta-coin cta-coin-brand" style={coin(2)}>
+                  <BrandImage brand="earmarked" size={22} />
+                </span>
+                <span className="cta-coin cta-coin-amber" style={coin(4)}>
+                  <Icon name="receipt" size={16} />
+                </span>
+                <span className="cta-coin cta-coin-teal" style={coin(5)}>
+                  <Icon name="flash" size={16} />
+                </span>
+              </span>
+            </div>
+
+            <h2 className="text-title">Open the v3 treasury.</h2>
+            <p>
+              Inspect the live program’s three spending policies and protected reserve on Onyx.
+              Connect Adena to fund a treasury with your own mix of policies.
+            </p>
+            <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button">
+              Inspect live Program #1 <Icon name="arrow" />
+            </Link>
+          </div>
         </div>
+
+        <svg className="final-cta-orbit" aria-hidden>
+          {ORBIT.map((part) => (
+            <rect key={part} className={part} x="0" y="0" width="100%" height="100%" rx="44" pathLength="100" />
+          ))}
+        </svg>
       </div>
     </section>
   )
