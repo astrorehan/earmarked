@@ -91,7 +91,10 @@ export function Activity({
   })
 
   useEffect(() => {
-    if (initialLane && lanes.some((entry) => entry.lane === initialLane)) setLane(initialLane)
+    if (!initialLane || !lanes.some((entry) => entry.lane === initialLane)) return
+    setLane(initialLane)
+    setFilter('all')
+    setPages([0])
   }, [initialLane, laneKeys])
 
   function select(nextLane: PolicyLane, nextFilter: ItemFilter) {

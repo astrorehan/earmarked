@@ -431,7 +431,7 @@ export function fundProgram(program: Program): Action {
     description: opening
       ? `Fund Program #${program.id} and start its issuance window.`
       : activeV4
-        ? `Add ${unit} to Program #${program.id}'s shared pool. The current sponsor is ${program.sponsor}. This top-up creates no personal withdrawal claim. It does not create a personal refund. Any available balance when the program is closed goes to the sponsor at finalization. The existing policy caps still apply.`
+        ? `Add ${unit} to Program #${program.id}'s shared pool. The current sponsor is ${program.sponsor}. This top-up creates no personal withdrawal claim or refund. Any balance still available at finalization goes to the sponsor. The existing policy caps still apply.`
         : `Add ${unit} to Program #${program.id}. The existing policy caps still apply.`,
     fields: [{ name: 'amount', label: `Amount (${unit})`, kind: 'amount', unit, example: unit === 'ugnot' ? '1000000' : '1000' }],
     ...(token && { tokenFunding: { asset: token, program: program.id } }),

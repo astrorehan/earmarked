@@ -272,7 +272,7 @@ export function ProgramDialog({
           Queue reserve floor
         </button>
       )}
-      {pendingFloor && floorReady && (
+      {pendingFloor && floorReady && program.status === 'active' && (
         <button type="button" className="button button-wide" onClick={() => onAction(executeReserveFloor(program))}>
           Execute reserve floor
         </button>
@@ -451,7 +451,7 @@ export function PolicyDialog({
           {program.govDelay === '0' ? 'Update policy caps' : 'Queue policy caps'}
         </button>
       )}
-      {capsReady && (
+      {capsReady && program.status === 'active' && (
         <button type="button" className="button button-wide" onClick={() => onAction(executePolicyCaps(program, lane))}>
           Execute policy caps
         </button>
