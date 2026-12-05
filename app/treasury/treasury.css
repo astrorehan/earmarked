@@ -870,10 +870,15 @@
 }
 .directory-balance {
   display: grid;
+  flex: none;
   justify-items: end;
   gap: 0.18rem;
-  min-width: 0;
   text-align: right;
+}
+/* The amount keeps its unit on one line; a long program title wraps instead. */
+.directory-balance .coin-amount {
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 .directory-row .showcase-badge {
   display: inline-flex;

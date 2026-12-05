@@ -265,7 +265,7 @@ export function SelectProgramDialog({
         >
           <span>
             <strong id={`${demoShortcutId}-name`}>Demo program</strong>
-            <small id={`${demoShortcutId}-details`}>Live v3 showcase · Program #{V3_DEMO.program} · v{V3_DEMO.release}</small>
+            <small id={`${demoShortcutId}-details`}>Live · Program #{V3_DEMO.program} · v{V3_DEMO.release}</small>
           </span>
           <Icon name="arrow" size={16} />
         </button>
