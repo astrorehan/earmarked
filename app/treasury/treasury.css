@@ -1037,6 +1037,20 @@
 .judge-guide-controls {
   font-size: 0.85rem;
 }
+/* On a phone the step label wraps beside its tile and Skip tour keeps the top-right corner. */
+.judge-guide-top {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.judge-guide-top > div {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.judge-guide-top > .quiet-link {
+  flex: none;
+  min-height: 2.125rem;
+  white-space: nowrap;
+}
 .judge-guide-content {
   display: grid;
   gap: 0.3rem;
