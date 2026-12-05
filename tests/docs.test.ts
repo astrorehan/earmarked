@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import test from 'node:test'
+import { CHAPTERS, SECTIONS, chapterMarkdown, matchSections, sectionFromHash, type Block } from '../components/docs/chapters'
+import { LIVE_CHECKS, RECORDED, V4_PACKAGES, type RecordedTx } from '../components/docs/evidence'
+import { FLOWS } from '../components/docs/flows'
+import { inlineTokens, linkKind, mapLinks, plainText } from '../components/docs/inline'
+import { transactionLink } from '../lib/budget'
+
+const onyx = readFileSync(new URL('../docs/ONYX.md', import.meta.url), 'utf8')
+
+/** Every piece of docs text that can hold a link. */
+function blockTexts(block: Block): string[] {
+  switch (block.kind) {
+    case 'p':
+    case 'note':
+      return [block.text]
+    case 'list':
+    case 'steps':
+      return block.items
+    case 'checks':
+      return block.items.map((item) => item.text)
+    case 'table':
+      return [...block.head, ...block.rows.flat()]
+    case 'code':
+      return []
+  }
+}
+
+const docTexts = [
+  ...CHAPTERS.flatMap((chapter) => chapter.sections.flatMap((section) => section.blocks.flatMap(blockTexts))),
+  ...FLOWS.flatMap((flow) =>
+    Object.values(flow.routes).flatMap((route) => [route.note, ...route.steps.map((step) => step.text)])),
+]
+
+const linkTargets = (text: string) =>
+  inlineTokens(text).flatMap((token) => (token.kind === 'link' ? [token.href] : []))
+
+/** Ids the page itself gives to its regions, which a docs link may also point at. */
+const PAGE_IDS = new Set(['reader', 'request-explorer', ...CHAPTERS.map((chapter) => `part-${chapter.id}`)])
+const ROUTES = new Set(['/', ...readdirSync(new URL('../app', import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name !== 'api')
+  .map((entry) => `/${entry.name}`)])
+
+test('section ids are unique, URL-safe and never collide with the page’s own ids', () => {
+  const ids = SECTIONS.map((section) => section.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const id of ids) {
+    assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    assert.ok(!PAGE_IDS.has(id), id)
+  }
+  assert.equal(new Set(CHAPTERS.map((chapter) => chapter.id)).size, CHAPTERS.length)
+  for (const chapter of CHAPTERS) assert.ok(chapter.sections.length > 0, chapter.id)
+})
+
+test('every docs link points at a section, a page region, an app route or an absolute URL', () => {
+  const targets = docTexts.flatMap(linkTargets)
+  assert.ok(targets.length > 40)
+  for (const href of targets) {
+    const kind = linkKind(href)
+    if (kind === 'hash') {
+      const id = href.slice(1)
+      assert.ok(sectionFromHash(href) === id || PAGE_IDS.has(id), href)
+    } else if (kind === 'route') {
+      const path = new URL(href, 'http://app.test').pathname
+      assert.ok(ROUTES.has(path), href)
+    } else {
+      assert.match(href, /^https:\/\//, href)
+    }
+  }
+})
+
+test('the explorer’s lanes link to their spec, name only their own roles and fit the rail', () => {
+  assert.deepEqual(FLOWS.map((flow) => flow.id), ['maintenance', 'reimbursements', 'emergency', 'check', 'close'])
+  for (const flow of FLOWS) {
+    assert.equal(sectionFromHash(`#${flow.spec}`), flow.spec, flow.id)
+    assert.deepEqual(Object.keys(flow.routes).sort(), flow.outcomes.map((outcome) => outcome.id).sort(), flow.id)
+    const roles = new Set(flow.roles.map((role) => role.id))
+    for (const [outcome, route] of Object.entries(flow.routes)) {
+      const where = `${flow.id}/${outcome}`
+      assert.ok(route.hops.length >= 2 && route.hops.length <= 4, where)
+      assert.ok(route.actors.length > 0, where)
+      for (const actor of route.actors) assert.ok(roles.has(actor), `${where}: ${actor}`)
+      assert.ok(route.steps.length > 0 && route.tags.length > 0, where)
+      for (const link of route.evidence?.links ?? []) assert.match(link.href, /^(https:\/\/|\/check\?)/, where)
+    }
+    const practice = linkKind(flow.practice.href) === 'route' ? new URL(flow.practice.href, 'http://app.test').pathname : ''
+    assert.ok(ROUTES.has(practice), `${flow.id}: ${flow.practice.href}`)
+    const warned = flow.outcomes.filter((outcome) => outcome.warn).map((outcome) => outcome.id)
+    for (const id of warned) assert.equal(flow.routes[id].tone, 'warn', `${flow.id}/${id}`)
+  }
+})
+
+test('every recorded transaction matches its block in docs/ONYX.md', () => {
+  const txs: RecordedTx[] = [
+    ...Object.values(RECORDED).flatMap((value): RecordedTx[] => (Array.isArray(value) ? value : [value])),
+    ...V4_PACKAGES.map((item) => item.deploy),
+  ]
+  assert.ok(txs.length >= 40)
+  for (const { block, hash } of txs) {
+    assert.match(hash, /^[0-9a-f]{64}$/, block)
+    assert.ok(onyx.includes(`[${block}](${transactionLink(hash)})`), `${block} ${hash}`)
+  }
+  for (const url of Object.values(LIVE_CHECKS)) assert.match(url, /treasury\/v4:1\/check\/[a-z]+\/150000$/)
+})
+
+test('search keeps sections holding every word, case- and apostrophe-insensitive', () => {
+  assert.equal(matchSections(''), null)
+  assert.equal(matchSections('   '), null)
+  assert.deepEqual(matchSections('zzzz'), new Set())
+
+  const quorum = matchSections('quorum')
+  assert.ok(quorum?.has('maintenance-quorum'))
+  assert.deepEqual(matchSections('QUORUM'), quorum)
+
+  const both = matchSections('reserve floor')!
+  assert.ok(both.has('four-limits'))
+  for (const id of both) assert.ok(matchSections('reserve')!.has(id) && matchSections('floor')!.has(id), id)
+
+  assert.deepEqual(matchSections('how it’s built'), matchSections("how it's built"))
+  assert.ok(matchSections('PruneClosed')!.has('storage-reclaimed'))
+  // A word found only in code blocks still finds its section.
+  assert.ok(matchSections('vm/qeval')!.has('query-onyx'))
+})
+
+test('a location hash resolves only to a real section', () => {
+  assert.equal(sectionFromHash('#four-limits'), 'four-limits')
+  assert.equal(sectionFromHash('four-limits'), 'four-limits')
+  assert.equal(sectionFromHash('#part-guide'), null)
+  assert.equal(sectionFromHash('#nope'), null)
+  assert.equal(sectionFromHash('#%E0%A4%A'), null)
+})
+
+test('Copy Markdown writes each part with its sections, resolved links and fenced code', () => {
+  for (const chapter of CHAPTERS) {
+    const markdown = chapterMarkdown(chapter, (href) => (linkKind(href) === 'external' ? href : `https://site.test${href}`))
+    assert.ok(markdown.startsWith(`# ${chapter.num} · ${chapter.title}: ${chapter.heading}\n\n${chapter.summary}\n`))
+    for (const section of chapter.sections) assert.ok(markdown.includes(`\n## ${section.title}\n`), section.id)
+    assert.doesNotMatch(markdown, /\]\((?:#|\/)/, chapter.id)
+    assert.ok(markdown.endsWith('\n'))
+  }
+  // How it's built holds both a code block and a table.
+  const built = chapterMarkdown(CHAPTERS.find((chapter) => chapter.id === 'built')!)
+  assert.match(built, /```[a-z]*\n[\s\S]+?\n```/)
+  assert.match(built, /^\| .+ \|\n\| --- \|/m)
+})
+
+test('inline text parses bold, code, links and linked code without nesting', () => {
+  assert.deepEqual(inlineTokens('**Reviewers** call `Vote` or [the check](/check) and [`treasury/v4`](https://x.test/a).'), [
+    { kind: 'strong', text: 'Reviewers' },
+    { kind: 'text', text: ' call ' },
+    { kind: 'code', text: 'Vote' },
+    { kind: 'text', text: ' or ' },
+    { kind: 'link', text: 'the check', href: '/check', code: false },
+    { kind: 'text', text: ' and ' },
+    { kind: 'link', text: 'treasury/v4', href: 'https://x.test/a', code: true },
+    { kind: 'text', text: '.' },
+  ])
+  assert.equal(plainText('A `Vote` on [Onyx](https://x.test).'), 'A Vote on Onyx.')
+  assert.equal(mapLinks('[a](#x) `[b](#y)` [c](/check)', (href) => `>${href}`), '[a](>#x) `[b](#y)` [c](>/check)')
+  assert.equal(linkKind('#four-limits'), 'hash')
+  assert.equal(linkKind('/check?amount=1'), 'route')
+  assert.equal(linkKind('https://gno.land'), 'external')
+})

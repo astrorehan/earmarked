@@ -1,10 +1,8 @@
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
-import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, FAUCET_URL, explorerPath, realms } from '@/lib/budget'
+import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, FAUCET_URL, REPO_URL, explorerPath, realms } from '@/lib/budget'
 import { EarmarkedMark } from './brand-mark'
 import { Icon } from './ui'
-
-const REPO_URL = 'https://github.com/astrorehan/shared-budget'
 
 // Where the painting's lights are, as fractions of the art: the three sluice-gate lanterns and the gatehouse window.
 const LAMPS = [
@@ -100,6 +98,7 @@ export function Footer({ scene = false }: { scene?: boolean }) {
           <div>
             <p className="label-mono">/ Learn</p>
             <Link href="/#how">How it works</Link>
+            <Link href="/docs">Docs</Link>
             <Link href="/#guarantees">Guarantees</Link>
             <Link href="/#faq">FAQ</Link>
           </div>

@@ -3,6 +3,7 @@ export const RPC_URL = 'https://rpc.onyx.testnets.gno.land'
 export const EXPLORER_URL = 'https://onyx.testnets.gno.land'
 export const ADENA_URL = 'https://www.adena.app/'
 export const FAUCET_URL = 'https://faucet.gno.land/'
+export const REPO_URL = 'https://github.com/astrorehan/shared-budget'
 export const MAX_INT64 = 9_223_372_036_854_775_807n
 export const MAX_SCHEDULE_BLOCKS = '2147483647'
 export const MAX_POLICIES = 8

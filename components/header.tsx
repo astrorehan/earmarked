@@ -76,10 +76,13 @@ export function Header({
             <Link className="nav-link nav-optional" href="/check" aria-current={pathname === '/check' ? 'page' : undefined}>
               Spending check
             </Link>
+            <Link className="nav-link nav-optional" href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>
+              Docs
+            </Link>
             <Link className="nav-link nav-optional nav-wide-only" href="/#guarantees">
               Guarantees
             </Link>
-            <Link className="nav-link nav-optional" href="/#faq">
+            <Link className="nav-link nav-optional nav-wide-only" href="/#faq">
               FAQ
             </Link>
           </>
