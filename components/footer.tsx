@@ -1,47 +1,135 @@
 import Link from 'next/link'
+import type { CSSProperties } from 'react'
 import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, FAUCET_URL, explorerPath, realms } from '@/lib/budget'
-import { BrandImage, Icon } from './ui'
+import { EarmarkedMark } from './brand-mark'
+import { Icon } from './ui'
 
-export function Footer() {
+const REPO_URL = 'https://github.com/astrorehan/shared-budget'
+
+// Where the painting's lights are, as fractions of the art: the three sluice-gate lanterns and the gatehouse window.
+const LAMPS = [
+  { x: '30.4%', y: '68.4%', delay: '0s' },
+  { x: '54%', y: '68.7%', delay: '-1.3s' },
+  { x: '76.9%', y: '68.4%', delay: '-2.1s' },
+] as const
+
+const FIREFLIES = [
+  { x: '8%', y: '78%', d: '7.5s', l: '-1s' },
+  { x: '14%', y: '64%', d: '9s', l: '-4s' },
+  { x: '22%', y: '86%', d: '8s', l: '-2.5s' },
+  { x: '27%', y: '74%', d: '10s', l: '-6s' },
+  { x: '36%', y: '81%', d: '7s', l: '-3s' },
+  { x: '41%', y: '70%', d: '9.5s', l: '-5.5s' },
+  { x: '46%', y: '90%', d: '8.5s', l: '-1.5s' },
+  { x: '60%', y: '77%', d: '9s', l: '-7s' },
+  { x: '64%', y: '88%', d: '7.5s', l: '-2s' },
+  { x: '69%', y: '71%', d: '10.5s', l: '-4.5s' },
+  { x: '83%', y: '80%', d: '8s', l: '-6.5s' },
+  { x: '88%', y: '66%', d: '9.5s', l: '-3.5s' },
+  { x: '93%', y: '85%', d: '7s', l: '-5s' },
+] as const
+
+function ReservoirScene() {
+  const sources = (theme: 'day' | 'night') =>
+    `/landing/footer-${theme}-900.webp 900w, /landing/footer-${theme}-1400.webp 1400w, /landing/footer-${theme}-2172.webp 2172w`
   return (
-    <footer className="site-footer wrap">
-      <div>
-        <Link className="brand" href="/">
-          <BrandImage brand="earmarked" size={32} />
-          <span>Earmarked</span>
-        </Link>
-        <p>A composable treasury for open-source work on Gno.land.</p>
+    <div className="footer-scene" aria-hidden>
+      <div className="footer-scene-art">
+        {/* The shared reservoir: one fund held by a weir, three gated channels, a keeper's gatehouse. */}
+        <img
+          className="footer-scene-day"
+          src="/landing/footer-day-1400.webp"
+          srcSet={sources('day')}
+          sizes="(max-width: 52rem) 52rem, 100vw"
+          alt=""
+          width={2172}
+          height={724}
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          className="footer-scene-night"
+          src="/landing/footer-night-1400.webp"
+          srcSet={sources('night')}
+          sizes="(max-width: 52rem) 52rem, 100vw"
+          alt=""
+          width={2172}
+          height={724}
+          loading="lazy"
+          decoding="async"
+        />
+        <span className="footer-weir" />
+        <span className="footer-window" />
+        {LAMPS.map((lamp) => (
+          <span key={lamp.x} className="footer-lamp" style={{ '--x': lamp.x, '--y': lamp.y, animationDelay: lamp.delay } as CSSProperties} />
+        ))}
+        <span className="footer-mist" />
+        <span className="footer-fireflies">
+          {FIREFLIES.map((fly) => (
+            <span key={fly.x + fly.y} style={{ '--x': fly.x, '--y': fly.y, '--d': fly.d, animationDelay: fly.l } as CSSProperties} />
+          ))}
+        </span>
       </div>
-      <div className="footer-links">
-        <div>
-          <p className="label-mono">/ Product</p>
-          <Link href="/treasury">Treasury</Link>
-          <Link href="/#how">How it works</Link>
-          <Link href="/#guarantees">Guarantees</Link>
-          <Link href="/#faq">FAQ</Link>
+    </div>
+  )
+}
+
+/** The site footer. `scene` adds the reservoir painting under the links; the app keeps the compact footer. */
+export function Footer({ scene = false }: { scene?: boolean }) {
+  return (
+    <footer className={`site-footer${scene ? ' site-footer-scene' : ''}`}>
+      <div className="footer-top wrap">
+        <div className="footer-brand">
+          <Link className="brand" href="/" aria-label="Earmarked home">
+            <EarmarkedMark className="brand-mark" size={32} />
+            <span>Earmarked</span>
+          </Link>
+          <p>A composable treasury for open-source work on Gno.land. One shared fund, every spend earmarked.</p>
+          <p className="footer-network mono">
+            <span className="amount-dot dot-green" aria-hidden />
+            Treasury v{CURRENT_RELEASE} · Onyx testnet
+          </p>
         </div>
-        <div>
-          <p className="label-mono">/ Onyx testnet</p>
-          <a href={explorerPath(realms(CURRENT_RELEASE).treasury)}>
-            Treasury v{CURRENT_RELEASE} realm <Icon name="external" size={13} />
-          </a>
-          <a href={EXPLORER_URL}>
-            Onyx explorer <Icon name="external" size={13} />
-          </a>
-          <a href={FAUCET_URL}>
-            Gno Faucet <Icon name="external" size={13} />
-          </a>
-        </div>
-        <div>
-          <p className="label-mono">/ Built on</p>
-          <a href="https://gno.land/">
-            Gno.land <Icon name="external" size={13} />
-          </a>
-          <a href={ADENA_URL}>
-            Adena <Icon name="external" size={13} />
-          </a>
-        </div>
+        <nav className="footer-links" aria-label="Footer">
+          <div>
+            <p className="label-mono">/ Product</p>
+            <Link href="/treasury">Treasury</Link>
+            <Link href="/check">Spending check</Link>
+            <Link href="/treasury?mode=sandbox">Sandbox</Link>
+          </div>
+          <div>
+            <p className="label-mono">/ Learn</p>
+            <Link href="/#how">How it works</Link>
+            <Link href="/#guarantees">Guarantees</Link>
+            <Link href="/#faq">FAQ</Link>
+          </div>
+          <div>
+            <p className="label-mono">/ Onyx testnet</p>
+            <a href={explorerPath(realms(CURRENT_RELEASE).treasury)}>
+              Treasury v{CURRENT_RELEASE} realm <Icon name="external" size={13} />
+            </a>
+            <a href={EXPLORER_URL}>
+              Onyx explorer <Icon name="external" size={13} />
+            </a>
+            <a href={FAUCET_URL}>
+              Gno Faucet <Icon name="external" size={13} />
+            </a>
+          </div>
+          <div>
+            <p className="label-mono">/ Built on</p>
+            <a href="https://gno.land/">
+              Gno.land <Icon name="external" size={13} />
+            </a>
+            <a href={ADENA_URL}>
+              Adena <Icon name="external" size={13} />
+            </a>
+            <a href={REPO_URL}>
+              Source on GitHub <Icon name="external" size={13} />
+            </a>
+          </div>
+        </nav>
       </div>
+      {scene && <ReservoirScene />}
     </footer>
   )
 }

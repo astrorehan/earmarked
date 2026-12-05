@@ -225,7 +225,7 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
         </section>
         <FinalCta />
       </main>
-      <Footer />
+      <Footer scene />
     </>
   )
 }

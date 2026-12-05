@@ -43,7 +43,7 @@ export default async function CheckPage({ searchParams }: PageProps<'/check'>) {
         </section>
         <CheckSnapshots />
       </main>
-      <Footer />
+      <Footer scene />
     </>
   )
 }
