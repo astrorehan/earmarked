@@ -15,6 +15,7 @@ import {
   formatAmount,
   formatBlocksDuration,
   formatGnot,
+  parseGnotToUgnot,
   isNonNegativeInt64,
   isPositiveInt64,
   isRelease,
@@ -92,11 +93,11 @@ export function SelectProgramDialog({
     event.preventDefault()
     const id = String(new FormData(event.currentTarget).get('program') ?? '').trim()
     if (isPositiveInt64(id)) onSelect(selected, id)
-    else setError('Enter a positive program ID.')
+    else setError('Enter a fund number above 0.')
   }
 
   return (
-    <Dialog title="Switch program" onClose={onClose}>
+    <Dialog title="Switch fund" onClose={onClose}>
       <label className="form-field">
         <span>Treasury version</span>
         <select
@@ -119,16 +120,16 @@ export function SelectProgramDialog({
         </select>
       </label>
       {address && (
-        <div className="activity-tabs" role="group" aria-label="Program list">
+        <div className="activity-tabs" role="group" aria-label="Fund list">
           <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>
-            All programs
+            All funds
           </button>
           <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>
             My wallet
           </button>
         </div>
       )}
-      {listing.loading && <Skeleton label="Reading programs…" />}
+      {listing.loading && <Skeleton label="Reading funds…" />}
       {listing.error && (
         <p className="form-error" role="alert">
           {listing.error}{' '}
@@ -152,11 +153,11 @@ export function SelectProgramDialog({
               onClick={() => onSelect(selected, program.id)}
             >
               <span>
-                <strong>{program.title || `Program #${program.id}`}</strong>
+                <strong>{program.title || `Fund #${program.id}`}</strong>
                 <small>
-                  {program.title && `Program #${program.id} · `}
+                  {program.title && `Fund #${program.id} · `}
                   {program.sponsor === address
-                    ? 'You sponsor this program'
+                    ? 'You are the treasurer'
                     : shortenAddress(program.sponsor)}
                 </small>
                 {program.release === DEMO.release && program.id === DEMO.program && program.status === 'closed' && (
@@ -167,7 +168,7 @@ export function SelectProgramDialog({
                 <Status tone={program.status === 'active' ? 'green' : program.status === 'draft' ? 'violet' : 'muted'}>
                   {STATUS_LABELS[program.status]}
                 </Status>
-                {program.pruned && <Status>Pruned</Status>}
+                {program.pruned && <Status>Records cleared</Status>}
                 {selected === release && program.id === current && <Status tone="green">Open now</Status>}
                 <CoinAmount
                   value={program.status === 'closed' ? program.balance.paid : program.balance.available}
@@ -177,7 +178,7 @@ export function SelectProgramDialog({
               </span>
             </button>
           ))}
-          {directory.data.programs.length === 0 && <EmptyState icon="layers" title="No programs on this page." />}
+          {directory.data.programs.length === 0 && <EmptyState icon="layers" title="No funds on this page." />}
           {(before || directory.data.next) && (
             <div className="dialog-shortcuts">
               {before && (
@@ -191,7 +192,7 @@ export function SelectProgramDialog({
                   className="quiet-link"
                   onClick={() => setBefore(directory.data!.next!)}
                 >
-                  Older programs <Icon name="arrow" size={15} />
+                  Older funds <Icon name="arrow" size={15} />
                 </button>
               )}
             </div>
@@ -212,8 +213,8 @@ export function SelectProgramDialog({
             </button>
           ))}
           {wallet.data.ids.length === 0 && (
-            <EmptyState icon="wallet" title="No indexed program links for this wallet on this page.">
-              <button className="quiet-link" type="button" onClick={() => setMine(false)}>Browse all programs</button>
+            <EmptyState icon="wallet" title="No funds found for this wallet on this page.">
+              <button className="quiet-link" type="button" onClick={() => setMine(false)}>Browse all funds</button>
             </EmptyState>
           )}
           {(cursor || wallet.data.next) && (
@@ -238,7 +239,7 @@ export function SelectProgramDialog({
       )}
       <form className="dialog-form" onSubmit={submit}>
         <label className="form-field">
-          <span>Program ID</span>
+          <span>Fund number</span>
           <input
             name="program"
             inputMode="numeric"
@@ -254,7 +255,7 @@ export function SelectProgramDialog({
           </p>
         )}
         <button className="button button-wide" type="submit">
-          Open program <Icon name="arrow" size={17} />
+          Open fund <Icon name="arrow" size={17} />
         </button>
       </form>
       <div className="showcase-shortcuts">
@@ -266,15 +267,15 @@ export function SelectProgramDialog({
           onClick={() => onSelect(V3_DEMO.release, V3_DEMO.program)}
         >
           <span>
-            <strong id={`${demoShortcutId}-name`}>Demo program</strong>
-            <small id={`${demoShortcutId}-details`}>Live · Program #{V3_DEMO.program} · v{V3_DEMO.release}</small>
+            <strong id={`${demoShortcutId}-name`}>Demo fund</strong>
+            <small id={`${demoShortcutId}-details`}>Live · Fund #{V3_DEMO.program} · v{V3_DEMO.release}</small>
           </span>
           <Icon name="arrow" size={16} />
         </button>
         <button className="button button-outline" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
           <span>
             <strong>Settled showcase</strong>
-            <small>Program #{DEMO.program} · v{DEMO.release}</small>
+            <small>Fund #{DEMO.program} · v{DEMO.release}</small>
           </span>
           <Icon name="arrow" size={16} />
         </button>
@@ -387,6 +388,11 @@ export function WalletDialog({
   )
 }
 
+/** A ugnot amount as typed in a GNOT field: plain GNOT, no separators. */
+const gnotText = (ugnot: string) => formatGnot(ugnot).replace(/ GNOT$/, '').replace(/,/g, '')
+/** A field label for a GNOT amount, whatever raw unit its action named. */
+const gnotLabel = (label: string) => label.replace(/\((?:ugnot|asset units)\)/, '(GNOT)')
+
 export function ActionDialog({
   action,
   account,
@@ -417,13 +423,41 @@ export function ActionDialog({
   const funding = useTreasuryRead<TokenFundingState>(tokenQuery)
   const assetField = fields.find(({ kind }) => kind === 'asset')
 
+  /** The unit an amount field is in: the asset picked in the form, or the field's own. */
+  const unitOf = (field: Field, read: (name: string) => string | undefined) =>
+    assetField ? (read(assetField.name) ?? assetField.defaultValue ?? '').trim() : field.unit ?? 'ugnot'
+  /** GNOT amounts are typed in GNOT. Onyx still receives ugnot, converted on the way out. */
+  const inGnot = (field: Field, read: (name: string) => string | undefined) => field.kind === 'amount' && unitOf(field, read) === 'ugnot'
+
+  /** The form as Onyx needs it: every amount typed in GNOT becomes ugnot, checked against its limits in GNOT. */
+  function chainForm(form: FormData) {
+    const read = (name: string) => {
+      const value = form.get(name)
+      return value === null ? undefined : String(value)
+    }
+    const next = new FormData()
+    form.forEach((value, key) => next.append(key, value))
+    for (const field of fields) {
+      if (!inGnot(field, read)) continue
+      const raw = String(form.get(field.name) ?? '').replace(/[,\s]/g, '').replace(/gnot$/i, '')
+      if (!raw) continue
+      const label = gnotLabel(field.label)
+      const ugnot = parseGnotToUgnot(raw)
+      if (ugnot === null) throw new Error(`${label}: enter GNOT with up to 6 decimals, like 1.5.`)
+      if (field.max && BigInt(ugnot) > BigInt(field.max)) throw new Error(`${label} can be at most ${formatGnot(field.max)}.`)
+      if (field.min && BigInt(ugnot) < BigInt(field.min)) throw new Error(`${label} must be at least ${formatGnot(field.min)}.`)
+      next.set(field.name, ugnot)
+    }
+    return next
+  }
+
   const updateCommand = useCallback(() => {
     if (!formRef.current || !commandDetails.current?.open) return
     setCommandMessage('')
     setCommandError('')
     let call
     try {
-      call = action.prepare(readFields(new FormData(formRef.current), action.fields ?? []))
+      call = action.prepare(readFields(chainForm(new FormData(formRef.current)), action.fields ?? []))
     } catch {
       setCommand('')
       return
@@ -451,11 +485,17 @@ export function ActionDialog({
   }
 
   function fillFields(values: Record<string, string | boolean>) {
+    const read = (name: string) => {
+      const input = formRef.current?.elements.namedItem(name)
+      return input instanceof HTMLInputElement ? input.value : undefined
+    }
     for (const [name, value] of Object.entries(values)) {
       const input = formRef.current?.elements.namedItem(name)
       if (!(input instanceof HTMLInputElement)) continue
+      const field = fields.find((entry) => entry.name === name)
       if (typeof value === 'boolean') input.checked = value
-      else input.value = value
+      // Samples and presets are written in ugnot; a GNOT field shows them in GNOT.
+      else input.value = field && inGnot(field, read) && /^[0-9]+$/.test(value) ? gnotText(value) : value
     }
     updateForm()
   }
@@ -467,24 +507,24 @@ export function ActionDialog({
   function renderField(field: Field) {
     const id = `${fieldId}-${field.name}`
     const value = (fieldValues[field.name] ?? field.defaultValue ?? '').trim()
-    const unit = assetField
-      ? (fieldValues[assetField.name] ?? assetField.defaultValue ?? '').trim()
-      : field.unit ?? 'ugnot'
+    const unit = unitOf(field, (name) => fieldValues[name])
+    const gnot = inGnot(field, (name) => fieldValues[name])
     let preview: string | undefined
-    if (field.kind === 'amount' && unit === 'ugnot' && isNonNegativeInt64(value)) preview = formatGnot(value)
+    if (field.kind === 'amount' && unit === 'ugnot' && !gnot && isNonNegativeInt64(value)) preview = formatGnot(value)
     if (field.kind === 'blocks' && isPositiveInt64(value)) preview = `${formatBlocksDuration(value)} at ~2.5s/block`
+    const limit = (amount: string) => (gnot ? formatGnot(amount) : `${formatAmount(amount)} ${unit}`)
 
     return (
-      <label className="form-field" key={field.name}>
-        <span id={`${id}-label`}>{field.label}</span>
+      <label className="form-field" key={`${field.name}:${gnot ? 'gnot' : 'raw'}`}>
+        <span id={`${id}-label`}>{gnot ? gnotLabel(field.label) : field.label}</span>
         <input
           aria-labelledby={`${id}-label`}
           aria-describedby={preview ? `${id}-preview` : undefined}
           name={field.name}
-          defaultValue={field.defaultValue}
+          defaultValue={gnot && field.defaultValue && /^[0-9]+$/.test(field.defaultValue) ? gnotText(field.defaultValue) : field.defaultValue}
           required={!field.optional}
           disabled={busy}
-          inputMode={field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'}
+          inputMode={gnot ? 'decimal' : field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'}
           maxLength={fieldLengths[field.kind] ?? 19}
           spellCheck={false}
           autoCapitalize="off"
@@ -492,10 +532,10 @@ export function ActionDialog({
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
         {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
-        {field.min && <small className="muted">Minimum {formatAmount(field.min)}{field.kind === 'blocks' && ' blocks'}</small>}
+        {field.min && <small className="muted">Minimum {field.kind === 'amount' ? limit(field.min) : formatAmount(field.min)}{field.kind === 'blocks' && ' blocks'}</small>}
         {field.max && (
           <small className="muted">
-            Maximum {formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : field.kind === 'amount' ? ` ${unit}` : ''}
+            Maximum {field.kind === 'amount' ? limit(field.max) : <>{formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : ''}</>}
           </small>
         )}
       </label>
@@ -508,7 +548,7 @@ export function ActionDialog({
     setError('')
     try {
       const call = action.prepare(
-        readFields(new FormData(event.currentTarget), action.fields ?? []),
+        readFields(chainForm(new FormData(event.currentTarget)), action.fields ?? []),
       )
       pending.current = true
       setBusy(true)
@@ -561,14 +601,14 @@ export function ActionDialog({
       <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
-            {action.title === 'Create a program'
-              ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample program settings' : 'Fill sample caps and block windows'
+            {action.title === 'Create a fund'
+              ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample settings' : 'Fill sample budgets and timing'
               : fields.length === 1 && fields[0].unit === 'ugnot' ? 'Use 1 test GNOT' : 'Fill sample amounts'}
           </button>
         )}
         {action.presets?.length ? (
-          <div className="action-presets" role="group" aria-label="Policy presets">
-            <p className="label-mono" aria-hidden="true">Policy presets</p>
+          <div className="action-presets" role="group" aria-label="Team presets">
+            <p className="label-mono" aria-hidden="true">Team presets</p>
             <div className="dialog-shortcuts">
               {action.presets.map(({ id, label, lane, path, periodCap, itemCap, canBreachFloor }) => (
                 <button

@@ -181,6 +181,764 @@
   margin-bottom: 0.25rem;
 }
 
+/* How money moves: the fund's loop in four stations. A coin walks the rail from one to the next and each station
+   lights up as it arrives, so the direction of money reads before any label does. */
+.flow {
+  --flow-icon: 2.75rem;
+  display: grid;
+  gap: 1rem;
+}
+.flow-note {
+  font-size: 0.8rem;
+}
+.flow-track {
+  position: relative;
+}
+.flow-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-step {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-inline: 0.65rem;
+  text-align: center;
+}
+/* The rail between two stations, drawn from one icon's edge to the next. */
+.flow-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--flow-icon) / 2 - 1px);
+  left: calc(50% + var(--flow-icon) / 2 + 0.4rem);
+  width: calc(100% - var(--flow-icon) - 0.8rem);
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--border) 0 6px, transparent 6px 11px);
+}
+.flow-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: var(--flow-icon);
+  height: var(--flow-icon);
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-tint);
+  color: var(--primary);
+  animation: flow-arrive 8s ease-out infinite;
+  animation-delay: calc(var(--step) * 2s);
+}
+.flow-text {
+  display: grid;
+  gap: 0.2rem;
+}
+.flow-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-size: 0.975rem;
+  font-weight: 600;
+}
+.flow-number {
+  display: inline-grid;
+  width: 1.15rem;
+  height: 1.15rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ws-tint);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.flow-who {
+  max-width: 17rem;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.flow-metric {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.15rem 0.35rem;
+  font-size: 0.8rem;
+}
+.flow-metric strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.flow-metric .coin-amount {
+  font-weight: 600;
+}
+.flow-link {
+  font-size: 0.78rem;
+}
+.flow-coin {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--flow-icon) / 2);
+  left: 12.5%;
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% -50%;
+  animation: flow-coin 8s ease-in-out infinite;
+}
+.flow-coin .gnot-coin {
+  width: 100%;
+  height: 100%;
+}
+/* Four hops of two seconds: leave a station, cross the rail, land in the next one as it lights up. */
+@keyframes flow-coin {
+  0%, 5% { left: 12.5%; opacity: 0; scale: 0.4; }
+  9%, 21% { opacity: 1; scale: 1; }
+  25%, 30% { left: 37.5%; opacity: 0; scale: 0.4; }
+  34%, 46% { opacity: 1; scale: 1; }
+  50%, 55% { left: 62.5%; opacity: 0; scale: 0.4; }
+  59%, 71% { opacity: 1; scale: 1; }
+  75%, 100% { left: 87.5%; opacity: 0; scale: 0.4; }
+}
+@keyframes flow-arrive {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 35%, transparent); scale: 1; }
+  3% { scale: 1.1; }
+  9% { box-shadow: 0 0 0 0.7rem transparent; scale: 1; }
+  100% { box-shadow: 0 0 0 0 transparent; scale: 1; }
+}
+
+/* People behind a step, as overlapping gnomes. */
+.people {
+  display: inline-flex;
+  align-items: center;
+}
+.people-face {
+  display: inline-grid;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 0 0 2px var(--card);
+}
+.people-face + .people-face {
+  margin-inline-start: -0.5rem;
+}
+.people-more {
+  margin-inline-start: 0.35rem;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+/* Plan: the spreadsheet a treasurer would keep, with each line following its request on Onyx. */
+.plan-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 1rem;
+  border-radius: calc(var(--radius-card) - 0.4rem);
+  background: var(--brand-tint);
+}
+.plan-banner[data-source='link'] {
+  background: color-mix(in srgb, var(--pending) 12%, var(--card));
+}
+.plan-banner p {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.plan-banner-icon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--primary);
+}
+.plan-banner .quiet-link {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.plan-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.plan-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.25rem;
+  font-size: 0.8rem;
+}
+.plan-saved > svg {
+  color: var(--success);
+}
+.plan-notice {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--primary);
+  font-size: 0.85rem;
+  animation: plan-in 260ms var(--ease);
+}
+.plan-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.1rem;
+  padding-inline: 0.9rem 0.4rem;
+  border-radius: 999px;
+  background: var(--ws-tint);
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  font-weight: 500;
+  transition:
+    background-color 180ms var(--ease),
+    color 180ms var(--ease);
+}
+.plan-chip:hover {
+  background: var(--ws-tint-hover);
+  color: var(--foreground);
+}
+.plan-chip[aria-pressed='true'] {
+  background: var(--foreground);
+  color: var(--card);
+}
+.plan-chip-count {
+  display: inline-grid;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  place-items: center;
+  padding-inline: 0.3rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.plan-summary {
+  display: grid;
+  gap: 0.9rem;
+}
+.plan-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+.plan-tile {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: calc(var(--radius-card) - 0.6rem);
+  background: var(--ws-tint);
+}
+.plan-tile dt {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+.plan-tile dd {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.plan-tile-icon {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--primary);
+}
+.plan-tile[data-tile='asked'] .plan-tile-icon {
+  color: var(--warning);
+}
+.plan-tile[data-tile='paid'] .plan-tile-icon {
+  color: var(--success);
+}
+.plan-tile[data-tile='to-ask'] .plan-tile-icon {
+  color: var(--muted-foreground);
+}
+.plan-progress {
+  display: flex;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ws-tint);
+}
+.plan-progress > span {
+  transition: width 450ms var(--ease);
+}
+.plan-progress-paid {
+  background: var(--success);
+}
+.plan-progress-asked {
+  background: color-mix(in srgb, var(--warning) 70%, transparent);
+}
+.plan-fit {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.plan-fit > svg {
+  flex: none;
+  margin-top: 0.1rem;
+  color: var(--success);
+}
+.plan-fit strong {
+  color: var(--foreground);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.plan-fit[data-short],
+.plan-fit[data-short] > svg {
+  color: var(--warning);
+}
+
+.plan-team {
+  display: grid;
+  gap: 0.75rem;
+}
+.plan-team-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(12rem, 17rem);
+  align-items: center;
+  gap: 0.85rem;
+}
+.plan-team-name {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+}
+.plan-team-name h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.plan-team-name small {
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+.plan-team-budget {
+  display: grid;
+  justify-items: end;
+  gap: 0.35rem;
+  text-align: right;
+}
+.plan-team-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.15rem 0.4rem;
+}
+.plan-team-figures > .coin-amount {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.plan-team-figures small {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+}
+.plan-team-figures small .gnot-coin {
+  display: none;
+}
+.plan-team-budget[data-over] .policy-meter {
+  --meter-color: var(--warning);
+}
+.plan-over {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--warning);
+  font-size: 0.75rem;
+}
+
+.plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.plan-table th {
+  padding: 0 0.5rem 0.4rem;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.plan-table th.plan-num {
+  text-align: right;
+}
+.plan-table td {
+  padding: 0.3rem 0.2rem;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+.plan-row {
+  animation: plan-in 280ms var(--ease) both;
+}
+.plan-what {
+  width: 34%;
+}
+.plan-who {
+  width: 19%;
+}
+.plan-when {
+  width: 14%;
+}
+.plan-amount {
+  width: 15%;
+}
+.plan-input {
+  width: 100%;
+  min-width: 0;
+  height: 2.15rem;
+  padding: 0 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  transition:
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease);
+}
+.plan-input:not([readonly]):not(:disabled):hover {
+  background: var(--ws-tint);
+}
+.plan-input:focus {
+  border-color: var(--ring);
+  outline: none;
+  background: var(--card);
+}
+.plan-input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.75;
+}
+select.plan-input {
+  cursor: pointer;
+}
+select.plan-input:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.plan-what .plan-input {
+  font-weight: 500;
+}
+.plan-who-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.plan-who-cell .gnome-avatar {
+  flex: none;
+  margin-left: 0.3rem;
+}
+.plan-who-blank {
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-left: 0.3rem;
+  place-items: center;
+  border: 1px dashed var(--border);
+  border-radius: 50%;
+  color: var(--muted-foreground);
+}
+.plan-amount-field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+.plan-amount-field .gnot-coin {
+  flex: none;
+  font-size: 1rem;
+}
+.plan-amount-field .plan-input {
+  max-width: 9rem;
+  padding-inline: 0.45rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+.plan-amount-unit {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+}
+.plan-amount-field[data-invalid] .plan-input {
+  border-color: var(--warning);
+}
+.plan-amount-error {
+  display: block;
+  color: var(--warning);
+  font-size: 0.72rem;
+  text-align: right;
+}
+.plan-state {
+  white-space: nowrap;
+}
+.plan-request {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: -0.45rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 999px;
+  transition: background-color 150ms var(--ease);
+}
+.plan-request:hover {
+  background: var(--ws-tint);
+}
+.plan-request .mono {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+.plan-actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+.plan-actions > * {
+  vertical-align: middle;
+}
+.plan-check {
+  margin-right: 0.35rem;
+  font-size: 0.8rem;
+}
+.plan-ask {
+  margin-right: 0.15rem;
+}
+.plan-remove {
+  opacity: 0.5;
+}
+.plan-row:hover .plan-remove,
+.plan-remove:focus-visible {
+  opacity: 1;
+}
+.plan-empty {
+  padding: 0.35rem 0.25rem;
+  font-size: 0.85rem;
+}
+.plan-add {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.plan-lede {
+  margin-top: -0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.plan-unplanned-list {
+  display: grid;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-unplanned-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+.plan-unplanned-name {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+  text-align: left;
+}
+.plan-unplanned-name strong {
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-unplanned-name small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.plan-unplanned-name:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plan-unplanned-amount {
+  font-weight: 600;
+  text-align: right;
+}
+
+.plan-how {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+.plan-how > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.95rem 1rem;
+  border-radius: calc(var(--radius-card) - 0.5rem);
+  background: var(--ws-tint);
+}
+.plan-how svg {
+  margin-top: 0.1rem;
+  color: var(--primary);
+}
+.plan-how p {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.plan-how strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.plan-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.plan-columns span {
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--ws-tint);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.plan-columns-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.plan-paste {
+  width: 100%;
+  min-height: 9rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--card);
+  color: inherit;
+  font: 0.8rem/1.5 var(--font-mono);
+  resize: vertical;
+  tab-size: 14;
+}
+.plan-paste:focus {
+  border-color: var(--ring);
+  outline: none;
+}
+.plan-problems {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.plan-import-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+@keyframes plan-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* A team's approval path: requester, deciders, payee, with an arrow between each. */
+.team-path {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.team-path li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.3rem;
+  padding: 0.75rem 0.5rem 0.7rem;
+  border-radius: calc(var(--radius-card) - 0.6rem);
+  background: var(--ws-tint);
+  text-align: center;
+}
+.team-path li + li::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -0.5rem;
+  width: 0.5rem;
+  height: 2px;
+  background: var(--border);
+}
+.team-path strong {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.team-path small {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.team-path-payee {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-tint);
+  color: var(--primary);
+}
+
 /* Sections with a heading outside a panel */
 .dash-section {
   display: grid;
@@ -266,6 +1024,15 @@
 }
 .dash-team-left .coin-gnot {
   font-size: 1.45rem;
+}
+.dash-team-why {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+/* The fund, not the team's own budget, is what limits it: worth noticing. */
+.dash-team-why[data-limited] {
+  color: var(--warning);
 }
 .dash-team-facts {
   display: flex;
@@ -442,6 +1209,15 @@
 .dash-member dt {
   display: flex;
   align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.dash-member dt .gnome-avatar {
+  flex: none;
+}
+.dash-member-role {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.15rem 0.5rem;
   min-width: 0;
@@ -540,6 +1316,101 @@
   animation: refresh-spin 0.9s linear infinite;
 }
 
+@media (max-width: 900px) {
+  /* The plan stacks into one card per line: what on top, then who and how much, then when and where it is. */
+  .plan-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .plan-how {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plan-team-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .plan-team-budget {
+    grid-column: 1 / -1;
+    justify-items: start;
+    text-align: left;
+  }
+  .plan-team-figures {
+    justify-content: flex-start;
+  }
+  .plan-table thead {
+    display: none;
+  }
+  .plan-table,
+  .plan-table tbody {
+    display: block;
+  }
+  .plan-row {
+    display: grid;
+    grid-template-areas:
+      'what what'
+      'who amount'
+      'when state'
+      'actions actions';
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.15rem 0.5rem;
+    padding: 0.55rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .plan-table td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .plan-what {
+    grid-area: what;
+  }
+  .plan-who {
+    grid-area: who;
+  }
+  .plan-when {
+    grid-area: when;
+  }
+  .plan-amount {
+    grid-area: amount;
+  }
+  .plan-state {
+    grid-area: state;
+    align-self: center;
+    justify-self: end;
+  }
+  .plan-actions {
+    display: flex;
+    grid-area: actions;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+  }
+  .plan-actions:empty {
+    display: none;
+  }
+  .plan-unplanned-row {
+    grid-template-areas:
+      'tile name amount'
+      'tile state add';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.35rem 0.75rem;
+  }
+  .plan-unplanned-row > :first-child {
+    grid-area: tile;
+    align-self: start;
+  }
+  .plan-unplanned-name {
+    grid-area: name;
+  }
+  .plan-unplanned-row > .status {
+    grid-area: state;
+  }
+  .plan-unplanned-amount {
+    grid-area: amount;
+  }
+  .plan-unplanned-row > .button {
+    grid-area: add;
+  }
+}
 @media (max-width: 1100px) {
   .dash-overview-grid,
   .dash-settings-grid,
@@ -548,6 +1419,52 @@
   }
 }
 @media (max-width: 640px) {
+  /* On a phone the stations stack: icon on the left, the rail running down between them. */
+  .flow {
+    --flow-icon: 2.5rem;
+  }
+  .flow-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-step {
+    grid-template-columns: var(--flow-icon) minmax(0, 1fr);
+    justify-items: start;
+    column-gap: 0.85rem;
+    row-gap: 0.4rem;
+    padding: 0 0 1.1rem;
+    text-align: left;
+  }
+  .flow-step:last-child {
+    padding-bottom: 0;
+  }
+  .flow-step > :not(.flow-icon) {
+    grid-column: 2;
+  }
+  .flow-icon {
+    grid-row: 1 / span 4;
+  }
+  .flow-step:not(:last-child)::after {
+    top: calc(var(--flow-icon) + 0.35rem);
+    bottom: 0.35rem;
+    left: calc(var(--flow-icon) / 2 - 1px);
+    width: 2px;
+    height: auto;
+    background: repeating-linear-gradient(180deg, var(--border) 0 6px, transparent 6px 11px);
+  }
+  .flow-title,
+  .flow-metric {
+    justify-content: start;
+  }
+  .flow-coin {
+    display: none;
+  }
+  .plan-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .plan-banner > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
   .dash-facts {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -570,6 +1487,17 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .flow-coin {
+    display: none;
+  }
+  .flow-icon,
+  .plan-row,
+  .plan-notice {
+    animation: none;
+  }
+  .plan-progress > span {
+    transition: none;
+  }
   .dash-team-card,
   .dash-team-arrow,
   .dash-attention-row {

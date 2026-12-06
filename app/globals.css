@@ -592,22 +592,41 @@ body {
 .ledger-funded dd {
   font-size: clamp(1.1rem, 2.5vw, 1.65rem);
 }
+/* A block, so the text-align around an amount places its coin and figure. */
 .coin-amount {
-  display: grid;
-  gap: 0.22rem;
+  display: block;
   min-width: 0;
   line-height: 1.18;
   overflow-wrap: anywhere;
 }
 .coin-gnot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.035em;
 }
-.coin-ugnot {
-  color: var(--muted-foreground);
-  font-size: 0.72rem;
+.coin-unit {
+  font-size: 0.72em;
+  font-weight: 560;
   letter-spacing: 0;
+  opacity: 0.72;
+}
+.gnot-coin {
+  width: 0.95em;
+  height: 0.95em;
+  flex: none;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.18));
+}
+.ledger-available .gnot-coin,
+.dash-budget-left .gnot-coin {
+  width: 0.78em;
+  height: 0.78em;
+}
+.gnome-avatar {
+  flex: none;
+  border-radius: 50%;
 }
 .allocation-available {
   --segment: var(--allocation-available);
@@ -1883,4 +1902,9 @@ button.policy-row:active {
     opacity: 0;
     translate: 0 0.9rem;
   }
+}
+
+/* The legend's dots already say what each amount is, so its figures go without a coin. */
+.allocation-legend .gnot-coin {
+  display: none;
 }

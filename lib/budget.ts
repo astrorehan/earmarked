@@ -44,13 +44,13 @@ export const POLICIES = {
   maintenance: {
     title: 'Maintenance',
     item: 'Milestone',
-    rule: '2 of 3 reviewer votes',
+    rule: '2 of 3 approvers say yes',
     color: 'violet',
   },
   reimbursements: {
     title: 'Reimbursements',
     item: 'Expense',
-    rule: 'Finance officer approval',
+    rule: 'The finance approver decides',
     color: 'amber',
   },
 } as const
@@ -69,9 +69,9 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
   const title = lane.replace(/(?:^|[-_])[a-z]/g, (part) => `${part.length > 1 ? ' ' : ''}${part.at(-1)!.toUpperCase()}`)
   if (isLane(kind)) return { ...POLICIES[kind], title }
   if (kind === 'optimistic') {
-    return { title, item: 'Proposal', rule: 'Guardian veto during the challenge window', color: 'green' }
+    return { title, item: 'Proposal', rule: 'Paid unless a guardian blocks it in time', color: 'green' }
   }
-  return { title, item: 'Reservation', rule: 'Custom policy', color: 'slate' }
+  return { title, item: 'Reservation', rule: 'Its own custom rule', color: 'slate' }
 }
 
 export type Ledger = {
@@ -329,16 +329,16 @@ export type ProofDetails = {
 }
 
 export const AMOUNT_STATES = {
-  available: { label: 'Available', color: 'green' },
-  reserved: { label: 'Reserved', color: 'violet' },
-  claimable: { label: 'Claimable', color: 'amber' },
-  paid: { label: 'Paid', color: 'slate' },
+  available: { label: 'Free to spend', color: 'green' },
+  reserved: { label: 'Waiting for approval', color: 'violet' },
+  claimable: { label: 'Ready to collect', color: 'amber' },
+  paid: { label: 'Paid out', color: 'slate' },
 } as const
 
 export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
   draft: 'Draft',
   active: 'Active',
-  issuance_closed: 'Issuance closed',
+  issuance_closed: 'Not taking requests',
   closed: 'Closed',
   reserved: 'Reserved',
   approved: 'Approved',

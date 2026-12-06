@@ -114,9 +114,9 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const checkedAmount = result?.amount ?? amount
   const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
   const closed = !policy?.registered
-    ? 'This policy needs setup.'
+    ? 'This team needs setting up.'
     : program.status !== 'active'
-      ? 'This program is closed to new reservations.'
+      ? 'This fund no longer takes requests.'
       : undefined
   // A closed lane fits no amount, so the binding limit is not the reason. Say what the meters still show instead.
   const description = closed
@@ -196,7 +196,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {!policy && (
             <p role="status" className="form-error">
               {selected && <>Team “{selected}” is unavailable. </>}
-              {policies.length ? 'Choose an existing team.' : 'This program has no spending teams.'}
+              {policies.length ? 'Choose an existing team.' : 'This fund has no teams yet.'}
             </p>
           )}
           {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}, up to {formatAmount(MAX_INT64.toString())}.</p>}

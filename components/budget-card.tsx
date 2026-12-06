@@ -10,6 +10,7 @@ import {
   type PolicyKind,
   type PolicyLane,
 } from '@/lib/budget'
+import { GnotCoin } from './coin'
 import { Icon, PolicyTile, Status } from './ui'
 
 export function Amount({ value, className = '' }: { value: string; className?: string }) {
@@ -21,16 +22,16 @@ export function Amount({ value, className = '' }: { value: string; className?: s
   )
 }
 
+/** An amount as people read it: GNOT with its coin. The exact ugnot figure stays in the tooltip. */
 export function CoinAmount({ value, unit = 'ugnot', className = '' }: { value: string; unit?: string; className?: string }) {
-  const raw = formatAssetAmount(value, unit)
+  if (unit !== 'ugnot') return <span className={`coin-amount ${className}`}>{formatAssetAmount(value, unit)}</span>
+  const number = formatGnot(value).replace(/ GNOT$/, '')
   return (
-    <span className={`coin-amount ${className}`}>
-      {unit === 'ugnot' ? (
-        <>
-          <span className="coin-gnot">{formatGnot(value)}</span>
-          <span className="coin-ugnot mono">{raw}</span>
-        </>
-      ) : raw}
+    <span className={`coin-amount ${className}`} title={`${formatAmount(value)} ugnot`}>
+      <span className="coin-gnot">
+        <GnotCoin />
+        <span>{number} <span className="coin-unit">GNOT</span></span>
+      </span>
     </span>
   )
 }
@@ -47,8 +48,8 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
   if (floor > 0n) {
     const protectedAmount = available < floor ? available : floor
     allocations.splice(0, 1,
-      { state: 'available', label: 'Available (free)', value: String(available - protectedAmount) },
-      { state: 'reserve-floor', label: 'Protected reserve floor', value: String(protectedAmount) },
+      { state: 'available', label: 'Free to spend', value: String(available - protectedAmount) },
+      { state: 'reserve-floor', label: 'Emergency reserve', value: String(protectedAmount) },
     )
   }
 
@@ -56,7 +57,7 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
     <div className="ledger">
       <dl className="ledger-balances">
         <div className="ledger-available">
-          <dt className="label-mono">{floor > 0n ? 'Available balance' : 'Available to reserve'}</dt>
+          <dt className="label-mono">Available now</dt>
           <dd><CoinAmount value={balance.available} unit={unit} /></dd>
         </div>
         <div className="ledger-funded">
@@ -65,7 +66,7 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
         </div>
       </dl>
       <div className="ledger-allocation">
-        <p className="label-mono">Treasury allocation</p>
+        <p className="label-mono">Where the money is</p>
         <div className="allocation-bar" aria-hidden>
           {allocations.map(({ state, value }) => {
             const share = funded > 0 ? (100 * Number(value)) / funded : 0
@@ -87,7 +88,7 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
         </dl>
         {floor > available && (
           <p className="ledger-floor-target muted">
-            Reserve floor target {unit === 'ugnot' ? formatGnot(String(floor)) : formatAssetAmount(String(floor), unit)}
+            Emergency reserve target {unit === 'ugnot' ? formatGnot(String(floor)) : formatAssetAmount(String(floor), unit)}
           </p>
         )}
       </div>

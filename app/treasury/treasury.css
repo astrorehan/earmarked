@@ -279,7 +279,7 @@
   translate: 2px 0;
 }
 .activity-amount {
-  display: grid;
+  display: block;
   min-width: 0;
   grid-area: amount;
   text-align: right;

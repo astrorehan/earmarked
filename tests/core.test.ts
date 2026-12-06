@@ -255,7 +255,7 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
   assert.equal(gnokeyCommand(call, sponsor),
     `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func CreateProgram -args 'Director'"'"'s relief fund' -args 100000 -args 300 -args 1800 -args 100 -gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot -broadcast=true ${sponsor}`)
   assert.deepEqual(prepare(create, { reserveFloor: '0', ...schedule }).args, ['', '0', '300', '1800', '100'])
-  assert.throws(() => prepare(create, { reserveFloor: '-1', ...schedule }), /reserve floor/i)
+  assert.throws(() => prepare(create, { reserveFloor: '-1', ...schedule }), /emergency reserve/i)
 
   const add = addPolicy(draft)
   const sample = new FormData()
@@ -269,8 +269,8 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
   })
   assert.match(gnokeyCommand(policy, sponsor), /-func AddPolicy -args 12 -args emergency .* -args 250 -args 100 -args true /)
   assert.equal(prepare(add, settings).args.at(-1), 'false')
-  assert.throws(() => prepare(add, { ...settings, itemCap: '251' }), /item cap/)
-  assert.throws(() => prepare(addPolicy(program), settings), /unused lane/)
+  assert.throws(() => prepare(add, { ...settings, itemCap: '251' }), /limit per request/)
+  assert.throws(() => prepare(addPolicy(program), settings), /team name that is not used/)
 })
 
 test('standard policy setup returns the applicable v3 draft calls in preset order', () => {
@@ -375,7 +375,7 @@ test('v3 Configure and role rotation calls use lane aliases and the contract sea
   const roles = { proposer: sponsor, guardian1: reviewer1, guardian2: reviewer2, challengeBlocks: '20' }
   assert.deepEqual(prepare(configure, roles).args, ['12', 'emergency', sponsor, reviewer1, reviewer2, '20'])
   assert.throws(() => prepare(configure, { ...roles, challengeBlocks: '99' }), /at most 98/)
-  assert.throws(() => prepare(configure, { ...roles, guardian2: reviewer1 }), /distinct address/)
+  assert.throws(() => prepare(configure, { ...roles, guardian2: reviewer1 }), /different address/)
 
   const reviewer = prepare(rotateReviewer(program, 'repairs'), { index: '0', reviewer: reviewer3 })
   assert.equal(reviewer.method, 'RotateReviewer')
@@ -410,7 +410,7 @@ test('v3 submissions omit a manual item ID and accept a public memo up to 80 UTF
   assert.throws(() => prepare(propose, { ...fields, hold: '20' }), /at least 21/)
   const expense = submitItem(program, 'reimbursements', finance)
   assert.equal(prepare(expense, fields).method, 'SubmitExpense')
-  assert.throws(() => prepare(expense, { ...fields, recipient: finance }), /other than the finance officer/)
+  assert.throws(() => prepare(expense, { ...fields, recipient: finance }), /other than the finance approver/)
 })
 
 test('the expense storage estimate is available before signing on the measured Onyx realm', () => {

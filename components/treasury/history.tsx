@@ -8,6 +8,7 @@ import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import {
   findPolicy,
   formatAmount,
+  formatGnot,
   isNonNegativeInt64,
   knownPolicyKind,
   percentageOf,
@@ -30,40 +31,44 @@ import { useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
 
 const eventLabels: Record<string, string> = {
-  ProgramCreated: 'Program created',
-  PolicyAdded: 'Policy added',
-  PolicyRegistered: 'Policy configured',
-  MaintenanceConfigured: 'Maintenance roles assigned',
-  ReimbursementsConfigured: 'Reimbursements roles assigned',
-  ProgramOpened: 'Program opened and funded',
-  ProgramFunded: 'Funds added',
-  ReserveFloorUpdated: 'Reserve floor updated',
-  Reserved: 'Funds reserved',
+  ProgramCreated: 'Fund created',
+  PolicyAdded: 'Team added',
+  PolicyRegistered: 'Team set up',
+  MaintenanceConfigured: 'People assigned',
+  ReimbursementsConfigured: 'People assigned',
+  ProgramOpened: 'Fund opened with money',
+  ProgramFunded: 'Money added',
+  ReserveFloorUpdated: 'Emergency reserve changed',
+  Reserved: 'Money set aside for a request',
   Approved: 'Payment approved',
-  Rejected: 'Reservation rejected',
-  Expired: 'Reservation expired',
-  Canceled: 'Reservation canceled',
-  MilestoneSubmitted: 'Milestone evidence committed',
-  ExpenseSubmitted: 'Expense evidence committed',
-  MilestoneVote: 'Reviewer voted',
-  MilestoneDeadlocked: 'Milestone vote deadlocked',
-  ReviewerRotated: 'Reviewer reassigned',
+  Rejected: 'Request turned down',
+  Expired: 'Request ran out of time',
+  Canceled: 'Request canceled',
+  MilestoneSubmitted: 'Milestone receipt filed',
+  ExpenseSubmitted: 'Expense receipt filed',
+  MilestoneVote: 'Approver said yes',
+  MilestoneDeadlocked: 'Milestone vote is stuck',
+  ReviewerRotated: 'Approver replaced',
   ExpenseDecided: 'Finance decision recorded',
-  RolesRotated: 'Reimbursement roles reassigned',
-  OptimisticConfigured: 'Optimistic roles assigned',
-  OptimisticProposed: 'Proposal submitted',
-  OptimisticVetoed: 'Proposal vetoed',
-  OptimisticSettled: 'Proposal settled',
-  GuardianRotated: 'Guardian reassigned',
-  IssuanceClosed: 'Issuance closed',
-  ProgramClosed: 'Program finalized',
-  ProgramPruned: 'Program pruned',
-  Withdrawn: 'Payment withdrawn',
+  RolesRotated: 'People replaced',
+  OptimisticConfigured: 'People assigned',
+  OptimisticProposed: 'Proposal filed',
+  OptimisticVetoed: 'Proposal blocked',
+  OptimisticSettled: 'Proposal finalized',
+  GuardianRotated: 'Guardian replaced',
+  IssuanceClosed: 'Fund stopped taking requests',
+  ProgramClosed: 'Fund finalized',
+  ProgramPruned: 'Fund archived',
+  Withdrawn: 'Payment collected',
 }
 
+/** Events a policy realm emits for whichever team uses it, so the team's own name says which one. */
+const teamEvents = new Set(['MaintenanceConfigured', 'ReimbursementsConfigured', 'OptimisticConfigured', 'RolesRotated', 'PolicyAdded', 'PolicyRegistered'])
+
 function eventLabel(event: HistoryEvent) {
-  if (event.type === 'Withdrawn' && event.lane === 'refund') return 'Sponsor refund withdrawn'
-  return eventLabels[event.type] ?? event.type
+  if (event.type === 'Withdrawn' && event.lane === 'refund') return 'Leftover collected by the treasurer'
+  const label = eventLabels[event.type] ?? event.type
+  return teamEvents.has(event.type) && event.lane && event.lane !== 'refund' ? `${policyInfo(event.lane).title}: ${label.toLowerCase()}` : label
 }
 
 function actorRole(event: HistoryEvent, program: Program, roles: ProgramRoles) {
@@ -76,16 +81,15 @@ function actorRole(event: HistoryEvent, program: Program, roles: ProgramRoles) {
   const reimbursements = kind === 'reimbursements' ? laneRoles : roles.reimbursements
   const reviewer = maintenance?.reviewers.indexOf(actor) ?? -1
   const finance = actor === reimbursements?.reviewers[0]
-  if (type === 'MilestoneVote' && reviewer >= 0) return `Reviewer ${reviewer + 1}`
-  if (type === 'ExpenseDecided' && finance) return 'Finance officer'
+  if (type === 'MilestoneVote' && reviewer >= 0) return `Approver ${reviewer + 1}`
+  if (type === 'ExpenseDecided' && finance) return 'Finance approver'
   if (type === 'OptimisticVetoed' || type === 'GuardianRotated') return 'Guardian'
-  if (type === 'OptimisticProposed' || type === 'OptimisticConfigured') return 'Proposer'
-  if (type === 'Withdrawn' || type === 'Reserved') return lane === 'refund' ? 'Sponsor' : 'Recipient'
-  if (actor === program.sponsor) return 'Sponsor'
-  if (actor === maintenance?.submitter) return 'Coordinator'
-  if (actor === reimbursements?.submitter) return 'Clerk'
-  if (reviewer >= 0) return `Reviewer ${reviewer + 1}`
-  if (finance) return 'Finance officer'
+  if (type === 'OptimisticProposed' || type === 'OptimisticConfigured') return 'Requester'
+  if (type === 'Withdrawn' || type === 'Reserved') return lane === 'refund' ? 'Treasurer' : 'Payee'
+  if (actor === program.sponsor) return 'Treasurer'
+  if (actor === maintenance?.submitter || actor === reimbursements?.submitter) return 'Requester'
+  if (reviewer >= 0) return `Approver ${reviewer + 1}`
+  if (finance) return 'Finance approver'
 }
 
 function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
@@ -260,9 +264,9 @@ export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: 
 }
 
 function capLabel({ periodCap, capBasis }: LaneUsage, unit: string) {
-  const cap = formatAssetAmount(periodCap, unit)
-  if (capBasis === 'changed') return `of ${cap}, the cap at the start of the period`
-  if (capBasis === 'current') return `of ${cap}, the current cap. The cap for this period could not be confirmed.`
+  const cap = unit === 'ugnot' ? formatGnot(periodCap) : formatAssetAmount(periodCap, unit)
+  if (capBasis === 'changed') return `of ${cap}, the budget when the period started`
+  if (capBasis === 'current') return `of ${cap}, today's budget. The budget for that period could not be confirmed.`
   return `of ${cap}`
 }
 
@@ -272,9 +276,9 @@ function PeriodStatusNote({ report }: { report: PeriodReport }) {
   const message = {
     recorded: undefined,
     empty: `No usage was charged to period ${report.period}.`,
-    future: `Period ${report.period} has not started. The program is in period ${report.currentPeriod}.`,
-    pruned: 'The usage records for this program were pruned, so usage for this period is unknown. ' +
-      'Onyx returns zero for pruned periods. The ledger totals and transaction history still show every payout.',
+    future: `Period ${report.period} has not started. The fund is in period ${report.currentPeriod}.`,
+    pruned: 'The old records for this fund were cleared, so spending for this period is unknown. ' +
+      'Onyx returns zero for cleared periods. The totals and the transaction history still show every payout.',
   }[report.status]
   return (
     <div className="period-status" data-status={report.status}>
@@ -307,9 +311,9 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
   }
 
   return (
-    <Dialog title="Period usage" onClose={onClose}>
+    <Dialog title="Spending by period" onClose={onClose}>
       <p className="dialog-intro">
-        Usage includes reservations and approved payments charged to their original period.
+        What each team used of its budget in one period. Money still waiting for approval counts too.
       </p>
       <form className="period-picker" onSubmit={submit}>
         <label className="form-field">
@@ -365,7 +369,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
                   />
                   {row.capBasis !== 'changed' && (
                     <p className="muted">
-                      <Amount value={(BigInt(cap) - BigInt(used)).toString()} /> {unit} unallocated
+                      {unit === 'ugnot' ? formatGnot((BigInt(cap) - BigInt(used)).toString()) : formatAssetAmount((BigInt(cap) - BigInt(used)).toString(), unit)} not used
                       in this period
                     </p>
                   )}

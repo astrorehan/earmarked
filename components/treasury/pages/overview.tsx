@@ -1,13 +1,16 @@
 'use client'
 
 import Link from 'next/link'
-import { LedgerOverview } from '@/components/budget-card'
+import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { explorerPath, formatAmount, realms } from '@/lib/budget'
+import { explorerPath, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { planTotals } from '@/lib/plan'
 import { programAttention } from '../attention'
+import { MoneyFlow, type FlowStep } from '../flow'
+import { usePlan } from '../plan-store'
 import { EmptyState } from '../states'
-import { useTreasury } from '../workspace'
+import { useTreasury, type Team } from '../workspace'
 import {
   AttentionList,
   NoTeams,
@@ -20,17 +23,57 @@ import {
   TeamCard,
 } from './common'
 
+/** The four steps of the fund's loop with the people and figures behind each, read from Onyx and the plan. */
+function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, planned: bigint, planSource: string, href: (path?: string) => string): FlowStep[] {
+  const { program } = workspace
+  const unit = programAssetUnit(program)
+  const requests = teams.flatMap((team) => workspace.activity[team.lane]?.items ?? [])
+  const thisPeriod = requests.filter((item) => item.period === program.period)
+  const waiting = requests.filter((item) => item.status === 'reserved').length
+  const ready = requests.filter((item) => item.status === 'approved' && !item.paid).length
+  const details = teams.map((team) => roles[team.lane]).filter((entry) => entry !== undefined)
+  return [
+    {
+      key: 'plan', icon: 'table', title: 'Plan', who: 'The treasurer sets what each team expects to spend',
+      people: [program.sponsor],
+      metric: planned > 0n
+        ? <><CoinAmount value={planned.toString()} unit={unit} /> <span>{planSource === 'example' ? 'in the example plan' : 'planned this period'}</span></>
+        : <span>No plan yet</span>,
+      href: href('/treasury/plan'), linkLabel: 'Open the plan',
+    },
+    {
+      key: 'ask', icon: 'handCoins', title: 'Ask', who: 'A team member asks for money, with a receipt',
+      people: details.map((entry) => entry.submitter),
+      metric: <span><strong>{thisPeriod.length}</strong> {thisPeriod.length === 1 ? 'request' : 'requests'} this period</span>,
+      href: href('/treasury/requests'), linkLabel: 'See requests',
+    },
+    {
+      key: 'approve', icon: 'checklist', title: 'Approve', who: "Each team's own rule decides, not one admin",
+      people: details.flatMap((entry) => entry.guardians ?? entry.reviewers),
+      metric: <span><strong>{waiting}</strong> waiting for approval</span>,
+      href: href('/treasury/teams'), linkLabel: 'Team rules',
+    },
+    {
+      key: 'collect', icon: 'wallet', title: 'Collect', who: 'The payee takes approved money straight from the fund',
+      people: requests.filter((item) => item.status === 'approved').map((item) => item.recipient),
+      metric: <><CoinAmount value={program.balance.paid} unit={unit} /> <span>paid{ready > 0 ? ` · ${ready} ready to collect` : ''}</span></>,
+      href: href('/treasury/transactions'), linkLabel: 'Payments',
+    },
+  ]
+}
+
 export function OverviewPage() {
-  const { id, release, program, teams, roles, signer, href, programActions } = useTreasury()
+  const { program, teams, roles, signer, href, programActions, programKey, workspace } = useTreasury()
   const active = program?.status === 'active'
+  const plan = usePlan(programKey, workspace, teams, roles)
   // A guest has nothing to sign here, so the check is the page's main action until a wallet brings its own.
   const checkClass = programActions.length > 0 ? 'button button-outline button-small' : 'button button-small'
   return (
     <ProgramPage
-      eyebrow={<>Program #{id} · Treasury v{release}</>}
-      title={program?.title || `Program #${id}`}
+      eyebrow="Shared fund"
+      title={program?.title || `Fund #${program?.id ?? ''}`}
       description={program && teams.length > 0
-        ? `${teams.length} ${teams.length === 1 ? 'team draws' : 'teams draw'} on one shared fund. Each team has its own approval rule and period cap.`
+        ? `One shared fund for ${teams.length} ${teams.length === 1 ? 'team' : 'teams'}. Each team has its own budget and its own way of approving spending, and everyone sees the same numbers.`
         : undefined}
       meta={<ProgramMeta />}
       actions={
@@ -47,12 +90,17 @@ export function OverviewPage() {
         const unit = programAssetUnit(workspace.program)
         const attention = programAttention(workspace, teams, roles, signer)
         const requests = recentRequests(workspace, teams)
+        const period = Number(workspace.program.period)
+        const planned = planTotals(plan.matched.lines.filter(({ line }) => line.period === period)).planned
         return (
           <div className="dash-stack">
+            {teams.length > 0 && (
+              <MoneyFlow steps={flowSteps(workspace, teams, roles, planned, plan.source, href)} />
+            )}
             <div className="dash-overview-grid">
               <section className="dashboard-panel overview-panel dash-balance" aria-labelledby="balance-title">
-                <PanelHeading id="balance-title" title="Program balance">
-                  <a href={explorerPath(realms(release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
+                <PanelHeading id="balance-title" title="Fund balance">
+                  <a href={explorerPath(realms(workspace.program.release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
                     View on Onyx <Icon name="external" size={15} />
                   </a>
                 </PanelHeading>
@@ -70,7 +118,7 @@ export function OverviewPage() {
                   limit={5}
                   empty={
                     <EmptyState icon="check" title="Nothing is waiting.">
-                      <p>No holds await a decision and nothing is ready to withdraw.</p>
+                      <p>No request needs a decision and no payment is waiting to be collected.</p>
                     </EmptyState>
                   }
                 />
@@ -78,7 +126,7 @@ export function OverviewPage() {
                   {signer ? (
                     <Link href={href('/treasury/for-me')} className="quiet-link fx-arrow">Everything waiting for you <Icon name="arrow" size={15} /></Link>
                   ) : (
-                    <Link href="/treasury/playground" className="quiet-link fx-arrow">Try each role in the playground <Icon name="arrow" size={15} /></Link>
+                    <Link href="/treasury/playground" className="quiet-link fx-arrow">Try every role in the demo <Icon name="arrow" size={15} /></Link>
                   )}
                 </div>
               </section>
@@ -87,11 +135,7 @@ export function OverviewPage() {
             <section className="dash-section" aria-labelledby="teams-title">
               <div className="dash-section-head">
                 <h2 id="teams-title">Teams</h2>
-                {teams.length > 0 && (
-                  <span className="label-mono">
-                    Period {formatAmount(workspace.program.period)} budgets
-                  </span>
-                )}
+                {teams.length > 0 && <span className="label-mono">This period</span>}
               </div>
               {teams.length > 0 ? (
                 <div className="dash-team-grid">
@@ -115,7 +159,7 @@ export function OverviewPage() {
                   <EmptyState icon="layers" title={workspace.program.pruned ? 'Request records were pruned.' : 'No requests yet.'}>
                     <p>{workspace.program.pruned
                       ? 'The final ledger is kept on Onyx. Transactions still lists every payout.'
-                      : 'Requests appear here once a team reserves funds.'}</p>
+                      : 'Requests appear here once a team asks for money.'}</p>
                   </EmptyState>
                 }
               />

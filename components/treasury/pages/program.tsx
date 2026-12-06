@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
@@ -24,30 +25,29 @@ import { Address } from '../dialog'
 import { HistoryPanel } from '../history'
 import { useTreasuryRead } from '../read'
 import { RolePreview } from '../role-preview'
-import { Sandbox } from '../sandbox'
 import { LiveSpendingCheck } from '../spending-check'
 import { EmptyState, Skeleton } from '../states'
 import { useTreasury, workspacePath } from '../workspace'
 import { AttentionList, PanelHeading, ProgramActions, ProgramMeta, ProgramPage } from './common'
 import { TeamMembers } from './teams'
 
-/** The block range in which the program could reserve funds. Onyx reports an unset close height as "0". */
-function issuance(start: string, closed: string | undefined, end: string) {
+/** How long the fund takes requests, in time. The exact blocks stay in the tooltip. Onyx reports an unset close
+ * height as "0". */
+function issuance(start: string, closed: string | undefined, end: string, height: string) {
   const closedEarly = closed && closed !== '0'
   const last = closedEarly ? closed : end
-  if (last === '0') return <>From block <span className="mono">{formatAmount(start)}</span>, open-ended</>
-  return (
-    <>
-      Blocks <span className="mono">{formatAmount(start)}</span> to <span className="mono">{formatAmount(last)}</span>
-      {closedEarly ? ' · closed by the sponsor' : ''}
-    </>
-  )
+  const blocks = last === '0' ? `From block ${formatAmount(start)}` : `Blocks ${formatAmount(start)} to ${formatAmount(last)}`
+  const text = closedEarly ? 'Closed early by the treasurer'
+    : last === '0' ? 'No end date'
+      : height !== '0' && BigInt(last) > BigInt(height) ? `For ${formatBlocksDuration((BigInt(last) - BigInt(height)).toString())} more`
+        : height !== '0' ? 'Closed' : `Until block ${formatAmount(last)}`
+  return <span title={blocks}>{text}</span>
 }
 
 /** The eyebrow on a program sub-page: the open program, since the title already names the page. */
 function useProgramEyebrow() {
   const { program, id } = useTreasury()
-  return program?.title || `Program #${id}`
+  return program?.title || `Fund #${id}`
 }
 
 export function RequestsPage() {
@@ -57,7 +57,7 @@ export function RequestsPage() {
     <ProgramPage
       eyebrow={eyebrow}
       title="Requests"
-      description="Every milestone, expense and proposal that reserved funds, by team. Open one to see its votes, evidence and payout."
+      description="Every request for money, team by team. Open one to see who approved it, its receipt and whether it was paid."
       meta={<ProgramMeta />}
       actions={program?.status === 'active' ? (
         <Link href={href('/treasury/check')} className="button button-outline button-small">
@@ -90,12 +90,12 @@ export function TransactionsPage() {
     <ProgramPage
       eyebrow={eyebrow}
       title="Transactions"
-      description="Every signed call on this program, newest first, decoded from Onyx. Open a receipt to see the bank transfer and events."
+      description="Everything anyone signed on this fund, newest first, read from Onyx. Open a receipt to see exactly what moved."
       meta={<ProgramMeta />}
       loading="Reading transactions…"
     >
       {(workspace) => (
-        <section className="dashboard-panel" aria-label="Program transactions">
+        <section className="dashboard-panel" aria-label="Fund transactions">
           <HistoryPanel
             program={workspace.program}
             revision={revision}
@@ -123,7 +123,7 @@ export function CheckPage() {
     <ProgramPage
       eyebrow={<>Spending check · {eyebrow}</>}
       title="Will it fit?"
-      description="Check an amount against a team's item cap, its period budget, the shared balance and the reserve floor. Onyx runs the same check a reservation would, without signing anything."
+      description="Try an amount before anyone asks for it. Onyx checks it against the team's limit per request, its budget for this period, what the shared fund has left and the emergency reserve, without signing anything."
       meta={<ProgramMeta />}
     >
       {(workspace) => (
@@ -147,12 +147,12 @@ export function SettingsPage() {
   return (
     <ProgramPage
       eyebrow={eyebrow}
-      title="Program settings"
-      description="The rules this program was opened with. Sensitive changes on Treasury v4 wait out the governance delay before they apply."
+      title="Fund settings"
+      description="The rules this fund was opened with. On Treasury v4, changes to them wait out a safety delay before they apply."
       meta={<ProgramMeta />}
       actions={
         <button type="button" className={sponsor ? 'button button-small' : 'button button-outline button-small'} aria-haspopup="dialog" onClick={openProgram}>
-          <Icon name="settings" size={16} /> {sponsor ? 'Manage program' : 'Program actions'}
+          <Icon name="settings" size={16} /> {sponsor ? 'Manage fund' : 'Fund details'}
         </button>
       }
     >
@@ -165,25 +165,25 @@ export function SettingsPage() {
           <div className="dash-stack">
             <div className="dash-settings-grid">
             <section className="dashboard-panel" aria-labelledby="settings-sponsor">
-              <PanelHeading id="settings-sponsor" title="Sponsor">
+              <PanelHeading id="settings-sponsor" title="Treasurer">
                 <a href={explorerPath(realms(release).treasury, current.id)} className="quiet-link" target="_blank" rel="noreferrer">
                   View on Onyx <Icon name="external" size={15} />
                 </a>
               </PanelHeading>
               <dl className="dash-facts dash-facts-list">
-                <div><dt>Address</dt><dd><Address address={current.sponsor} copyLabel="Copy sponsor address" /></dd></div>
-                {sponsorRealm && <div><dt>Sponsor realm</dt><dd><a className="quiet-link mono" href={explorerPath(sponsorRealm)} target="_blank" rel="noreferrer">{sponsorRealm.replace(/^gno\.land/, '')}</a></dd></div>}
-                {current.pendingSponsor && <div><dt>Pending sponsor</dt><dd><Address address={current.pendingSponsor} copyLabel="Copy pending sponsor address" /></dd></div>}
-                <div><dt>Status</dt><dd>{STATUS_LABELS[current.status]}{current.pruned ? ' · pruned' : ''}</dd></div>
+                <div><dt>Address</dt><dd><Address address={current.sponsor} copyLabel="Copy treasurer address" /></dd></div>
+                {sponsorRealm && <div><dt>Acts through the DAO realm</dt><dd><a className="quiet-link mono" href={explorerPath(sponsorRealm)} target="_blank" rel="noreferrer">{sponsorRealm.replace(/^gno\.land/, '')}</a></dd></div>}
+                {current.pendingSponsor && <div><dt>New treasurer, not yet accepted</dt><dd><Address address={current.pendingSponsor} copyLabel="Copy new treasurer address" /></dd></div>}
+                <div><dt>Status</dt><dd>{STATUS_LABELS[current.status]}{current.pruned ? ' · old records cleared' : ''}</dd></div>
                 {refund && (
                   <div>
-                    <dt>Sponsor refund</dt>
+                    <dt>Leftover money</dt>
                     <dd className="dash-refund">
                       <CoinAmount value={refund.amount} unit={unit} />
-                      <Status tone={refund.paid ? 'green' : 'violet'}>{refund.paid ? 'Withdrawn' : 'Ready to withdraw'}</Status>
+                      <Status tone={refund.paid ? 'green' : 'violet'}>{refund.paid ? 'Collected' : 'Ready to collect'}</Status>
                       {signer && signer === refund.recipient && !refund.paid ? (
                         <button type="button" className="button button-small" aria-haspopup="dialog" onClick={openRefund}>
-                          Withdraw refund
+                          Collect leftover
                         </button>
                       ) : (
                         <button type="button" className="quiet-link" aria-haspopup="dialog" onClick={openRefund}>
@@ -196,27 +196,27 @@ export function SettingsPage() {
               </dl>
             </section>
             <section className="dashboard-panel" aria-labelledby="settings-rules">
-              <PanelHeading id="settings-rules" title="Funding rules" />
+              <PanelHeading id="settings-rules" title="Money rules" />
               <dl className="dash-facts dash-facts-list">
-                <div><dt>Asset</dt><dd className="mono">{current.assetSymbol ?? unit}</dd></div>
+                <div><dt>Currency</dt><dd className="mono" title={unit === 'ugnot' ? 'Stored on Onyx as ugnot (1 GNOT = 1,000,000 ugnot)' : undefined}>{unit === 'ugnot' ? 'GNOT' : current.assetSymbol ?? unit}</dd></div>
                 <div>
-                  <dt>Protected reserve floor</dt>
+                  <dt>Emergency reserve</dt>
                   <dd>
                     <CoinAmount value={floor} unit={unit} />
                     {current.pendingFloorETA && current.pendingFloorETA !== '0' && (
-                      <small className="muted"> Queued: <span className="mono">{formatAmount(current.pendingFloor ?? '0')}</span> from block <span className="mono">{formatAmount(current.pendingFloorETA)}</span></small>
+                      <small className="muted" title={`From block ${formatAmount(current.pendingFloorETA)}`}> Changing to {formatReadableAmount(current.pendingFloor ?? '0', unit)}</small>
                     )}
                   </dd>
                 </div>
-                <div><dt>Period length</dt><dd>{formatBlocksDuration(current.periodBlocks)} · <span className="mono">{formatAmount(current.periodBlocks)}</span> blocks</dd></div>
-                <div><dt>Longest hold</dt><dd>{formatBlocksDuration(current.maxHoldBlocks)} · <span className="mono">{formatAmount(current.maxHoldBlocks)}</span> blocks</dd></div>
-                <div><dt>Issuance</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight)}</dd></div>
-                {current.govDelay !== undefined && <div><dt>Governance delay</dt><dd>{current.govDelay === '0' ? 'None' : `${formatBlocksDuration(current.govDelay)} · ${formatAmount(current.govDelay)} blocks`}</dd></div>}
+                <div><dt>Each budget period</dt><dd title={`${formatAmount(current.periodBlocks)} blocks`}>{formatBlocksDuration(current.periodBlocks)}</dd></div>
+                <div><dt>Longest wait for a decision</dt><dd title={`${formatAmount(current.maxHoldBlocks)} blocks`}>{formatBlocksDuration(current.maxHoldBlocks)}</dd></div>
+                <div><dt>Takes requests</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight, workspace.height)}</dd></div>
+                {current.govDelay !== undefined && <div><dt>Safety delay on changes</dt><dd title={`${formatAmount(current.govDelay)} blocks`}>{current.govDelay === '0' ? 'None' : formatBlocksDuration(current.govDelay)}</dd></div>}
               </dl>
             </section>
             </div>
             <section className="dashboard-panel" aria-labelledby="settings-teams">
-              <PanelHeading id="settings-teams" title="Team policies" />
+              <PanelHeading id="settings-teams" title="Team budgets" />
               <dl className="dash-facts dash-facts-list">
                 {programPolicies(current).map((policy) => {
                   const info = policyInfo(policy.lane, roles[policy.lane]?.kind ?? knownPolicyKind(current.release, policy.lane, policy.path))
@@ -224,13 +224,13 @@ export function SettingsPage() {
                     <div key={policy.lane}>
                       <dt><Link className="quiet-link" href={href(`/treasury/teams/${encodeURIComponent(policy.lane)}`)}>{info.title}</Link></dt>
                       <dd>
-                        Item cap <span className="mono">{formatReadableAmount(policy.itemCap, unit)}</span> · period cap{' '}
-                        <span className="mono">{formatReadableAmount(policy.periodCap, unit)}</span>
-                        {policy.canBreachFloor ? ' · can draw on the reserve floor' : ''}
-                        {!policy.registered && ' · setup needed'}
+                        Up to <span className="mono">{formatReadableAmount(policy.itemCap, unit)}</span> per request ·{' '}
+                        <span className="mono">{formatReadableAmount(policy.periodCap, unit)}</span> per period
+                        {policy.canBreachFloor ? ' · may use the emergency reserve' : ''}
+                        {!policy.registered && ' · needs setting up'}
                         <small>
                           <a className="quiet-link" href={explorerPath(policy.path, current.id)} target="_blank" rel="noreferrer">
-                            Policy contract on Onyx <Icon name="external" size={14} />
+                            Team rules on Onyx <Icon name="external" size={14} />
                           </a>
                         </small>
                       </dd>
@@ -252,8 +252,8 @@ export function MembersPage() {
   return (
     <ProgramPage
       eyebrow={eyebrow}
-      title="Members and permissions"
-      description="Who holds each role, and what every role can and cannot do. The realms enforce these rules on Onyx."
+      title="Members"
+      description="Who asks, who approves and who gets paid, team by team. Onyx enforces every role, so nobody can skip a step."
       meta={<ProgramMeta />}
     >
       {(current) => (
@@ -261,22 +261,25 @@ export function MembersPage() {
           <div className="dash-member-grid">
             <section className="dashboard-panel" aria-labelledby="members-sponsor">
               <div className="dashboard-heading">
-                <h2 id="members-sponsor" className="dash-team-title"><span className="candy-tile candy-green"><Icon name="bank" /></span>Program</h2>
+                <h2 id="members-sponsor" className="dash-team-title"><span className="candy-tile candy-green"><Icon name="bank" /></span>Whole fund</h2>
               </div>
               <dl className="dash-members">
                 <div className="dash-member" data-you={current.program.sponsor === signer || undefined}>
                   <dt>
-                    <strong>Sponsor</strong>
-                    {current.program.sponsor === signer && <span className="dash-yours">You</span>}
-                    <small>Funds the program, assigns roles and withdraws the refund</small>
+                    <Avatar address={current.program.sponsor} size={30} />
+                    <span className="dash-member-role">
+                      <strong>Treasurer</strong>
+                      {current.program.sponsor === signer && <span className="dash-yours">You</span>}
+                      <small>Puts money in, picks each team&apos;s people and gets back what is left</small>
+                    </span>
                   </dt>
-                  <dd><Address address={current.program.sponsor} copyLabel="Copy sponsor address" short /></dd>
+                  <dd><Address address={current.program.sponsor} copyLabel="Copy treasurer address" short /></dd>
                 </div>
               </dl>
               <p className="dash-rule muted">
                 {program?.release === '4'
-                  ? 'Anyone can add funds to an active program. Sensitive changes wait out the governance delay.'
-                  : 'Only the sponsor can fund this program or change its policies.'}
+                  ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
+                  : 'Only the treasurer can add money or change the rules.'}
               </p>
             </section>
             {teams.map((team) => (
@@ -315,15 +318,15 @@ export function ForMePage() {
   if (!signer) {
     const waiting = workspace ? programAttention(workspace, teams, roles) : []
     return (
-      <WorkspacePage eyebrow="For me" title="Waiting for you" description="Votes, decisions, vetoes and withdrawals that your wallet can sign, across the programs it belongs to.">
+      <WorkspacePage eyebrow="For me" title="Waiting for you" description="Approvals, blocks and payments waiting for your wallet, in every fund it belongs to.">
         <div className="dash-stack">
           <div className="dashboard-panel dash-connect">
             <span className="dash-connect-mark"><BrandImage brand="adena" size={30} /></span>
             <div>
               <h2>{account ? 'Switch your wallet to Onyx' : 'Connect a wallet to see your work'}</h2>
               <p className="muted">
-                Earmarked reads your roles from Onyx: sponsor, coordinator, reviewer, clerk, finance officer, proposer, guardian
-                or recipient. Nothing is stored anywhere else.
+                Earmarked reads your roles from Onyx: treasurer, requester, approver, guardian or payee. Nothing is stored
+                anywhere else.
               </p>
             </div>
             <button type="button" className="button" aria-haspopup="dialog" onClick={openWallet}>
@@ -332,14 +335,14 @@ export function ForMePage() {
           </div>
           <div className="dash-overview-grid">
             <section className="dashboard-panel dash-attention" aria-labelledby="guest-waiting-title">
-              <PanelHeading id="guest-waiting-title" title={program?.title ? `Waiting on ${program.title}` : 'Waiting on this program'}>
+              <PanelHeading id="guest-waiting-title" title={program?.title ? `Waiting on ${program.title}` : 'Waiting on this fund'}>
                 {waiting.length > 0 && <span className="dash-count">{waiting.length}</span>}
               </PanelHeading>
-              {failure ? <p className="muted">This program can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the program…" /> : (
+              {failure ? <p className="muted">This fund can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the fund…" /> : (
                 <AttentionList
                   items={waiting}
                   limit={5}
-                  empty={<EmptyState icon="check" title="Nothing is waiting on this program." />}
+                  empty={<EmptyState icon="check" title="Nothing is waiting on this fund." />}
                 />
               )}
             </section>
@@ -349,15 +352,15 @@ export function ForMePage() {
                 <li>
                   <span className="candy-tile candy-violet"><Icon name="flash" /></span>
                   <span>
-                    <Link className="quiet-link fx-arrow" href="/treasury/playground">Try every role in the playground <Icon name="arrow" size={15} /></Link>
-                    <small>Submit, vote, veto and withdraw in your browser. Nothing is sent to Onyx.</small>
+                    <Link className="quiet-link fx-arrow" href="/treasury/playground">Watch the demo, then try every role <Icon name="arrow" size={15} /></Link>
+                    <small>Ask, approve, block and collect in your browser. Nothing is sent to Onyx.</small>
                   </span>
                 </li>
                 <li>
                   <span className="candy-tile candy-green"><Icon name="shieldKey" /></span>
                   <span>
-                    <Link className="quiet-link fx-arrow" href={workspacePath(release, id, '/treasury/members')}>Preview permissions by role <Icon name="arrow" size={15} /></Link>
-                    <small>See what each role on this program can sign, and why.</small>
+                    <Link className="quiet-link fx-arrow" href={workspacePath(release, id, '/treasury/members')}>See who does what <Icon name="arrow" size={15} /></Link>
+                    <small>Every role in this fund, what it can sign, and why.</small>
                   </span>
                 </li>
               </ul>
@@ -379,13 +382,13 @@ export function ForMePage() {
     >
       <div className="dash-stack">
         <section className="dashboard-panel" aria-labelledby="mine-title">
-          <PanelHeading id="mine-title" title={program?.title ? `On ${program.title}` : 'On this program'} />
-          {failure ? <p className="muted">This program can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the program…" /> : (
+          <PanelHeading id="mine-title" title={program?.title ? `On ${program.title}` : 'On this fund'} />
+          {failure ? <p className="muted">This fund can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the fund…" /> : (
             <AttentionList
               items={attention}
               empty={
                 <EmptyState icon="check" title="Nothing needs your signature here.">
-                  <p>{held.length ? 'Your roles on this program have nothing waiting.' : 'Your wallet holds no role on this program.'}</p>
+                  <p>{held.length ? 'Your roles in this fund have nothing waiting.' : 'Your wallet has no role in this fund.'}</p>
                 </EmptyState>
               }
             />
@@ -399,42 +402,30 @@ export function ForMePage() {
                 {held.map(({ role, team }) => (
                   <li key={`${role}:${team?.lane ?? 'program'}`}>
                     {team ? <PolicyTile lane={team.lane} kind={team.kind} /> : <span className="candy-tile candy-green"><Icon name="bank" /></span>}
-                    <span><strong>{role}</strong><small>{team ? team.title : 'Whole program'}</small></span>
+                    <span><strong>{role}</strong><small>{team ? team.title : 'Whole fund'}</small></span>
                   </li>
                 ))}
               </ul>
-            ) : <p className="muted">No role on this program. Recipients see their payments under Requests.</p>}
+            ) : <p className="muted">No role in this fund. Payees find their payments under Requests.</p>}
           </section>
           <section className="dashboard-panel" aria-labelledby="programs-title">
-            <PanelHeading id="programs-title" title={`Your programs on Treasury v${release}`} />
-            {programs.loading ? <Skeleton label="Finding your programs…" /> : programs.error ? (
+            <PanelHeading id="programs-title" title={`Your funds on Treasury v${release}`} />
+            {programs.loading ? <Skeleton label="Finding your funds…" /> : programs.error ? (
               <p className="muted">{programs.error}</p>
             ) : otherPrograms.length ? (
               <ul className="dash-program-list">
                 {otherPrograms.map((value) => (
                   <li key={value}>
                     <Link className="quiet-link fx-arrow" href={workspacePath(release, value, '/treasury/for-me')}>
-                      Program <span className="mono">#{value}</span> <Icon name="arrow" size={15} />
+                      Fund <span className="mono">#{value}</span> <Icon name="arrow" size={15} />
                     </Link>
                   </li>
                 ))}
               </ul>
-            ) : <p className="muted">No other program on v{release} names this wallet.</p>}
+            ) : <p className="muted">No other fund on v{release} names this wallet.</p>}
           </section>
         </div>
       </div>
-    </WorkspacePage>
-  )
-}
-
-export function PlaygroundPage() {
-  return (
-    <WorkspacePage
-      eyebrow="Resources · Local simulation"
-      title="Playground"
-      description="Try three spending teams on one 1.00 GNOT fund. Switch roles to submit, review, challenge or withdraw. Everything runs in your browser under the treasury.gno v3 rules, with no wallet and nothing sent to Onyx."
-    >
-      <Sandbox intro={false} />
     </WorkspacePage>
   )
 }

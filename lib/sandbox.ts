@@ -1,22 +1,22 @@
 import { LANES, MAX_INT64, type Ledger, type ProgramStatus } from './budget'
-import { EMERGENCY_RESERVE, evaluateSpend, SPEND_LIMITS } from './spending'
+import { EMERGENCY_RESERVE, evaluateSpend } from './spending'
 
 export const SANDBOX_LANES = [...LANES, 'optimistic'] as const
 export type SandboxLane = typeof SANDBOX_LANES[number]
 
 export const SANDBOX_ROLES = {
-  observer: 'Observer',
-  sponsor: 'Sponsor',
-  coordinator: 'Coordinator',
-  reviewer1: 'Reviewer 1',
-  reviewer2: 'Reviewer 2',
-  reviewer3: 'Reviewer 3',
-  clerk: 'Clerk',
-  finance: 'Finance officer',
-  proposer: 'Proposer',
+  observer: 'Viewer',
+  sponsor: 'Treasurer',
+  coordinator: 'Maintenance requester',
+  reviewer1: 'Approver 1',
+  reviewer2: 'Approver 2',
+  reviewer3: 'Approver 3',
+  clerk: 'Expense requester',
+  finance: 'Finance approver',
+  proposer: 'Emergency requester',
   guardian: 'Guardian',
   guardian2: 'Guardian 2',
-  recipient: 'Recipient',
+  recipient: 'Payee',
 } as const
 export type SandboxRole = keyof typeof SANDBOX_ROLES
 
@@ -30,9 +30,16 @@ export const SANDBOX_POLICIES = {
     itemCap: 300_000n, periodCap: 500_000n, canBreachFloor: false,
   },
   optimistic: {
-    title: 'Optimistic Ops / Emergency', item: 'Proposal', submitter: 'proposer',
+    title: 'Emergency', item: 'Emergency request', submitter: 'proposer',
     itemCap: 250_000n, periodCap: 400_000n, canBreachFloor: true,
   },
+} as const
+
+export const SANDBOX_LIMIT_ERRORS = {
+  item_cap: 'Exceeds the limit per request.',
+  period_cap: 'Exceeds this team’s budget per period.',
+  shared_balance: 'Not enough funds left in the shared fund.',
+  reserve_floor: 'Emergency reserve is protected for ordinary teams.',
 } as const
 
 export const SANDBOX_REVIEWERS = ['reviewer1', 'reviewer2', 'reviewer3'] as const
@@ -117,8 +124,8 @@ export function createSandbox(): SandboxState {
     nextId: { maintenance: 1, reimbursements: 1, optimistic: 1 },
     items: [],
     events: [{
-      height: SANDBOX_START, actor: 'sponsor', label: 'Program funded',
-      detail: '100,000 ugnot protected as the Dana Darurat reserve floor', amount: 1_000_000n,
+      height: SANDBOX_START, actor: 'sponsor', label: 'Fund opened',
+      detail: '0.10 GNOT protected as the emergency reserve', amount: 1_000_000n,
     }],
   }
 }
@@ -178,16 +185,16 @@ function itemTitle(item: SandboxItem) {
 function reserve(state: SandboxState, actor: SandboxRole, command: Extract<SandboxCommand, { type: 'reserve' }>) {
   const { lane, recipient, amount, hold, commitment, memo } = command
   const policy = SANDBOX_POLICIES[lane]
-  requireRule(actor === policy.submitter, `Only the ${SANDBOX_ROLES[policy.submitter].toLowerCase()} can submit in this lane.`)
-  requireRule(state.status === 'active', 'This program is closed to new reservations.')
-  requireRule(lane !== 'reimbursements' || recipient !== 'finance', 'Finance officer cannot be an expense recipient.')
-  requireRule(amount > 0n && amount <= MAX_INT64, 'Enter a positive whole amount in ugnot.')
-  requireRule(Number.isInteger(hold) && hold > 0 && hold <= SANDBOX_MAX_HOLD, `Choose a hold of 1 to ${SANDBOX_MAX_HOLD} blocks.`)
-  requireRule(lane !== 'optimistic' || hold > SANDBOX_CHALLENGE_BLOCKS, `The hold must be longer than the ${SANDBOX_CHALLENGE_BLOCKS}-block challenge window.`)
-  requireRule(/^[a-f0-9]{64}$/.test(commitment), 'A SHA-256 evidence commitment is required.')
+  requireRule(actor === policy.submitter, `Only the ${SANDBOX_ROLES[policy.submitter].toLowerCase()} can submit for this team.`)
+  requireRule(state.status === 'active', 'This fund is closed to new requests.')
+  requireRule(lane !== 'reimbursements' || recipient !== 'finance', 'Finance approver cannot be an expense payee.')
+  requireRule(amount > 0n && amount <= MAX_INT64, 'Enter a positive GNOT amount.')
+  requireRule(Number.isInteger(hold) && hold > 0 && hold <= SANDBOX_MAX_HOLD, `Choose a hold length of 1 to ${SANDBOX_MAX_HOLD} steps.`)
+  requireRule(lane !== 'optimistic' || hold > SANDBOX_CHALLENGE_BLOCKS, 'The hold length must be longer than the review window.')
+  requireRule(/^[a-f0-9]{64}$/.test(commitment), 'A receipt fingerprint is required.')
   requireMemo(memo)
   const check = checkSandboxSpend(state, lane, amount)
-  if (check.bindingConstraint) throw new SandboxRuleError(SPEND_LIMITS[check.bindingConstraint].error)
+  if (check.bindingConstraint) throw new SandboxRuleError(SANDBOX_LIMIT_ERRORS[check.bindingConstraint])
 
   const item: SandboxItem = {
     id: state.nextId[lane],
@@ -208,7 +215,7 @@ function reserve(state: SandboxState, actor: SandboxRole, command: Extract<Sandb
     items: [...state.items, item],
     nextId: { ...state.nextId, [lane]: item.id + 1 },
   }, actor, {
-    label: breachesFloor ? 'Emergency reservation used the protected floor' : 'Funds reserved',
+    label: breachesFloor ? 'Emergency request drew from the emergency reserve' : 'Funds set aside',
     detail: itemTitle(item), amount,
   })
 }
@@ -241,26 +248,26 @@ function resolve(
   }, actor, { label, detail, amount })
 }
 
-// A decision carries the item's evidence commitment. An empty one means nobody checked the proof yet.
+// A decision carries the item's receipt fingerprint. An empty one means nobody verified the receipt yet.
 function requireEvidence(item: SandboxItem, commitment: string) {
-  requireRule(commitment, 'Verify the proof first. A decision has to carry the evidence commitment it checked.')
-  requireRule(commitment === item.commitment, 'The evidence does not match this item.')
+  requireRule(commitment, 'Verify the receipt first. A decision must carry the verified receipt fingerprint.')
+  requireRule(commitment === item.commitment, 'The receipt fingerprint does not match this request.')
 }
 
 function vote(state: SandboxState, actor: SandboxRole, item: SandboxItem, approve: boolean, commitment: string) {
   const decision = approve ? 'approved' : 'rejected'
-  requireRule(item.lane !== 'optimistic', 'Emergency proposals use veto and settlement.')
+  requireRule(item.lane !== 'optimistic', 'Emergency requests use guardian blocks and finalization.')
   if (item.lane === 'reimbursements') {
-    requireRule(actor === 'finance', 'Only the finance officer can decide expenses.')
-    requireRule(item.recipient !== actor, 'Finance officer cannot be an expense recipient.')
+    requireRule(actor === 'finance', 'Only the finance approver can decide expenses.')
+    requireRule(item.recipient !== actor, 'Finance approver cannot be an expense payee.')
     requireEvidence(item, commitment)
     return resolve(state, actor, { ...item, votes: { finance: decision } }, decision, `Expense ${decision}`)
   }
   const reviewer = SANDBOX_REVIEWERS.find((role) => role === actor)
-  requireRule(reviewer, 'Only reviewers can vote on milestones.')
-  requireRule(item.recipient !== reviewer, 'Self-review blocked. A recipient cannot vote on their own milestone.')
+  requireRule(reviewer, 'Only approvers can vote on milestones.')
+  requireRule(item.recipient !== reviewer, 'Self-approval blocked. A payee cannot approve their own milestone.')
   requireEvidence(item, commitment)
-  requireRule(!item.votes[reviewer], 'This reviewer has already voted.')
+  requireRule(!item.votes[reviewer], 'This approver has already voted.')
 
   const updated = { ...item, votes: { ...item.votes, [reviewer]: decision } }
   const voted = log({ ...state, items: replaceItem(state, updated) }, actor, {
@@ -270,10 +277,10 @@ function vote(state: SandboxState, actor: SandboxRole, item: SandboxItem, approv
   const approvals = eligible.filter((role) => updated.votes[role] === 'approved').length
   const rejections = eligible.filter((role) => updated.votes[role] === 'rejected').length
   const remaining = eligible.length - approvals - rejections
-  if (approvals === 2) return resolve(voted, actor, updated, 'approved', 'Approval quorum reached')
-  if (rejections === 2) return resolve(voted, actor, updated, 'rejected', 'Rejection quorum reached')
+  if (approvals === 2) return resolve(voted, actor, updated, 'approved', '2 of 3 approvals reached')
+  if (rejections === 2) return resolve(voted, actor, updated, 'rejected', '2 of 3 rejections reached')
   if (approvals + remaining < 2 && rejections + remaining < 2) {
-    return resolve(voted, actor, updated, 'rejected', 'Reviewer deadlock released the hold')
+    return resolve(voted, actor, updated, 'rejected', 'Split vote released the set-aside funds')
   }
   return voted
 }
@@ -285,96 +292,98 @@ function transition(state: SandboxState, actor: SandboxRole, command: SandboxCom
       return reserve(state, actor, command)
     case 'fund': {
       const { amount } = command
-      requireRule(actor === 'sponsor', 'Only the sponsor can add funds.')
-      requireRule(state.status === 'active', 'Only an active program can be funded.')
-      requireRule(amount > 0n, 'Enter a positive whole amount in ugnot.')
-      requireRule(amount <= MAX_INT64 - balance.funded, 'This funding would exceed the ledger limit.')
+      requireRule(actor === 'sponsor', 'Only the treasurer can add funds.')
+      requireRule(state.status === 'active', 'Only an active fund can receive top-ups.')
+      requireRule(amount > 0n, 'Enter a positive GNOT amount.')
+      requireRule(amount <= MAX_INT64 - balance.funded, 'This top-up would exceed the ledger limit.')
       return log({
         ...state,
         balance: { ...balance, funded: balance.funded + amount, available: balance.available + amount },
-      }, actor, { label: 'Program funded', amount })
+      }, actor, { label: 'Fund topped up', amount })
     }
     case 'updateFloor': {
       const { floor } = command
-      requireRule(actor === 'sponsor', 'Only the sponsor can update the reserve floor.')
-      requireRule(state.status === 'active', 'Only an active program can update its reserve floor.')
-      requireRule(floor >= 0n, 'The reserve floor must be non-negative.')
-      return log({ ...state, reserveFloor: floor }, actor, { label: 'Reserve floor updated', amount: floor })
+      requireRule(actor === 'sponsor', 'Only the treasurer can update the emergency reserve.')
+      requireRule(state.status === 'active', 'Only an active fund can update its emergency reserve.')
+      requireRule(floor >= 0n, 'The emergency reserve cannot be negative.')
+      return log({ ...state, reserveFloor: floor }, actor, { label: 'Emergency reserve updated', amount: floor })
     }
     case 'advance': {
       const height = state.height + command.blocks
-      requireRule(Number.isSafeInteger(height) && Number.isInteger(command.blocks) && command.blocks > 0, 'Enter a positive number of blocks.')
+      requireRule(Number.isSafeInteger(height) && Number.isInteger(command.blocks) && command.blocks > 0, 'Enter a positive number of steps.')
       const status = state.status === 'active' && height >= issueEnd ? 'issuance_closed' : state.status
-      return log({ ...state, height, status }, actor, { label: `Advanced ${command.blocks} blocks` })
+      return log({ ...state, height, status }, actor, {
+        label: `Time advanced (${command.blocks} ${command.blocks === 1 ? 'step' : 'steps'})`,
+      })
     }
     case 'close':
-      requireRule(actor === 'sponsor', 'Only the sponsor can close issuance.')
-      requireRule(state.status === 'active', 'Issuance is already closed.')
-      return log({ ...state, status: 'issuance_closed' }, actor, { label: 'Issuance closed' })
+      requireRule(actor === 'sponsor', 'Only the treasurer can stop new requests.')
+      requireRule(state.status === 'active', 'New requests are already stopped.')
+      return log({ ...state, status: 'issuance_closed' }, actor, { label: 'Stopped new requests' })
     case 'finalize':
-      requireRule(state.status === 'issuance_closed', 'Close issuance before finalizing.')
-      requireRule(balance.reserved === 0n, 'Resolve or expire outstanding reservations before finalizing.')
+      requireRule(state.status === 'issuance_closed', 'Stop new requests before closing the fund.')
+      requireRule(balance.reserved === 0n, 'Resolve or expire waiting requests before closing the fund.')
       return log({
         ...state,
         status: 'closed',
         closedPeriod: sandboxPeriod(state),
         refund: balance.available > 0n ? { amount: balance.available, paid: false } : undefined,
         balance: { ...balance, available: 0n, claimable: balance.claimable + balance.available },
-      }, actor, { label: 'Program finalized', detail: 'Unspent funds moved into the sponsor refund.', amount: balance.available })
+      }, actor, { label: 'Fund closed', detail: 'Unspent funds moved into the treasurer refund.', amount: balance.available })
     case 'refund': {
-      requireRule(actor === 'sponsor', 'The refund is payable only to the sponsor.')
-      requireRule(state.refund && !state.refund.paid, 'There is no unpaid sponsor refund.')
+      requireRule(actor === 'sponsor', 'The refund is payable only to the treasurer.')
+      requireRule(state.refund && !state.refund.paid, 'There is no unpaid treasurer refund.')
       const { amount } = state.refund
       return log({
         ...state, refund: { amount, paid: true },
         balance: { ...balance, claimable: balance.claimable - amount, paid: balance.paid + amount },
-      }, actor, { label: 'Sponsor refund withdrawn', amount })
+      }, actor, { label: 'Treasurer refund collected', amount })
     }
     case 'prune':
-      requireRule(actor === 'sponsor', 'Only the sponsor can prune a closed program.')
+      requireRule(actor === 'sponsor', 'Only the treasurer can clear closed records.')
       requireRule(
         state.status === 'closed' && balance.claimable === 0n && balance.reserved === 0n && !state.pruned,
-        'Pruning requires a closed, unpruned program with all reservations and claims settled.',
+        'Clearing requires a closed, unpruned fund with all waiting requests and payouts finished.',
       )
       return log({ ...state, items: [], usage: emptyUsage(), pruned: true }, actor, {
-        label: 'Closed program pruned', detail: 'Cleared reservation and period usage records to reclaim storage.',
+        label: 'Closed records cleared', detail: 'Cleared closed request and period usage records to reclaim storage.',
       })
   }
 
   const item = state.items.find(({ lane, id }) => lane === command.lane && id === command.id)
-  requireRule(item, 'Choose an existing item.')
+  requireRule(item, 'Choose an existing request.')
   if (command.type === 'withdraw') {
-    requireRule(item.status === 'approved' && !item.paid, 'This item has no unpaid claim.')
-    requireRule(item.recipient === actor, 'The claim is payable only to its recipient.')
+    requireRule(item.status === 'approved' && !item.paid, 'This request has no unpaid payout.')
+    requireRule(item.recipient === actor, 'This payout is payable only to its payee.')
     const { amount } = item
     return log({
       ...state,
       balance: { ...balance, claimable: balance.claimable - amount, paid: balance.paid + amount },
       items: replaceItem(state, { ...item, paid: true }),
-    }, actor, { label: 'Payment withdrawn', detail: itemTitle(item), amount })
+    }, actor, { label: 'Payment collected', detail: itemTitle(item), amount })
   }
 
-  requireRule(item.status === 'reserved', 'This reservation has already resolved.')
+  requireRule(item.status === 'reserved', 'This request is already resolved.')
   if (command.type === 'expire') {
-    requireRule(state.height >= item.deadline, 'The hold has not reached its deadline.')
-    return resolve(state, actor, item, 'expired', 'Expired reservation released')
+    requireRule(state.height >= item.deadline, 'This request has not reached its deadline.')
+    return resolve(state, actor, item, 'expired', 'Expired request released')
   }
-  requireRule(state.height < item.deadline, 'This hold reached its deadline. Anyone can expire it.')
+  requireRule(state.height < item.deadline, 'This request passed its deadline. Anyone can release it.')
   switch (command.type) {
     case 'vote':
       return vote(state, actor, item, command.approve, command.commitment)
     case 'cancel':
-      requireRule(actor === SANDBOX_POLICIES[item.lane].submitter, 'Only the submitter can cancel this hold.')
+      requireRule(actor === SANDBOX_POLICIES[item.lane].submitter, 'Only the requester can cancel this request.')
       requireRule(Object.keys(item.votes).length === 0, 'A decision has already been recorded.')
-      return resolve(state, actor, item, 'canceled', 'Reservation canceled')
+      return resolve(state, actor, item, 'canceled', 'Request canceled')
     case 'veto':
-      requireRule(actor === 'guardian' || actor === 'guardian2', 'Only a guardian can veto an emergency proposal.')
-      requireRule(item.challengeEnd !== undefined && state.height < item.challengeEnd, 'The challenge window is closed.')
+      requireRule(actor === 'guardian' || actor === 'guardian2', 'Only a guardian can block an emergency request.')
+      requireRule(item.challengeEnd !== undefined && state.height < item.challengeEnd, 'The review window has ended.')
       requireMemo(command.reason)
-      return resolve(state, actor, item, 'rejected', 'Guardian veto released the hold', command.reason || itemTitle(item))
+      return resolve(state, actor, item, 'rejected', 'Guardian blocked request and returned funds', command.reason || itemTitle(item))
     case 'settle':
-      requireRule(item.challengeEnd !== undefined && state.height >= item.challengeEnd, 'Wait until the challenge window closes.')
-      return resolve(state, actor, item, 'approved', 'Optimistic proposal settled')
+      requireRule(item.challengeEnd !== undefined && state.height >= item.challengeEnd, 'Wait until the review window finishes.')
+      return resolve(state, actor, item, 'approved', 'Emergency request finalized')
   }
 }
 

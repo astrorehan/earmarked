@@ -17,36 +17,36 @@ export async function sampleSandboxDigest() {
 }
 
 export const SANDBOX_SCENARIOS = {
-  overspend: 'Run 200k overspend check',
-  floor: 'Test reserve floor block',
-  deadlock: 'Test 1-1 reviewer deadlock',
-  optimistic: 'Test optimistic veto vs settle',
+  overspend: 'Try a 0.20 GNOT overspend',
+  floor: 'Test emergency reserve protection',
+  deadlock: 'Test 1–1 approver split',
+  optimistic: 'Test guardian block vs finalize',
 } as const
 export type SandboxScenario = keyof typeof SANDBOX_SCENARIOS
 
 export const SANDBOX_SCENARIO_STEPS: Record<SandboxScenario, string[]> = {
   overspend: [
-    'Maintenance reserves 600,000 ugnot.',
-    'The Reimbursements lane reserves 300,000 ugnot from the same pool.',
-    'A second expense of 200,000 ugnot is blocked because only 100,000 ugnot remains.',
+    'Maintenance sets aside 0.60 GNOT.',
+    'Reimbursements sets aside 0.30 GNOT from the same shared fund.',
+    'A second expense of 0.20 GNOT is stopped because only 0.10 GNOT remains in the fund.',
   ],
   floor: [
-    'Maintenance reserves 600,000 ugnot.',
-    'The Reimbursements lane reserves 300,000 ugnot.',
-    'A second expense of 100,000 ugnot is blocked by the reserve floor.',
-    'Emergency reserves the protected 100,000 ugnot.',
+    'Maintenance sets aside 0.60 GNOT.',
+    'Reimbursements sets aside 0.30 GNOT.',
+    'A second expense of 0.10 GNOT is stopped by the emergency reserve.',
+    'Emergency draws the protected 0.10 GNOT emergency reserve.',
   ],
   deadlock: [
-    'Maintenance reserves 600,000 ugnot for Reviewer 3.',
-    'Reviewer 3 is blocked from voting on their own milestone.',
-    'Reviewer 1 votes to approve.',
-    'Reviewer 2 votes to reject, so the deadlock releases the hold.',
+    'Maintenance sets aside 0.60 GNOT for Approver 3.',
+    'Approver 3 is stopped from approving their own milestone.',
+    'Approver 1 votes to approve.',
+    'Approver 2 votes to reject, so the split vote releases the funds.',
   ],
   optimistic: [
-    'Emergency proposes a 125,000 ugnot reservation.',
-    'A guardian vetoes the proposal in the challenge window and releases the hold.',
-    'Emergency proposes a second 125,000 ugnot reservation.',
-    'The observer advances to the end of the challenge window and settles the proposal.',
+    'Emergency sets aside 0.125 GNOT for an urgent request.',
+    'A guardian blocks the request during the review window and returns the funds.',
+    'Emergency files a second 0.125 GNOT request.',
+    'The review window finishes unblocked and the viewer finalizes approval.',
   ],
 }
 

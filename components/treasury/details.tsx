@@ -89,11 +89,31 @@ function Facts({ rows }: { rows: { label: string; value: ReactNode }[] }) {
   )
 }
 
+/** A block as time from now; the block number stays in the tooltip, or shows when the height is unknown. */
+function untilBlock(block: string, height: string, passed: string) {
+  if (height === '0') return <>Block <Amount value={block} /></>
+  const left = BigInt(block) - BigInt(height)
+  return (
+    <span title={`Block ${formatAmount(block)}`}>
+      {left > 0n ? `In ${formatBlocksDuration(left.toString())}` : passed}
+    </span>
+  )
+}
+
+/** Where a request's money is, in the words the plan uses too. */
+const ITEM_LABELS = {
+  reserved: 'Waiting for approval',
+  approved: 'Ready to collect',
+  rejected: 'Not approved',
+  expired: 'Ran out of time',
+  canceled: 'Canceled',
+} as const
+
 export function ItemStatus({ item }: { item: Reservation }) {
   if (item.paid) return <Status tone="green">Paid</Status>
-  if (item.canExpire) return <Status tone="amber">Ready to expire</Status>
-  const tone = { reserved: 'violet', approved: 'green', rejected: 'red', expired: 'amber', canceled: 'muted' } as const
-  return <Status tone={tone[item.status]}>{STATUS_LABELS[item.status]}</Status>
+  if (item.canExpire) return <Status tone="amber">Out of time</Status>
+  const tone = { reserved: 'violet', approved: 'amber', rejected: 'red', expired: 'amber', canceled: 'muted' } as const
+  return <Status tone={tone[item.status]}>{ITEM_LABELS[item.status]}</Status>
 }
 
 export function ProgramDialog({
@@ -134,7 +154,7 @@ export function ProgramDialog({
     try {
       await onQuickAddPolicies()
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'The standard policies could not be added.')
+      setError(error instanceof Error ? error.message : 'The standard teams could not be added.')
     } finally {
       pending.current = false
       setBusy(false)
@@ -142,30 +162,30 @@ export function ProgramDialog({
   }
 
   return (
-    <Dialog title={program.title || `Program #${program.id}`} onClose={onClose} busy={busy}>
+    <Dialog title={program.title || `Fund #${program.id}`} onClose={onClose} busy={busy}>
       <Status tone={program.status === 'active' ? 'green' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
       {program.pruned && <Status>Pruned</Status>}
       {sponsorRealm && (
         <p className="muted">
-          This DAO authorizes sponsor actions through its realm.{' '}
-          <a className="quiet-link" href={explorerPath(sponsorRealm)}>View sponsor realm <Icon name="external" size={15} /></a>
+          A DAO acts as the treasurer here, through its realm.{' '}
+          <a className="quiet-link" href={explorerPath(sponsorRealm)}>View the DAO realm <Icon name="external" size={15} /></a>
         </p>
       )}
       {program.status === 'draft' && (
         <div className="setup-steps">
-          <h3>Set up this program</h3>
+          <h3>Set up this fund</h3>
           <ol>
             {policies.map(({ lane, registered: configured }, index) => {
               return (
                 <li className="setup-step" key={lane} data-complete={configured || undefined} aria-current={lane === nextLane ? 'step' : undefined}>
                   <span className="setup-marker">{configured ? <Icon name="tick" size={15} /> : index + 1}</span>
-                  <span>Configure {policyInfo(lane).title}</span>
-                  {configured ? <Status tone="green">Configured</Status>
+                  <span>Choose people for {policyInfo(lane).title}</span>
+                  {configured ? <Status tone="green">Done</Status>
                     : sponsor ? (
                       <button type="button" className="quiet-link" disabled={busy} onClick={() => onPolicy(lane)}>
-                        Configure <Icon name="arrow" size={15} />
+                        Set up <Icon name="arrow" size={15} />
                       </button>
                     ) : <Status tone="amber">Pending</Status>}
                 </li>
@@ -173,20 +193,20 @@ export function ProgramDialog({
             })}
             <li className="setup-step" aria-current={draftReady ? 'step' : undefined}>
               <span className="setup-marker">{policies.length + 1}</span>
-              <span>Open and fund program</span>
+              <span>Add money and open</span>
               <Status tone={draftReady ? 'green' : 'muted'}>{draftReady ? 'Ready' : 'Pending'}</Status>
             </li>
           </ol>
-          {policies.length === 0 && <p className="muted">Add at least one policy before opening the program.</p>}
+          {policies.length === 0 && <p className="muted">Add at least one team before opening the fund.</p>}
           <div className="dialog-shortcuts">
             {onQuickAddPolicies && (
               <button type="button" className="button button-outline button-small" disabled={busy || Boolean(quickAddStatus)} onClick={() => void quickAddPolicies()}>
-                <Icon name="layers" size={16} /> {busy ? 'Waiting for Adena…' : 'Quick-add standard policies (1 tx)'}
+                <Icon name="layers" size={16} /> {busy ? 'Waiting for Adena…' : 'Add the standard teams (1 transaction)'}
               </button>
             )}
             {laneRelease && sponsor && policies.length < MAX_POLICIES && (
               <button type="button" className="quiet-link" disabled={busy} onClick={() => onAction(addPolicy(program))}>
-                <Icon name="plus" size={15} /> Add a policy
+                <Icon name="plus" size={15} /> Add a team
               </button>
             )}
           </div>
@@ -196,38 +216,24 @@ export function ProgramDialog({
       )}
       <Facts
         rows={[
-          { label: 'Sponsor', value: <Address address={program.sponsor} /> },
-          ...(v4 ? [{ label: 'Program asset', value: programDenom(program) ?? 'Unknown' }] : []),
-          ...(program.reserveFloor !== undefined ? [{ label: 'Protected reserve floor', value: <ProgramAmount value={program.reserveFloor} program={program} /> }] : []),
+          { label: 'Treasurer', value: <Address address={program.sponsor} /> },
+          ...(v4 ? [{ label: 'Currency', value: programDenom(program) === 'ugnot' ? 'GNOT' : programDenom(program) ?? 'Unknown' }] : []),
+          ...(program.reserveFloor !== undefined ? [{ label: 'Emergency reserve', value: <ProgramAmount value={program.reserveFloor} program={program} /> }] : []),
           ...(pendingFloor ? [
-            { label: 'Queued reserve floor', value: <ProgramAmount value={program.pendingFloor ?? '0'} program={program} /> },
-            { label: 'Reserve floor available at block', value: <Amount value={program.pendingFloorETA!} /> },
+            { label: 'Queued emergency reserve', value: <ProgramAmount value={program.pendingFloor ?? '0'} program={program} /> },
+            { label: 'Can take effect at block', value: <Amount value={program.pendingFloorETA!} /> },
           ] : []),
           {
-            label: 'Opening block',
+            label: 'Opened at block',
             value: program.startHeight === '0' ? '—' : <Amount value={program.startHeight} />,
           },
           {
-            label: 'Issuance ends at block',
-            value: program.issueEndHeight === '0' ? '—' : <Amount value={program.issueEndHeight} />,
+            label: 'Takes requests until block',
+            value: program.issueEndHeight === '0' ? 'No end date' : <Amount value={program.issueEndHeight} />,
           },
-          {
-            label: 'Period length',
-            value: (
-              <>
-                <Amount value={program.periodBlocks} /> blocks
-              </>
-            ),
-          },
-          {
-            label: 'Maximum hold',
-            value: (
-              <>
-                <Amount value={program.maxHoldBlocks} /> blocks
-              </>
-            ),
-          },
-          { label: 'Active reservations', value: <Amount value={program.activeReservations} /> },
+          { label: 'Each budget period', value: formatBlocksDuration(program.periodBlocks) },
+          { label: 'Longest wait for a decision', value: formatBlocksDuration(program.maxHoldBlocks) },
+          { label: 'Requests waiting', value: <Amount value={program.activeReservations} /> },
           ...(program.status === 'closed' && program.closedHeight && program.closedPeriod !== undefined ? [
             { label: 'Closed at block', value: <Amount value={program.closedHeight} /> },
             { label: 'Final period', value: <Amount value={program.closedPeriod} /> },
@@ -241,7 +247,7 @@ export function ProgramDialog({
           disabled={busy}
           onClick={() => onAction(fundProgram(program))}
         >
-          {draftReady ? 'Open and fund program' : 'Add funds'}
+          {draftReady ? 'Add money and open' : 'Add money'}
         </button>
       )}
       {sponsor && program.status === 'active' && (
@@ -252,35 +258,35 @@ export function ProgramDialog({
             onAction(
               treasuryAction(
                 program,
-                'Close issuance',
-                `Stop new reservations in Program #${program.id}. Existing reservations can still be resolved before their deadlines.`,
+                'Stop new requests',
+                `Fund #${program.id} stops taking new requests. Requests already waiting can still be decided before their deadlines.`,
                 'CloseIssuance',
                 [program.id],
               ),
             )
           }
         >
-          Close issuance
+          Stop new requests
         </button>
       )}
       {laneRelease && sponsor && program.status === 'active' && !timelocked && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(updateReserveFloor(program))}>
-          Update reserve floor
+          Change emergency reserve
         </button>
       )}
       {laneRelease && sponsor && program.status === 'active' && timelocked && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(queueReserveFloor(program))}>
-          Queue reserve floor
+          Queue emergency reserve change
         </button>
       )}
       {pendingFloor && floorReady && program.status === 'active' && (
         <button type="button" className="button button-wide" onClick={() => onAction(executeReserveFloor(program))}>
-          Execute reserve floor
+          Apply emergency reserve change
         </button>
       )}
       {pendingFloor && sponsor && (
         <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingReserveFloor(program))}>
-          Cancel queued reserve floor
+          Cancel emergency reserve change
         </button>
       )}
       {address && program.status === 'issuance_closed' && program.activeReservations === '0' && (
@@ -291,29 +297,29 @@ export function ProgramDialog({
             onAction(
               treasuryAction(
                 program,
-                'Finalize program',
-                `Close Program #${program.id}. The remaining balance becomes the sponsor’s refund and approved claims remain payable.`,
+                'Close the fund',
+                `Close Fund #${program.id}. What is left goes back to the treasurer, and approved payments can still be collected.`,
                 'FinalizeClose',
                 [program.id],
               ),
             )
           }
         >
-          Finalize program
+          Close the fund
         </button>
       )}
       {program.status === 'issuance_closed' && program.activeReservations !== '0' && (
         <p className="muted">
-          Resolve or expire the remaining reservations to unlock the sponsor refund.
+          Once every waiting request is decided or runs out of time, the fund can close and the treasurer can collect what is left.
         </p>
       )}
       {canPrune && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(pruneClosed(program))}>
-          Prune closed program
+          Clear old request records
         </button>
       )}
       <a className="quiet-link" href={explorerPath(realms(program.release).treasury, program.id)}>
-        View program on Onyx <Icon name="external" size={15} />
+        View fund on Onyx <Icon name="external" size={15} />
       </a>
     </Dialog>
   )
@@ -341,7 +347,7 @@ export function PolicyDialog({
   )
   const kind = details.data?.kind ?? knownKind
   const info = policyInfo(lane, kind)
-  if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This policy could not be found.</p></Dialog>
+  if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This team could not be found.</p></Dialog>
   const explorerSuffix = v4 && policy.registered && knownKind !== 'custom' ? `${program.id}/${lane}` : program.id
   const sponsor = address === program.sponsor && !sponsorRealm
   const canConfigure =
@@ -355,12 +361,12 @@ export function PolicyDialog({
   const percent = percentageOf(policy.used, policy.periodCap)
   const detailsData = details.data
   const rule = v4 && kind === 'maintenance'
-    ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} reviewer votes` : 'Reviewer quorum'
+    ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} approvers say yes` : 'Approvers vote'
     : info.rule
   const missingSettlementWindow = v4 && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
-  const roleNames = { maintenance: 'Coordinator', reimbursements: 'Expense clerk', optimistic: 'Proposer', custom: '' }
+  const roleNames = { maintenance: 'Requester', reimbursements: 'Requester', optimistic: 'Requester', custom: 'Requester' }
   const rotations = { maintenance: rotateReviewer, reimbursements: rotateRoles, optimistic: rotateGuardian }
-  const rotateLabels = { maintenance: 'Rotate reviewer', reimbursements: 'Rotate roles', optimistic: 'Rotate guardian' }
+  const rotateLabels = { maintenance: 'Replace an approver', reimbursements: 'Replace people', optimistic: 'Replace a guardian' }
 
   return (
     <Dialog title={info.title} onClose={onClose}>
@@ -368,34 +374,34 @@ export function PolicyDialog({
         <PolicyTile lane={lane} kind={kind} />
         <span>
           <strong>{rule}</strong>
-          <small>Program #{program.id}</small>
+          <small>Fund #{program.id}</small>
         </span>
         <Status tone={policy.registered ? 'green' : 'amber'}>
-          {policy.registered ? 'Configured' : 'Setup needed'}
+          {policy.registered ? 'Set up' : 'Needs setting up'}
         </Status>
       </div>
-      {policy.canBreachFloor && <Status tone="amber">Can breach floor</Status>}
+      {policy.canBreachFloor && <Status tone="amber">May use the emergency reserve</Status>}
       {!program.pruned && <div className="policy-cap" data-lane={kind}>
-        <p className="label-mono">Period {program.period} usage</p>
+        <p className="label-mono">Used this period</p>
         <div className="period-cap-values">
           <ProgramAmount value={policy.used} program={program} />
           <small className="muted">of {formatProgramAmount(policy.periodCap, program)}</small>
         </div>
-        <progress className="policy-meter" value={percent} max={100} aria-label="Period cap used" />
+        <progress className="policy-meter" value={percent} max={100} aria-label="Share of this period's budget used" />
         <p className="muted">
-          Item cap {formatProgramAmount(policy.itemCap, program)}
+          Limit per request {formatProgramAmount(policy.itemCap, program)}
         </p>
       </div>}
       {pendingCaps && (
         <Facts
           rows={[
-            { label: 'Queued period cap', value: <ProgramAmount value={policy.pendingPeriodCap ?? '0'} program={program} /> },
-            { label: 'Queued item cap', value: <ProgramAmount value={policy.pendingItemCap ?? '0'} program={program} /> },
-            { label: 'Policy caps available at block', value: <Amount value={policy.pendingCapsETA!} /> },
+            { label: 'New budget per period', value: <ProgramAmount value={policy.pendingPeriodCap ?? '0'} program={program} /> },
+            { label: 'New limit per request', value: <ProgramAmount value={policy.pendingItemCap ?? '0'} program={program} /> },
+            { label: 'Can take effect at block', value: <Amount value={policy.pendingCapsETA!} /> },
           ]}
         />
       )}
-      {details.loading && <Skeleton label="Reading policy roles…" />}
+      {details.loading && <Skeleton label="Reading who does what…" />}
       {details.error && (
         <p className="form-error" role="alert">
           {details.error}
@@ -409,7 +415,7 @@ export function PolicyDialog({
               value: <Address address={detailsData.submitter} />,
             },
             ...detailsData.reviewers.map((reviewer, index) => ({
-              label: kind === 'maintenance' ? `Reviewer ${index + 1}` : 'Finance officer',
+              label: kind === 'maintenance' ? `Approver ${index + 1}` : 'Finance approver',
               value: <Address address={reviewer} />,
             })),
             ...(detailsData.guardians ?? []).map((guardian, index) => ({
@@ -417,7 +423,7 @@ export function PolicyDialog({
               value: <Address address={guardian} />,
             })),
             ...(detailsData.challengeBlocks ? [{
-              label: 'Challenge window', value: `${formatAmount(detailsData.challengeBlocks)} blocks`,
+              label: 'Review window', value: formatBlocksDuration(detailsData.challengeBlocks),
             }] : []),
           ]}
         />
@@ -428,12 +434,12 @@ export function PolicyDialog({
           className="button button-wide"
           onClick={() => onAction(configurePolicy(lane, program, kind))}
         >
-          Configure policy
+          Choose the people
         </button>
       )}
-      {canConfigure && missingSettlementWindow && <p className="muted">This policy needs a maximum hold of at least 4 blocks.</p>}
+      {canConfigure && missingSettlementWindow && <p className="muted">This team needs a longest wait of at least 4 blocks.</p>}
       {canConfigure && kind === 'custom' && !details.loading && (
-        <p className="muted">Configure this lane in its Onyx policy realm.</p>
+        <p className="muted">Set up this team in its own rules realm on Onyx.</p>
       )}
       {canSubmit &&
         (canReserve ? (
@@ -445,21 +451,21 @@ export function PolicyDialog({
             {kind === 'optimistic' ? 'Propose spending' : `Submit ${info.item.toLowerCase()}`}
           </button>
         ) : (
-          <p className="muted">No spending room is available for this lane.</p>
+          <p className="muted">This team has nothing left to ask for right now.</p>
         ))}
       {v4 && sponsor && policy.registered && !program.pruned && program.status === 'active' && kind !== 'custom' && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(queuePolicyCaps(program, lane))}>
-          {program.govDelay === '0' ? 'Update policy caps' : 'Queue policy caps'}
+          {program.govDelay === '0' ? 'Change team budget' : 'Queue team budget change'}
         </button>
       )}
       {capsReady && program.status === 'active' && (
         <button type="button" className="button button-wide" onClick={() => onAction(executePolicyCaps(program, lane))}>
-          Execute policy caps
+          Apply team budget change
         </button>
       )}
       {pendingCaps && sponsor && (
         <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingPolicyCaps(program, lane))}>
-          Cancel queued policy caps
+          Cancel team budget change
         </button>
       )}
       {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' &&
@@ -470,7 +476,7 @@ export function PolicyDialog({
         </button>
       )}
       <a className="quiet-link" href={explorerPath(policy.path, explorerSuffix)}>
-        View {info.title} policy on Onyx <Icon name="external" size={15} />
+        View {info.title} rules on Onyx <Icon name="external" size={15} />
       </a>
     </Dialog>
   )
@@ -513,10 +519,10 @@ export function ItemDialog({
             {details.error}
           </p>
         ) : (
-          <Skeleton label="Reading reservation…" />
+          <Skeleton label="Reading the request…" />
         )}
         <a href={onyxItem} className="quiet-link">
-          View item on Onyx <Icon name="external" size={15} />
+          View on Onyx <Icon name="external" size={15} />
         </a>
       </Dialog>
     )
@@ -544,7 +550,6 @@ export function ItemDialog({
     !challengeOpen && !data.settled && !data.vetoedBy && Boolean(address)
   const claimable = item.status === 'approved' && !item.paid
   const canWithdraw = claimable && address === item.recipient && !daoRecipient
-  const blocksLeft = BigInt(item.deadline) - BigInt(height)
 
   return (
     <Dialog title={title} onClose={onClose}>
@@ -552,43 +557,30 @@ export function ItemDialog({
         <PolicyTile lane={lane} kind={kind} />
         <span>
           <strong>{info.title}</strong>
-          <small>Program #{program.id}</small>
+          <small>Fund #{program.id}</small>
         </span>
         <ItemStatus item={item} />
       </div>
       <Facts
         rows={[
-          { label: 'Recipient', value: <Address address={item.recipient} /> },
+          ...(item.memo ? [{ label: 'What it is for', value: item.memo }] : []),
+          { label: 'Payee', value: <Address address={item.recipient} /> },
           {
             label: 'Amount',
             value: <ProgramAmount value={item.amount} program={program} />,
           },
-          { label: 'Origin period', value: <Amount value={item.period} /> },
-          ...(item.memo ? [{ label: 'Memo', value: item.memo }] : []),
-          ...(data.challengeEnd !== undefined ? [{ label: 'Challenge ends at block', value: <Amount value={data.challengeEnd} /> }] : []),
-          ...(data.vetoedBy ? [{ label: 'Vetoed by', value: <Address address={data.vetoedBy} /> }] : []),
-          ...(data.vetoReason ? [{ label: 'Veto reason', value: data.vetoReason }] : []),
-          ...(data.settled ? [{ label: 'Challenge outcome', value: 'Settled' }] : []),
-          { label: 'Deadline block', value: <Amount value={item.deadline} /> },
-          ...(height !== '0' && item.status === 'reserved' && !item.canExpire
-            ? [
-                {
-                  label: 'Time remaining',
-                  value: (
-                    <>
-                      {formatBlocksDuration((blocksLeft > 0n ? blocksLeft : 0n).toString())} ·{' '}
-                      <Amount value={(blocksLeft > 0n ? blocksLeft : 0n).toString()} /> blocks
-                    </>
-                  ),
-                },
-              ]
-            : []),
+          { label: 'Counts against', value: item.period === program.period ? "This period's budget" : <>The budget of period <Amount value={item.period} /></> },
+          ...(data.challengeEnd !== undefined ? [{ label: 'Review window', value: untilBlock(data.challengeEnd, height, 'Ended') }] : []),
+          ...(data.vetoedBy ? [{ label: 'Blocked by', value: <Address address={data.vetoedBy} /> }] : []),
+          ...(data.vetoReason ? [{ label: 'Why it was blocked', value: data.vetoReason }] : []),
+          ...(data.settled ? [{ label: 'Outcome', value: 'Finalized' }] : []),
+          ...(item.status === 'reserved' ? [{ label: 'Decide by', value: untilBlock(item.deadline, height, 'Time is up') }] : []),
         ]}
       />
-      {data.evidence && <EvidenceBanner label="On-chain evidence commitment" value={data.evidence} />}
+      {data.evidence && <EvidenceBanner label="Receipt fingerprint on Onyx" value={data.evidence} />}
       {kind === 'optimistic' && openHold && data.evidence && (
         <details className="advanced-settings proposal-evidence">
-          <summary>Verify off-chain receipt before vetoing</summary>
+          <summary>Check the receipt before blocking</summary>
           <EvidenceInput key={data.evidence} context={{ program: program.id, lane, item: item.id, commitment: data.evidence }} />
         </details>
       )}
@@ -622,7 +614,7 @@ export function ItemDialog({
             {data.votes.map((vote, index) => (
               <li key={index}>
                 <span>
-                  Finance officer{roles.data?.reviewers[index] && ` · ${shortenAddress(roles.data.reviewers[index])}`}
+                  Finance approver{roles.data?.reviewers[index] && ` · ${shortenAddress(roles.data.reviewers[index])}`}
                   {roles.data?.reviewers[index] === address && address ? ' · You' : ''}
                 </span>
                 <Status
@@ -661,12 +653,12 @@ export function ItemDialog({
       )}
       {canVeto && (
         <button type="button" className="button button-wide" onClick={() => onAction(vetoProposal(program, item))}>
-          Veto proposal
+          Block proposal
         </button>
       )}
       {canSettle && (
         <button type="button" className="button button-wide" onClick={() => onAction(settleProposal(program, item))}>
-          Settle proposal
+          Finalize proposal
         </button>
       )}
       {canCancel && (
@@ -682,15 +674,15 @@ export function ItemDialog({
             onAction(
               treasuryAction(
                 program,
-                'Expire reservation',
-                `Return ${formatProgramAmount(item.amount, program)} to the program’s available balance.`,
+                'Release expired request',
+                `Return ${formatProgramAmount(item.amount, program)} to the fund. Anyone can do this once a request runs out of time.`,
                 'Expire',
                 [program.id, lane, item.id],
               ),
             )
           }
         >
-          Expire reservation
+          Release expired request
         </button>
       )}
       {canWithdraw && (
@@ -701,19 +693,19 @@ export function ItemDialog({
             onAction(
               treasuryAction(
                 program,
-                'Withdraw payment',
-                `Withdraw ${formatProgramAmount(item.amount, program)} to the approved recipient address.`,
+                'Collect payment',
+                `Send ${formatProgramAmount(item.amount, program)} to the payee.`,
                 'Withdraw',
                 [program.id, lane, item.id],
               ),
             )
           }
         >
-          Withdraw payment
+          Collect payment
         </button>
       )}
       {claimable && daoRecipient && (
-        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Claim through the DAO sponsor realm <Icon name="external" size={15} /></a>
+        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
       )}
       {!address && (item.status === 'reserved' || (claimable && !daoRecipient)) && (
         <button type="button" className="button button-outline button-wide" onClick={onWallet}>
@@ -722,7 +714,7 @@ export function ItemDialog({
       )}
       <div className="dialog-shortcuts">
         <a className="quiet-link" href={onyxItem}>
-          View item on Onyx <Icon name="external" size={15} />
+          View on Onyx <Icon name="external" size={15} />
         </a>
         <button
           type="button"
@@ -738,7 +730,7 @@ export function ItemDialog({
             }
           }}
         >
-          <Icon name="copy" size={15} /> {copied ? 'Link copied' : 'Copy item link'}
+          <Icon name="copy" size={15} /> {copied ? 'Link copied' : 'Copy link'}
         </button>
       </div>
     </Dialog>
@@ -755,11 +747,11 @@ export function RefundDialog({
 }: Context & { refund: Claim }) {
   const daoRecipient = sponsorRealm && refund.recipient === program.sponsor
   return (
-    <Dialog title="Sponsor refund" onClose={onClose}>
-      <Status tone={refund.paid ? 'green' : 'violet'}>{refund.paid ? 'Paid' : 'Claimable'}</Status>
+    <Dialog title="Leftover money" onClose={onClose}>
+      <Status tone={refund.paid ? 'green' : 'violet'}>{refund.paid ? 'Collected' : 'Ready to collect'}</Status>
       <Facts
         rows={[
-          { label: 'Recipient', value: <Address address={refund.recipient} /> },
+          { label: 'Goes to', value: <Address address={refund.recipient} /> },
           {
             label: 'Amount',
             value: <ProgramAmount value={refund.amount} program={program} />,
@@ -767,7 +759,7 @@ export function RefundDialog({
         ]}
       />
       {!refund.paid && daoRecipient && (
-        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Claim through the DAO sponsor realm <Icon name="external" size={15} /></a>
+        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
       )}
       {!refund.paid && address === refund.recipient && !daoRecipient && (
         <button
@@ -777,22 +769,22 @@ export function RefundDialog({
             onAction(
               treasuryAction(
                 program,
-                'Withdraw refund',
-                `Withdraw ${formatProgramAmount(refund.amount, program)} to the program sponsor.`,
+                'Collect leftover',
+                `Send ${formatProgramAmount(refund.amount, program)} back to the treasurer.`,
                 'Withdraw',
                 [program.id, 'refund', '0'],
               ),
             )
           }
         >
-          Withdraw refund
+          Collect leftover
         </button>
       )}
       <a
         className="quiet-link"
         href={explorerPath(realms(program.release).treasury, `${program.id}/refund/0`)}
       >
-        View refund on Onyx <Icon name="external" size={15} />
+        View on Onyx <Icon name="external" size={15} />
       </a>
     </Dialog>
   )
