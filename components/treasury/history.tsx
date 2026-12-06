@@ -23,6 +23,7 @@ import {
   type PeriodReport,
   type Program,
   type ProgramRoles,
+  type Reservation,
 } from '@/lib/budget'
 import { Dialog } from './dialog'
 import { useTreasuryRead } from './read'
@@ -124,10 +125,12 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
 
-export function HistoryPanel({ program, revision, roles, onInspect }: {
+export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: {
   program: Program
   revision: number
   roles: ProgramRoles
+  /** Where a request link goes. Defaults to the program overview with the request open. */
+  itemHref?: (item: Pick<Reservation, 'lane' | 'id'>) => string
   onInspect: (hash: string) => void
 }) {
   const [pages, setPages] = useState<(Cursor | undefined)[]>([undefined])
@@ -202,10 +205,8 @@ export function HistoryPanel({ program, revision, roles, onInspect }: {
                       {info && lane && event.item && !program.pruned ? (
                         <Link
                           className="quiet-link"
-                          href={programURL(program.release, program.id, {
-                            lane,
-                            id: event.item,
-                          })}
+                          scroll={false}
+                          href={(itemHref ?? ((item) => programURL(program.release, program.id, item)))({ lane, id: event.item })}
                         >
                           {info.item} #{event.item}
                         </Link>

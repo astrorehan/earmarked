@@ -54,6 +54,23 @@ async function stubWallet(page: Page, address: string, { connected = true } = {}
   }, { address, chainId: CHAIN_ID, connected })
 }
 
+function workspaceLink(page: Page, name: string) {
+  return page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name, exact: true })
+}
+
+async function openTeamPolicy(page: Page, title: string) {
+  await workspaceLink(page, title).click()
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  await page.getByRole('button', { name: 'Team policy' }).click()
+  return page.getByRole('dialog', { name: title, exact: true })
+}
+
+async function openProgramSettings(page: Page) {
+  await workspaceLink(page, 'Settings').click()
+  await page.getByRole('button', { name: /^(Manage program|Program actions)$/ }).click()
+  return page.getByRole('dialog')
+}
+
 async function useWallet(page: Page, address: string) {
   await page.evaluate((address) => {
     const { adena } = window as unknown as { adena: { address: string } }
@@ -130,15 +147,8 @@ test('v4 governance controls cover ETA, cancellation, execution, and zero delay'
     current.height = String(height)
     await route.fulfill({ json: current })
   })
-  const policies = page.getByRole('region', { name: 'Spending policies' })
-  const openSettings = async () => {
-    await page.getByRole('button', { name: 'Program settings' }).click()
-    return page.getByRole('dialog')
-  }
-  const openTravel = async () => {
-    await policies.getByRole('button', { name: /^Travel / }).click()
-    return page.getByRole('dialog', { name: 'Travel', exact: true })
-  }
+  const openSettings = () => openProgramSettings(page)
+  const openTravel = () => openTeamPolicy(page, 'Travel')
   const sign = async () => {
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Review in Adena' }).click()
@@ -235,10 +245,8 @@ test('v4 policy dialogs link to the selected registered lane on Onyx', async ({ 
   })
 
   await page.goto('/treasury?program=1&release=4')
-  const policies = page.getByRole('region', { name: 'Spending policies' })
   for (const { title, path, registered, suffix } of cases) {
-    await policies.getByRole('button', { name: new RegExp(`^${title} `) }).click()
-    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    const dialog = await openTeamPolicy(page, title)
     if (registered) await expect(dialog.getByText('Coordinator', { exact: true })).toBeVisible()
     const link = dialog.getByRole('link')
     await expect(link).toHaveAttribute('href', explorerPath(path, suffix))
@@ -278,10 +286,10 @@ test('v4 shared spending checks require a valid lane and amount', async ({ page,
     await route.fulfill({ json: query.get('program') === '10' ? { ...current, program: other } : current })
   })
 
-  const path = '/treasury?program=9&release=4'
+  const path = '/treasury/check?program=9&release=4'
   const check = page.getByRole('region', { name: 'Live spending check' })
   const input = check.getByLabel('Proposed amount in uother')
-  const picker = check.getByLabel('Spending lane')
+  const picker = check.getByRole('combobox', { name: /^Team\b/ })
   const verdict = check.locator('.spend-result')
   const copy = check.getByRole('button', { name: 'Copy this check' })
   const expectBlocked = async () => {
@@ -298,13 +306,13 @@ test('v4 shared spending checks require a valid lane and amount', async ({ page,
     await copy.click()
     await expect(check.getByText('Link copied.')).toBeVisible()
     const shared = await page.evaluate(() => navigator.clipboard.readText())
-    expect(shared).toBe(new URL(`${path}&amount=${amount}&checkLane=travel#live-spending-check`, page.url()).href)
+    expect(shared).toBe(new URL(`${path}&amount=${amount}&checkLane=travel`, page.url()).href)
     return shared
   }
 
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto(`${path}&amount=125&checkLane=missing`)
-  await expect(check.getByRole('status')).toHaveText('Spending lane “missing” is unavailable. Choose an existing spending lane.')
+  await expect(check.getByRole('status')).toHaveText('Team “missing” is unavailable. Choose an existing team.')
   await expect(input).toHaveValue('125')
   await expect(picker).toHaveValue('')
   await expectBlocked()
@@ -345,9 +353,9 @@ test('v4 shared spending checks require a valid lane and amount', async ({ page,
   await page.goto(`${path}&checkLane=missing`)
   await expect(picker).toHaveValue('')
   await expectBlocked()
-  await page.getByRole('button', { name: 'Program #9 · v4', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch program. Open: Travel budget' }).click()
   await page.getByRole('dialog', { name: 'Switch program' }).getByRole('button', { name: /Another program/ }).click()
-  await expect(page).toHaveURL('/treasury?program=10&release=4')
+  await expect(page).toHaveURL('/treasury/check?program=10&release=4')
   await expectChecked('10:reimbursements:200000')
 })
 
@@ -396,7 +404,7 @@ test('v4 spending check, ledger and cap rows use the program asset', async ({ pa
   const limits = check.locator('.spend-limits dd')
   const itemMeter = check.getByRole('progressbar', { name: 'Proposed amount against per item' })
   const balance = page.getByRole('region', { name: 'Program balance' })
-  const policies = page.getByRole('region', { name: 'Spending policies' })
+  const policies = page.getByRole('region', { name: 'Teams' })
   await expect(input).toHaveValue('125')
   await expect(verdict).toContainText('Short by 25 uother')
   await expect(verdict).toContainText('125 uother')
@@ -404,11 +412,6 @@ test('v4 spending check, ledger and cap rows use the program asset', async ({ pa
   await expect(limits).toHaveText(['100 uother', '1,500 uother', '2,000 uother', '800 uother'])
   await expect(itemMeter).toHaveAttribute('aria-valuetext', '125 of 100 uother, over limit')
   await expect(check).not.toContainText(/ugnot|GNOT/i)
-  await expect(balance.locator('.ledger-balances dd')).toHaveText(['2,000 uother', '2,000 uother'])
-  await expect(balance.locator('.allocation-legend dd')).toHaveText(['800 uother', '1,200 uother', '0 uother', '0 uother', '0 uother'])
-  await expect(policies).toContainText('0 / 1,500 uother')
-  await expect(balance).not.toContainText(/ugnot|GNOT/i)
-  await expect(policies).not.toContainText(/ugnot|GNOT/i)
 
   await input.fill('100')
   await expect(verdict).toContainText('Fits all four limits')
@@ -422,15 +425,24 @@ test('v4 spending check, ledger and cap rows use the program asset', async ({ pa
   await expect(period.getByText('0 uother', { exact: true })).toBeVisible()
   await expect(period.getByText('of 1,500 uother', { exact: true })).toBeVisible()
   await expect(period).not.toContainText(/ugnot|GNOT/i)
+  await page.keyboard.press('Escape')
+
+  await workspaceLink(page, 'Overview').click()
+  await expect(balance.locator('.ledger-balances dd')).toHaveText(['2,000 uother', '2,000 uother'])
+  await expect(balance.locator('.allocation-legend dd')).toHaveText(['800 uother', '1,200 uother', '0 uother', '0 uother', '0 uother'])
+  await expect(policies).toContainText('0 of 1,500 uother used')
+  await expect(balance).not.toContainText(/ugnot|GNOT/i)
+  await expect(policies).not.toContainText(/ugnot|GNOT/i)
 
   Object.assign(current.program, { asset: undefined, assetSymbol: undefined, assetDecimals: undefined, reserveFloor: '2100' })
-  await page.reload()
+  await page.goto('/treasury/check?program=9&release=4&amount=125&checkLane=travel')
   await expect(check.getByRole('spinbutton', { name: 'Proposed amount in unknown asset units' })).toHaveValue('125')
   await expect(verdict).toContainText('Short by 25 unknown asset units')
   await expect(check).not.toContainText(/ugnot|GNOT|uother/i)
+  await page.goto('/treasury?program=9&release=4')
   await expect(balance.locator('.ledger-balances dd')).toHaveText(['2,000 unknown asset units', '2,000 unknown asset units'])
   await expect(balance).toContainText('Reserve floor target 2,100 unknown asset units')
-  await expect(policies).toContainText('0 / 1,500 unknown asset units')
+  await expect(policies).toContainText('0 of 1,500 unknown asset units used')
   await expect(balance).not.toContainText(/ugnot|GNOT|uother/i)
   await expect(policies).not.toContainText(/ugnot|GNOT|uother/i)
 
@@ -569,8 +581,8 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   await sign()
 
   await useWallet(page, clerk)
-  await page.getByRole('button', { name: 'Submit expense' }).click()
-  await dialog.getByRole('button', { name: 'Submit expense' }).click()
+  await workspaceLink(page, 'Travel').click()
+  await page.getByRole('button', { name: 'New expense' }).click()
   await dialog.getByLabel('Recipient address').fill(payee)
   await dialog.getByLabel('Amount (uother)').fill('125')
   await dialog.getByLabel('Hold length (blocks)').fill('30')
@@ -602,7 +614,7 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   await dialog.getByRole('button', { name: 'Close dialog' }).click()
   await expect(expenseRow).toContainText('Paid')
   await expect(expenseRow.getByText('125 uother', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await workspaceLink(page, 'Transactions').click()
   const history = page.locator('.history-list')
   const withdrawal = history.locator('.history-event').filter({ hasText: 'Payment withdrawn' })
   await expect(withdrawal.getByText('125 uother', { exact: true })).toBeVisible()
@@ -644,12 +656,12 @@ test('v4 links DAO sponsor actions and blocks v5 finance review by the original 
 
   await page.goto('/treasury?program=9&release=4')
   await expect(page.getByText('DAO sponsor', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Program settings' }).click()
-  const settings = page.getByRole('dialog')
+  const settings = await openProgramSettings(page)
   await expect(settings.getByRole('link', { name: 'View sponsor realm' })).toHaveAttribute('href', /\/dao_sponsor\/v1$/)
   await expect(settings.getByRole('button', { name: 'Close issuance' })).toHaveCount(0)
   await expect(settings.getByRole('button', { name: 'Add funds' })).toBeVisible()
   await settings.getByRole('button', { name: 'Close dialog' }).click()
+  await workspaceLink(page, 'Requests').click()
   await page.getByRole('button', { name: /Expense #1/ }).click()
   const item = page.getByRole('dialog', { name: 'Expense #1' })
   await expect(item.getByText('Finance officer · ' + shortenAddress(clerk) + ' · You')).toBeVisible()
@@ -727,22 +739,22 @@ test('legacy active programs keep sponsor-only top-ups and program-level policy 
     await route.fulfill({ json: current })
   })
 
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
-  const role = preview.getByLabel('Preview as Role')
+  const role = preview.getByLabel('Preview as role')
   for (const release of ['1', '2', '3'] as const) {
     current.program.release = release
     const path = realms(release).reimbursements
     current.program.policyList = [{ ...lane, lane: 'reimbursements', path, registered: true }]
     await page.goto(`/treasury?program=9&release=${release}`)
+    await expect(page.getByRole('heading', { level: 1, name: 'Travel budget' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Add funds', exact: true })).toHaveCount(0)
+    await page.goto(`/treasury/members?program=9&release=${release}`)
     await expect(topUp).toContainText('Only the sponsor can top up v1–v3 programs.')
     await role.selectOption('sponsor')
     await expect(topUp).toHaveAttribute('data-assigned', 'true')
     await expect(topUp).toHaveAttribute('data-ready', 'true')
-    const policies = page.getByRole('region', { name: 'Spending policies' })
-    await policies.getByRole('button', { name: /^Reimbursements / }).click()
-    const dialog = page.getByRole('dialog', { name: 'Reimbursements', exact: true })
+    const dialog = await openTeamPolicy(page, 'Reimbursements')
     await expect(dialog.getByRole('link', { name: 'View Reimbursements policy on Onyx', exact: true })).toHaveAttribute('href', explorerPath(path, '9'))
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
   }
@@ -765,10 +777,10 @@ test('the role preview requires a represented signer for active v4 top-ups', asy
     await route.fulfill({ json: current })
   })
 
-  await page.goto('/treasury?program=9&release=4')
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await page.goto('/treasury/members?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
-  const role = preview.getByLabel('Preview as Role')
+  const role = preview.getByLabel('Preview as role')
   await expect(topUp).toBeVisible()
   await expect(topUp).not.toHaveAttribute('data-assigned')
   await expect(topUp).not.toHaveAttribute('data-ready')
@@ -799,10 +811,10 @@ test('a wallet outside the program roles is assigned and ready for v4 top-up aft
     await route.fulfill({ json: current })
   })
 
-  await page.goto('/treasury?program=9&release=4')
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await page.goto('/treasury/members?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })
-  await expect(preview.getByLabel('Preview as Role')).toHaveValue('observer')
+  await expect(preview.getByLabel('Preview as role')).toHaveValue('observer')
   await expect(topUp).not.toHaveAttribute('data-assigned')
   await expect(topUp).not.toHaveAttribute('data-ready')
 
@@ -810,11 +822,12 @@ test('a wallet outside the program roles is assigned and ready for v4 top-up aft
   await page.getByRole('button', { name: 'Connect Adena', exact: true }).click()
   await expect(page.getByRole('button', { name: shortenAddress(funder), exact: true })).toBeVisible()
   await expect(preview.getByText('Connected wallet', { exact: true })).toBeVisible()
-  await expect(preview.getByLabel('Preview as Role')).toHaveCount(0)
+  await expect(preview.getByLabel('Preview as role')).toHaveCount(0)
   await expect(topUp).toHaveAttribute('data-assigned', 'true')
   await expect(topUp).toHaveAttribute('data-ready', 'true')
   await expect(topUp.getByText('Assigned', { exact: true })).toBeVisible()
   await expect(preview.getByRole('status')).toHaveText('1 action ready')
+  await workspaceLink(page, 'Overview').click()
   await page.getByRole('button', { name: 'Add funds', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Add funds' })).toBeVisible()
 })
@@ -845,22 +858,22 @@ test('connected role previews keep the assigned action and its destination', asy
     await route.fulfill({ json: current })
   })
 
-  await page.goto('/treasury?program=9&release=4')
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await page.goto('/treasury/members?program=9&release=4')
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   const vote = preview.getByRole('listitem').filter({ hasText: 'Vote on milestone' })
   await expect(preview).toContainText('Assigned roles: Reviewer 1')
   await expect(vote).toHaveAttribute('data-assigned', 'true')
   await expect(vote).toHaveAttribute('data-ready', 'true')
   await expect(vote).toHaveAttribute('data-primary', 'true')
-  await expect(vote.getByRole('link', { name: 'Open Milestone #1' })).toHaveAttribute('href', programURL('4', '9', maintenanceItem))
+  await expect(vote.getByRole('link', { name: 'Open Milestone #1' })).toHaveAttribute('href', programURL('4', '9', maintenanceItem).replace('/treasury?', '/treasury/members?'))
 
   await useWallet(page, officer)
   const decide = preview.getByRole('listitem').filter({ hasText: 'Decide expense' })
-  await expect(preview).toContainText('Assigned roles: Finance Officer')
+  await expect(preview).toContainText('Assigned roles: Finance officer')
   await expect(decide).toHaveAttribute('data-assigned', 'true')
   await expect(decide).toHaveAttribute('data-ready', 'true')
   await expect(decide).toHaveAttribute('data-primary', 'true')
-  await expect(decide.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem))
+  await expect(decide.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem).replace('/treasury?', '/treasury/members?'))
 
   reimbursementItem.status = 'approved'
   current.activity.travel = { items: [reimbursementItem], next: null }
@@ -870,7 +883,7 @@ test('connected role previews keep the assigned action and its destination', asy
   await expect(preview).toContainText('Assigned roles: Recipient')
   await expect(withdraw).toHaveAttribute('data-ready', 'true')
   await expect(withdraw).toHaveAttribute('data-primary', 'true')
-  await expect(withdraw.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem))
+  await expect(withdraw.getByRole('link', { name: 'Open Expense #2' })).toHaveAttribute('href', programURL('4', '9', reimbursementItem).replace('/treasury?', '/treasury/members?'))
 
   await useWallet(page, sponsor)
   const topUp = preview.getByRole('listitem').filter({ hasText: 'Top up active program' })

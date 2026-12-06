@@ -1,0 +1,128 @@
+'use client'
+
+import Link from 'next/link'
+import { LedgerOverview } from '@/components/budget-card'
+import { Icon } from '@/components/ui'
+import { programAssetUnit } from '@/lib/assets'
+import { explorerPath, formatAmount, realms } from '@/lib/budget'
+import { programAttention } from '../attention'
+import { EmptyState } from '../states'
+import { useTreasury } from '../workspace'
+import {
+  AttentionList,
+  NoTeams,
+  PanelHeading,
+  ProgramActions,
+  ProgramMeta,
+  ProgramPage,
+  RequestRows,
+  recentRequests,
+  TeamCard,
+} from './common'
+
+export function OverviewPage() {
+  const { id, release, program, teams, roles, signer, href, programActions } = useTreasury()
+  const active = program?.status === 'active'
+  // A guest has nothing to sign here, so the check is the page's main action until a wallet brings its own.
+  const checkClass = programActions.length > 0 ? 'button button-outline button-small' : 'button button-small'
+  return (
+    <ProgramPage
+      eyebrow={<>Program #{id} · Treasury v{release}</>}
+      title={program?.title || `Program #${id}`}
+      description={program && teams.length > 0
+        ? `${teams.length} ${teams.length === 1 ? 'team draws' : 'teams draw'} on one shared fund. Each team has its own approval rule and period cap.`
+        : undefined}
+      meta={<ProgramMeta />}
+      actions={
+        <ProgramActions
+          extra={active ? (
+            <Link href={href('/treasury/check')} className={checkClass}>
+              <Icon name="fileCheck" size={16} /> Check a spend
+            </Link>
+          ) : undefined}
+        />
+      }
+    >
+      {(workspace) => {
+        const unit = programAssetUnit(workspace.program)
+        const attention = programAttention(workspace, teams, roles, signer)
+        const requests = recentRequests(workspace, teams)
+        return (
+          <div className="dash-stack">
+            <div className="dash-overview-grid">
+              <section className="dashboard-panel overview-panel dash-balance" aria-labelledby="balance-title">
+                <PanelHeading id="balance-title" title="Program balance">
+                  <a href={explorerPath(realms(release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
+                    View on Onyx <Icon name="external" size={15} />
+                  </a>
+                </PanelHeading>
+                <LedgerOverview balance={workspace.program.balance} reserveFloor={workspace.program.reserveFloor} unit={unit} />
+              </section>
+              <section className="dashboard-panel dash-attention" aria-labelledby="attention-title">
+                <PanelHeading id="attention-title" title="Needs attention">
+                  {attention.length > 0 && <span className="dash-count">{attention.length}</span>}
+                </PanelHeading>
+                {!signer && attention.length > 0 && (
+                  <p className="dash-hint muted">Connect a wallet to see which of these are yours.</p>
+                )}
+                <AttentionList
+                  items={attention}
+                  limit={5}
+                  empty={
+                    <EmptyState icon="check" title="Nothing is waiting.">
+                      <p>No holds await a decision and nothing is ready to withdraw.</p>
+                    </EmptyState>
+                  }
+                />
+                <div className="dash-panel-foot">
+                  {signer ? (
+                    <Link href={href('/treasury/for-me')} className="quiet-link fx-arrow">Everything waiting for you <Icon name="arrow" size={15} /></Link>
+                  ) : (
+                    <Link href="/treasury/playground" className="quiet-link fx-arrow">Try each role in the playground <Icon name="arrow" size={15} /></Link>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <section className="dash-section" aria-labelledby="teams-title">
+              <div className="dash-section-head">
+                <h2 id="teams-title">Teams</h2>
+                {teams.length > 0 && (
+                  <span className="label-mono">
+                    Period {formatAmount(workspace.program.period)} budgets
+                  </span>
+                )}
+              </div>
+              {teams.length > 0 ? (
+                <div className="dash-team-grid">
+                  {teams.map((team) => (
+                    <TeamCard key={team.lane} team={team} workspace={workspace} href={href(`/treasury/teams/${encodeURIComponent(team.lane)}`)} />
+                  ))}
+                </div>
+              ) : <div className="dashboard-panel"><NoTeams /></div>}
+            </section>
+
+            <section className="dashboard-panel" aria-labelledby="recent-title">
+              <PanelHeading id="recent-title" title="Recent requests">
+                <Link href={href('/treasury/requests')} className="quiet-link fx-arrow">
+                  All requests <Icon name="arrow" size={15} />
+                </Link>
+              </PanelHeading>
+              <RequestRows
+                rows={requests.slice(0, 6)}
+                unit={unit}
+                empty={
+                  <EmptyState icon="layers" title={workspace.program.pruned ? 'Request records were pruned.' : 'No requests yet.'}>
+                    <p>{workspace.program.pruned
+                      ? 'The final ledger is kept on Onyx. Transactions still lists every payout.'
+                      : 'Requests appear here once a team reserves funds.'}</p>
+                  </EmptyState>
+                }
+              />
+            </section>
+          </div>
+        )
+      }}
+    </ProgramPage>
+  )
+}

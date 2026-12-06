@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/components/ui'
+import { shortenAddress } from '@/lib/budget'
 
 export function Dialog({
   title,
@@ -65,11 +66,11 @@ export function Dialog({
   )
 }
 
-export function Address({ address, copyLabel = 'Copy value' }: { address: string; copyLabel?: string }) {
+export function Address({ address, copyLabel = 'Copy value', short = false }: { address: string; copyLabel?: string; short?: boolean }) {
   const [copied, setCopied] = useState(false)
   return (
     <span className="address-line">
-      <code className="mono">{address}</code>
+      <code className="mono" title={short ? address : undefined}>{short ? shortenAddress(address) : address}</code>
       <button
         type="button"
         className="icon-button"

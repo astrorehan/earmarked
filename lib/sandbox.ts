@@ -12,7 +12,7 @@ export const SANDBOX_ROLES = {
   reviewer2: 'Reviewer 2',
   reviewer3: 'Reviewer 3',
   clerk: 'Clerk',
-  finance: 'Finance Officer',
+  finance: 'Finance officer',
   proposer: 'Proposer',
   guardian: 'Guardian',
   guardian2: 'Guardian 2',
@@ -118,7 +118,7 @@ export function createSandbox(): SandboxState {
     items: [],
     events: [{
       height: SANDBOX_START, actor: 'sponsor', label: 'Program funded',
-      detail: '100,000 ugnot protected as Dana Darurat', amount: 1_000_000n,
+      detail: '100,000 ugnot protected as the Dana Darurat reserve floor', amount: 1_000_000n,
     }],
   }
 }

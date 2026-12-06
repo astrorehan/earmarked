@@ -1,0 +1,584 @@
+/* Workspace pages: overview, teams, members, settings and the pages around them. The shell lives in
+   components/workspace/workspace.css. */
+
+/* Surfaces follow the shell: frames lifted by shadow and lit from above, wells sunk inside them, quiet controls as
+   tinted pills. Tokens are on .ws-app in workspace.css. */
+.ws-app .dashboard-panel {
+  border: 0;
+  box-shadow: var(--ws-shadow);
+}
+.ws-app .dashboard-panel:not(.overview-panel) {
+  background: var(--ws-light), var(--card);
+}
+.ws-app .dialog {
+  border: 0;
+  background: var(--ws-light), var(--card);
+  box-shadow: var(--ws-shadow-float);
+}
+.ws-app .button-outline {
+  border-color: transparent;
+  background: var(--ws-tint);
+  box-shadow: none;
+}
+.ws-app .button-outline:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--ws-tint-hover);
+}
+.ws-app .period-shortcut {
+  border-color: transparent;
+  background: var(--ws-tint);
+  box-shadow: none;
+}
+.ws-app .period-shortcut:hover {
+  background: var(--ws-tint-hover);
+}
+.ws-app .spend-shortcut {
+  border-color: transparent;
+  background: var(--ws-tint);
+  box-shadow: none;
+}
+.ws-app .spend-shortcut:hover {
+  border-color: transparent;
+  background: var(--ws-tint-hover);
+}
+
+.dash-stack {
+  display: grid;
+  gap: 1rem;
+}
+.dash-stack > .dashboard-panel,
+.dash-overview-grid > .dashboard-panel {
+  animation-delay: 40ms;
+}
+
+.dash-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+.dash-balance .ledger {
+  margin-block: 0.25rem 0;
+}
+
+/* Needs attention */
+.dash-attention {
+  display: flex;
+  flex-direction: column;
+}
+.dash-count {
+  display: inline-grid;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding-inline: 0.45rem;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.dash-hint {
+  margin: -0.4rem 0 0.75rem;
+  font-size: 0.8125rem;
+}
+.dash-attention-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dash-attention-row {
+  --tone: var(--muted-foreground);
+  display: grid;
+  width: 100%;
+  min-height: 3.25rem;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.7rem;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ws-well);
+  box-shadow: var(--ws-sunk);
+  color: inherit;
+  text-align: left;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+.dash-attention-row:hover {
+  background: var(--brand-tint);
+}
+.dash-attention-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.dash-attention-row[data-tone='violet'] {
+  --tone: var(--pending);
+}
+.dash-attention-row[data-tone='amber'] {
+  --tone: var(--warning);
+}
+.dash-attention-row[data-tone='green'] {
+  --tone: var(--success);
+}
+.dash-attention-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 0.22rem color-mix(in srgb, var(--tone) 16%, transparent);
+}
+.dash-attention-copy {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+}
+.dash-attention-copy strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.dash-attention-copy small {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.dash-attention-arrow {
+  color: var(--muted-foreground);
+}
+.dash-attention-more {
+  padding: 0.35rem 0.7rem 0;
+  font-size: 0.8125rem;
+}
+.dash-yours {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dash-panel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: auto;
+  padding-top: 0.9rem;
+  font-size: 0.8125rem;
+}
+.dash-attention .dash-attention-list,
+.dash-attention .empty-state {
+  margin-bottom: 0.25rem;
+}
+
+/* Sections with a heading outside a panel */
+.dash-section {
+  display: grid;
+  gap: 0.75rem;
+}
+.dash-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding-inline: 0.25rem;
+}
+.dash-section-head h2 {
+  font-size: clamp(1.15rem, 2.2vw, 1.45rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+/* Team cards */
+.dash-team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+  gap: 0.85rem;
+}
+.dash-team-grid-wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+}
+.dash-team-card {
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 1.05rem 1.1rem 1.15rem;
+  border-radius: var(--radius-card);
+  background: var(--ws-light), var(--card);
+  box-shadow: var(--ws-shadow);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 180ms var(--ease),
+    transform 180ms var(--ease),
+    box-shadow 180ms var(--ease);
+}
+.dash-team-card:hover {
+  box-shadow: var(--ws-shadow-float);
+  transform: translateY(-2px);
+}
+.dash-team-card:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.dash-team-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+}
+.dash-team-name {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+}
+.dash-team-name strong {
+  font-size: 0.975rem;
+  font-weight: 600;
+}
+.dash-team-name small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.dash-team-arrow {
+  color: var(--muted-foreground);
+  transition: transform 180ms var(--ease);
+}
+.dash-team-card:hover .dash-team-arrow {
+  transform: translateX(2px);
+}
+.dash-team-left {
+  display: grid;
+  gap: 0.3rem;
+}
+.dash-team-left .coin-gnot {
+  font-size: 1.45rem;
+}
+.dash-team-facts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.dash-team-note,
+.dash-team-setup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.dash-team-setup {
+  color: var(--warning);
+}
+.dash-team-cap {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.dash-closed-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  background: var(--ws-well);
+  box-shadow: var(--ws-sunk);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.activity-more {
+  margin: 0.5rem 0 0;
+  padding-inline: 0.25rem;
+  font-size: 0.8125rem;
+}
+.dash-team-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* Teams that are not one of the standard lanes get their own tile colour; their meters follow it. */
+[data-tile='teal'] {
+  --meter-color: light-dark(#19899b, #4fb8c9);
+}
+[data-tile='indigo'] {
+  --meter-color: light-dark(#4b59d4, #8d98f0);
+}
+[data-tile='rose'] {
+  --meter-color: light-dark(#c63d6a, #ec7fa2);
+}
+[data-tile='slate'] {
+  --meter-color: light-dark(#48665b, #8fb3a5);
+}
+[data-tile='ink'] {
+  --meter-color: light-dark(#3a3836, #c9c4bd);
+}
+
+/* Team page */
+.dash-team-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.dash-budget {
+  display: grid;
+  gap: 0.9rem;
+}
+.dash-budget .dashboard-heading {
+  margin-bottom: 0;
+}
+.dash-budget-main {
+  display: grid;
+  gap: 0.35rem;
+}
+.dash-budget-left .coin-gnot {
+  color: var(--primary);
+  font-size: clamp(2rem, 5vw, 2.75rem);
+}
+.dash-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+}
+.dash-facts > div {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.dash-facts dt {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.dash-facts dd {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.dash-facts-wide {
+  grid-column: 1 / -1;
+}
+.dash-facts-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.dash-facts-list > div {
+  grid-template-columns: minmax(9rem, 0.4fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.dash-facts-list > div:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dash-facts-list dd small {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+}
+.dash-refund {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.dash-refund .button {
+  margin-inline-start: auto;
+}
+.dash-rule {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* Settings */
+.dash-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 1rem;
+  align-items: start;
+}
+.dash-settings-grid .dash-facts-list > div {
+  grid-template-columns: minmax(7.5rem, 0.45fr) minmax(0, 1fr);
+}
+
+/* Members */
+.dash-members {
+  display: grid;
+  margin: 0 0 0.9rem;
+}
+.dash-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding-block: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+.dash-member:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dash-member dt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  min-width: 0;
+}
+.dash-member dt strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dash-member dt small {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.dash-member dd {
+  margin: 0;
+  min-width: 0;
+}
+.dash-member-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+/* For me */
+.dash-connect {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.1rem;
+}
+.dash-connect h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.dash-connect p {
+  margin-top: 0.3rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.dash-connect-mark {
+  display: grid;
+  width: 3.25rem;
+  height: 3.25rem;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--brand-tint);
+}
+.dash-role-list,
+.dash-program-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dash-role-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.dash-role-list li > span:last-child {
+  display: grid;
+}
+.dash-role-list strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dash-role-list small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+/* Program switcher */
+.directory-row[aria-current='true'] {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--brand-tint);
+}
+
+/* Shell slots filled by the treasury */
+.dash-nav-empty {
+  display: block;
+  padding: 0.35rem 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+.dash-block {
+  white-space: nowrap;
+}
+.dash-refresh {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.dash-refresh[data-loading] > svg {
+  animation: refresh-spin 0.9s linear infinite;
+}
+
+@media (max-width: 1100px) {
+  .dash-overview-grid,
+  .dash-settings-grid,
+  .dash-team-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .dash-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dash-facts-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+  .dash-member {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dash-connect {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .dash-attention-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .dash-attention-arrow {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-team-card,
+  .dash-team-arrow,
+  .dash-attention-row {
+    transition: none;
+  }
+  .dash-team-card:hover {
+    transform: none;
+  }
+  .dash-refresh[data-loading] > svg {
+    animation: none;
+  }
+}

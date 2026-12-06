@@ -66,16 +66,16 @@ test('an implicit URL opens the current release and a shared item stays on the s
   })
 
   await page.goto('/treasury?program=1')
-  await expect(page.getByText('Current treasury')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Current treasury' })).toBeVisible()
   expect(releases).toContain(current)
-  await page.getByRole('button', { name: `Program #1 · v${current}`, exact: true }).click()
+  await page.getByRole('button', { name: 'Switch program. Open: Current treasury' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch program' })
   await expect(picker.getByLabel('Treasury version')).toHaveValue(current)
   await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText(`v${current} · Current`)
   await picker.getByLabel('Treasury version').selectOption('1')
   await picker.getByRole('button', { name: /Archived treasury/ }).click()
   await expect(page).toHaveURL('/treasury?program=1&release=1')
-  await expect(page.getByText('Archived treasury')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Archived treasury' })).toBeVisible()
   expect(releases).toContain('1')
 
   await page.getByRole('button', { name: /Milestone #1/ }).click()
@@ -103,7 +103,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
     activity: { emergency: { items: [proposal], next: null } },
   }
   const checks: string[] = []
-  const closedPath = '/treasury?program=9&release=3'
+  const closedPath = '/treasury/check?program=9&release=3'
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
     switch (query.get('view')) {
@@ -161,10 +161,12 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   }, { guardian, chainId: CHAIN_ID })
 
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/treasury?program=9&release=3')
+  await expect(page.getByRole('heading', { level: 1, name: 'Emergency response fund' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Program balance' }).getByText('Protected reserve floor')).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Emergency .*Can draw on the reserve floor/ })).toBeVisible()
   await page.goto('/treasury?program=9&release=3&amount=200')
-  await expect(page.getByText('Emergency response fund')).toBeVisible()
-  await expect(page.getByText('Protected reserve floor')).toBeVisible()
-  await expect(page.getByText('Can breach floor')).toBeVisible()
+  await expect(page).toHaveURL('/treasury/check?program=9&release=3&amount=200')
   const check = page.getByRole('region', { name: 'Live spending check' })
   await expect(check.getByText('Short by 120 ugnot')).toBeVisible()
   await check.getByLabel('Proposed amount in ugnot').fill('250')
@@ -172,7 +174,8 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   expect(checks).toContain('250')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-  await page.getByRole('button', { name: /Proposal #7/ }).click()
+  await page.goto('/treasury/teams/emergency?program=9&release=3')
+  await page.getByRole('region', { name: 'Requests' }).getByRole('button', { name: /Proposal #7/ }).click()
   const item = page.getByRole('dialog', { name: 'Proposal #7' })
   await expect(item.getByText(proposal.memo!)).toBeVisible()
   await expect(item.getByText('Challenge ends at block')).toBeVisible()
@@ -206,18 +209,22 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
     window.dispatchEvent(new Event('focus'))
   }, sponsor)
   await expect(page.getByRole('button', { name: shortenAddress(sponsor), exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Program settings' }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('dialog', { name: 'Workspace navigation' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Manage program' }).click()
   await page.getByRole('button', { name: 'Prune closed program' }).click()
   await page.getByRole('button', { name: 'Review in Adena' }).click()
-  await expect(page.getByText('Reservation records were pruned.')).toBeVisible()
-  await expect(page.getByText('Pruned', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Pruned', { exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('link', { name: 'Requests' }).click()
+  await expect(page.getByText('Request records were pruned.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Program #9 · v3' }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: /^Switch program/ }).click()
   const versions = page.getByLabel('Treasury version').locator('option')
   await expect(versions).toHaveText(RELEASES.map((release) => `v${release} · ${release === CURRENT_RELEASE ? 'Current' : 'Archive'}`))
 })
 
-test('the v3 showcase tour links its proofs and the live check keeps its verdict while typing', async ({ page }) => {
+test('the v3 showcase shows its reserve, permissions and a live check that keeps its verdict while typing', async ({ page }) => {
   const emptyActivity = { items: [], next: null }
   const policies: LanePolicy[] = [
     ...V3_POLICY_PRESETS.map(({ lane, path, periodCap, itemCap, canBreachFloor }) => ({
@@ -305,29 +312,21 @@ test('the v3 showcase tour links its proofs and the live check keeps its verdict
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await page.goto('/treasury?program=1&release=3')
-  const tour = page.getByRole('region', { name: 'Wallet-free guided tour' })
-  const next = tour.getByRole('button', { name: 'Next step' })
-  await expect(tour.getByText('Live v3 showcase · step 1 of 4')).toBeVisible()
-  await expect(tour.getByText(/1.00 GNOT.*0.10 GNOT.*Dana Darurat/)).toBeVisible()
-  await expect(tour.getByRole('link', { name: 'Inspect the funding receipt' })).toHaveAttribute('href', transactionLink(V3_DEMO.openTx))
+  await expect(page.getByRole('region', { name: 'Wallet-free guided tour' })).toHaveCount(0)
   const balance = page.getByRole('region', { name: 'Program balance' })
   await expect(balance.locator('.allocation-bar > .allocation-available')).toHaveCSS('flex-grow', '10')
   await expect(balance.locator('.allocation-bar > .allocation-reserve-floor')).toHaveCSS('flex-grow', '10')
   await expect(balance.locator('.allocation-legend > .allocation-reserve-floor')).toContainText('100,000 ugnot')
-  await next.click()
-  await expect(tour.getByRole('link', { name: 'Inspect the milestone hold' })).toHaveAttribute('href', transactionLink(V3_DEMO.milestoneHoldTx))
-  await expect(tour.getByRole('link', { name: 'Inspect the first vote' })).toHaveAttribute('href', transactionLink(V3_DEMO.firstVoteTx))
-  await next.click()
-  await expect(tour.getByText(/150,000 ugnot/)).toBeVisible()
-  await expect(tour.getByRole('link', { name: 'Try the live spending check' })).toHaveAttribute('href', '#live-spending-check')
 
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await page.goto('/treasury/members?program=1&release=3')
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   const custom = preview.getByRole('region', { name: 'Custom policies' })
   await expect(custom.getByRole('link', { name: 'View Micro Grants on Onyx' })).toHaveAttribute('href', explorerPath(policies[3].path, '1'))
   await expect(preview.getByText(/0 actions ready · \d+ guardrails active/)).toBeVisible()
-  await preview.getByLabel('Preview as Role').selectOption('sponsor')
+  await preview.getByLabel('Preview as role').selectOption('sponsor')
   await expect(preview.getByText(/1 action ready · \d+ guardrails active/)).toBeVisible()
 
+  await page.goto('/treasury/check?program=1&release=3')
   const check = page.getByRole('region', { name: 'Live spending check' })
   const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
   await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
@@ -369,7 +368,7 @@ test('the v3 showcase tour links its proofs and the live check keeps its verdict
   } finally {
     releaseStaleChecks()
   }
-  await check.getByLabel('Spending lane').selectOption('emergency')
+  await check.getByRole('combobox', { name: /^Team\b/ }).selectOption('emergency')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(meters).toHaveCount(3)
   await expect(check.getByText('Page loaded · Period 0 · Block 101')).toBeVisible()
@@ -385,22 +384,17 @@ test('the v3 showcase tour links its proofs and the live check keeps its verdict
   await expect(observed).toHaveText(/Block 1,597,520 · Period 1 ·/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-  await next.click()
-  await expect(tour.getByRole('link', { name: 'Inspect the expense payout' })).toHaveAttribute('href', transactionLink(V3_DEMO.expensePayoutTx))
-  await expect(tour.getByRole('link', { name: 'Inspect pruning and the storage refund' })).toHaveAttribute('href', transactionLink(V3_DEMO.pruneTx))
-  await expect(tour.getByRole('link', { name: 'Open v3 Program #2' })).toHaveAttribute('href', '/treasury?program=2&release=3')
-  await expect(tour.getByRole('link', { name: 'Try the lifecycle in Sandbox' })).toHaveAttribute('href', '/treasury?mode=sandbox')
-  await tour.getByRole('button', { name: 'Finish tour' }).click()
-  await page.getByRole('button', { name: 'Program #1 · v3', exact: true }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: 'Switch program. Open: Gno Core Q4 Shared Grant' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch program' })
   await picker.getByRole('button', { name: /Settled showcase.*Program #1 · v2/ }).click()
-  await expect(tour.getByText('One fund, two committees')).toBeVisible()
+  await expect(page).toHaveURL('/treasury/check?program=1&release=2')
   await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
   await expect(check.locator('.spend-limits dd')).toHaveText(['300,000 ugnot', '200,000 ugnot', '0 ugnot'])
-  await page.getByRole('button', { name: 'Program #1 · v2', exact: true }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: 'Switch program. Open: Program #1' }).click()
   await picker.getByRole('button', { name: 'Demo program', exact: true }).click()
-  await expect(page).toHaveURL('/treasury?program=1&release=3')
-  await expect(tour).toHaveCount(0)
+  await expect(page).toHaveURL('/treasury/check?program=1&release=3')
 })
 
 test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {
@@ -463,11 +457,12 @@ test('a v3 sponsor can preview units, fill a policy preset and batch the three s
   await expect(policyDialog.getByLabel('Can breach floor')).not.toBeChecked()
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'Program settings' }).click()
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Manage program' }).click()
   await page.getByRole('button', { name: 'Quick-add standard policies (1 tx)' }).click()
   await expect(page.getByText('Transaction confirmed.')).toBeVisible()
   expect(signingRequests).toBe(1)
-  await page.getByRole('button', { name: 'Program settings' }).click()
+  await page.getByRole('button', { name: 'Manage program' }).click()
   const settings = page.getByRole('dialog', { name: 'Draft fund' })
   await expect(settings.getByText('Configure Emergency')).toBeVisible()
   await expect(settings.getByRole('button', { name: 'Quick-add standard policies (1 tx)' })).toHaveCount(0)

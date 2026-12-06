@@ -155,9 +155,9 @@ test('Activity retries a failed filtered page without losing its query or select
       adena: { GetAccount: async () => ({ status: 'success', data: { address, chainId } }) },
     })
   }, { address: reviewer, chainId: CHAIN_ID })
-  await page.goto('/treasury?program=1&release=2')
+  await page.goto('/treasury/requests?program=1&release=2')
 
-  const activity = page.getByRole('region', { name: 'Program activity' })
+  const activity = page.getByRole('region', { name: 'Requests by team' })
   const lane = activity.getByRole('button', { name: 'Reimbursements', exact: true })
   const filter = activity.getByLabel('Filter')
   await lane.click()
@@ -190,43 +190,31 @@ test('Activity retries a failed filtered page without losing its query or select
   await expect(activity.getByText('Page 2', { exact: true })).toBeVisible()
 })
 
-test('a cold shared treasury link lands on the live check and preserves scroll during polling', async ({ page }) => {
+test('a cold shared treasury link lands on the spending check page and preserves scroll during polling', async ({ page }) => {
   const firstWorkspace = Promise.withResolvers<void>()
   const workspace = await onyxFixture(page, 'active', { release: '4', firstWorkspace: firstWorkspace.promise })
   await page.clock.install()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/treasury?program=1&release=4&amount=150000&checkLane=reimbursements#live-spending-check')
+  await expect(page).toHaveURL(/\/treasury\/check\?program=1&release=4&amount=150000&checkLane=reimbursements/)
 
   const check = page.getByRole('region', { name: 'Live spending check' })
   const heading = check.getByRole('heading', { level: 2 })
-  await expect(page.getByRole('region', { name: 'Program balance' })).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('heading', { level: 1, name: 'Will it fit?' })).toBeVisible()
   await expect(heading).toHaveCount(0)
   firstWorkspace.resolve()
   await expect(heading).toBeInViewport({ ratio: 1 })
   await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('150000')
-  await expect(check.getByLabel('Spending lane')).toHaveValue('reimbursements')
-  const landed = await heading.evaluate((element) => {
-    const header = document.querySelector<HTMLElement>('.workspace-header')
-    const bounds = element.getBoundingClientRect()
-    return {
-      top: bounds.top,
-      headerBottom: header?.getBoundingClientRect().bottom ?? 0,
-      scrollY: window.scrollY,
-    }
-  })
-  expect(landed.scrollY).toBeGreaterThan(0)
-  expect(landed.top).toBeGreaterThanOrEqual(landed.headerBottom)
+  await expect(check.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('reimbursements')
 
-  await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }))
-  await expect(heading).not.toBeInViewport()
+  await page.evaluate(() => window.scrollTo({ top: 100, behavior: 'instant' }))
   workspace.height = '1468697'
   await page.clock.runFor(15_000)
   await expect(check.getByText(/Page loaded · Period 0 · Block 1,468,697/)).toBeVisible()
-  expect(await page.evaluate(() => window.scrollY)).toBe(300)
+  expect(await page.evaluate(() => window.scrollY)).toBe(100)
 
   await page.goto('/treasury')
-  await expect(heading).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Treasury', level: 1 })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('heading', { name: 'Program #1', level: 1 })).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
@@ -243,7 +231,7 @@ test('the live check offers the largest amount that fits and the lane item cap t
       itemRoom: '300000', periodRoom: '500000', available: '250000', poolRoom: '250000',
     } })
   })
-  await page.goto('/treasury?program=1&release=4&amount=280000&checkLane=reimbursements#live-spending-check')
+  await page.goto('/treasury/check?program=1&release=4&amount=280000&checkLane=reimbursements')
   const check = page.getByRole('region', { name: 'Live spending check' })
   const verdict = check.locator('.spend-result')
   const input = check.getByLabel('Proposed amount in ugnot')
@@ -294,7 +282,7 @@ test('a failed poll keeps the program on screen, says how old it is, and recover
   await expect(notice.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
   answer.resolve()
   await expect(notice).toHaveCount(0)
-  await expect(page.getByText('Block 1,468,697', { exact: true })).toBeVisible()
+  await expect(page.getByRole('banner').getByText('Block 1,468,697', { exact: true })).toBeVisible()
 })
 
 test('a program Onyx does not have offers another program instead of a retry', async ({ page }) => {
@@ -304,11 +292,11 @@ test('a program Onyx does not have offers another program instead of a retry', a
     return route.fulfill({ status: 404, json: { error: 'This record could not be found on Onyx.' } })
   })
   await page.goto('/treasury?program=999&release=4')
-  const problem = page.getByRole('region', { name: 'Program balance' }).getByRole('alert')
+  const problem = page.getByRole('main').getByRole('alert')
   await expect(problem).toContainText('There is no program #999 on Treasury v4.')
   await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
   await expect(problem.getByRole('link', { name: 'Open the live program' })).toHaveAttribute('href', '/treasury')
-  await expect(page.getByRole('region', { name: 'Spending policies' })).toContainText('No program open.')
+  await expect(page.getByRole('complementary', { name: 'Primary sidebar' })).toContainText('No program loaded')
   await problem.getByRole('button', { name: 'Pick a program' }).click()
   await expect(page.getByRole('dialog', { name: 'Switch program' })).toBeVisible()
 })
@@ -317,35 +305,26 @@ test('a gateway page instead of JSON reads as Onyx being unavailable, with a way
   await page.route('**/api/treasury?*', (route) =>
     route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' }))
   await page.goto('/treasury?program=1&release=4')
-  const problem = page.getByRole('region', { name: 'Program balance' }).getByRole('alert')
+  const problem = page.getByRole('main').getByRole('alert')
   await expect(problem).toContainText('Onyx is temporarily unavailable. Try again.')
   await expect(problem).not.toContainText('JSON')
   await expect(problem.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
-  await expect(problem.getByRole('link', { name: 'Try the rules in the sandbox' }))
-    .toHaveAttribute('href', '/treasury?mode=sandbox')
-  await expect(page.getByRole('region', { name: 'Program activity' })).toContainText('Activity loads with the program.')
+  await expect(problem.getByRole('link', { name: 'Try the rules in the playground' }))
+    .toHaveAttribute('href', '/treasury/playground')
+  await page.goto('/treasury/requests?program=1&release=4')
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Onyx is temporarily unavailable.')
 })
 
-test('polling preserves scroll after a same-document live check fragment navigation', async ({ page }) => {
-  const workspace = await onyxFixture(page, 'active', { release: '4' })
-  await page.clock.install()
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/treasury?program=1&release=4&amount=150000&checkLane=reimbursements')
-
-  const check = page.getByRole('region', { name: 'Live spending check' })
-  const heading = check.getByRole('heading', { level: 2 })
-  await expect(heading).toBeVisible()
-  await expect(heading).not.toBeInViewport()
-  await page.evaluate(() => { window.location.hash = 'live-spending-check' })
-  await expect(heading).toBeInViewport({ ratio: 1 })
-
-  await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }))
-  await expect(heading).not.toBeInViewport()
-  workspace.height = '1468697'
-  await page.clock.runFor(15_000)
-  await expect(check.getByText(/Page loaded · Period 0 · Block 1,468,697/)).toBeVisible()
-  expect(await page.evaluate(() => window.scrollY)).toBe(300)
+test('an old link to a section of the single treasury page opens the page that holds it now', async ({ page }) => {
+  await onyxFixture(page, 'active', { release: '4' })
+  await page.goto('/treasury?program=1&release=4#live-spending-check')
+  await expect(page).toHaveURL(/\/treasury\/check\?program=1&release=4$/)
+  await expect(page.getByRole('region', { name: 'Live spending check' })).toBeVisible()
+  await page.goto('/treasury?program=1&release=4&lane=maintenance#activity')
+  await expect(page).toHaveURL(/\/treasury\/teams\/maintenance\?program=1&release=4$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Maintenance' })).toBeVisible()
+  await page.goto('/treasury?mode=sandbox')
+  await expect(page).toHaveURL(/\/treasury\/playground\?mode=sandbox$/)
 })
 
 async function openLandingCheck(page: Page, width: number, height: number) {
@@ -459,10 +438,10 @@ test('historical spending check accepts custom amounts and opens the Maintenance
 test('an observer needs a wallet for v4 funding, expiry, and finalization', async ({ page }) => {
   const workspace = await onyxFixture(page, 'active', { release: '4' })
   workspace.activity.maintenance.items[0].canExpire = true
-  await page.goto('/treasury?program=1&release=4')
+  await page.goto('/treasury/members?program=1&release=4')
 
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
-  const role = preview.getByLabel('Preview as Role')
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
+  const role = preview.getByLabel('Preview as role')
   const expire = preview.getByRole('listitem').filter({ hasText: 'Expire hold' })
   const finalize = preview.getByRole('listitem').filter({ hasText: 'Finalize issuance' })
   await expect(role).toHaveValue('observer')
@@ -482,49 +461,36 @@ test('an observer needs a wallet for v4 funding, expiry, and finalization', asyn
   await expect(finalize).toHaveAttribute('data-ready', 'true')
 })
 
-test('the guided tour, preview roles, history receipts and live sharing work without a wallet', async ({ page, context }) => {
+test('permissions, history receipts and live sharing work without a wallet', async ({ page, context }) => {
   await onyxFixture(page)
   await page.setViewportSize({ width: 1260, height: 950 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
-  await page.goto('/treasury?program=1&release=2')
-  const tour = page.getByRole('region', { name: 'Wallet-free guided tour' })
-  await expect(tour.getByText('One fund, two committees')).toBeVisible()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await tour.getByRole('link', { name: 'Inspect the funding receipt' }).click()
-  await expect(page.getByRole('dialog').getByText('1,000,000 ugnot (1.00 GNOT)')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await tour.getByRole('button', { name: 'Next step' }).click()
-  await expect(tour.getByRole('link', { name: 'Inspect the expense hold' })).toBeVisible()
-  await tour.getByRole('button', { name: 'Next step' }).click()
-  await expect(tour.getByRole('link', { name: 'Inspect the finance decision' })).toBeVisible()
-  await tour.getByRole('button', { name: 'Next step' }).click()
-  await expect(tour.getByRole('link', { name: 'Inspect the sponsor refund' })).toBeVisible()
-  await tour.getByRole('button', { name: 'Skip tour' }).click()
-  await page.reload()
-  await expect(tour).toHaveCount(0)
+  await page.goto('/treasury/members?program=1&release=2')
+  await expect(page.getByRole('region', { name: 'Wallet-free guided tour' })).toHaveCount(0)
 
-  const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  const preview = page.getByRole('region', { name: 'Permissions by role' })
   await expect(preview.getByText(/^This program is closed\. Nothing new can be reserved or decided/)).toBeVisible()
   await expect(preview.getByText('Only the finance officer can decide expenses.')).toBeVisible()
-  await preview.getByLabel('Preview as Role').selectOption('finance')
+  await preview.getByLabel('Preview as role').selectOption('finance')
   await expect(preview.getByText(shortenAddress(finance))).toBeVisible()
   await expect(preview.getByText('Finance officer cannot be an expense recipient.')).toBeVisible()
-  await preview.getByLabel('Preview as Role').selectOption('reviewer1')
+  await preview.getByLabel('Preview as role').selectOption('reviewer1')
   await expect(preview.getByText(/Self-review blocked/)).toBeVisible()
 
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Spending check' }).click()
   const check = page.getByRole('region', { name: 'Live spending check' })
-  await check.getByLabel('Spending lane').selectOption('maintenance')
+  await check.getByRole('combobox', { name: /^Team\b/ }).selectOption('maintenance')
   await check.getByLabel('Proposed amount in ugnot').fill('250001')
   await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await check.getByRole('button', { name: 'Copy this check' }).click()
   const shared = await page.evaluate(() => navigator.clipboard.readText())
-  expect(shared).toMatch(/program=1&release=2&amount=250001&checkLane=maintenance#live-spending-check$/)
+  expect(shared).toMatch(/\/treasury\/check\?program=1&release=2&amount=250001&checkLane=maintenance$/)
   await page.goto(shared)
   await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('250001')
-  await expect(check.getByLabel('Spending lane')).toHaveValue('maintenance')
+  await expect(check.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('maintenance')
 
-  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Transactions' }).click()
   await expect(page.getByText(`Coordinator · ${shortenAddress(coordinator)}`)).toBeVisible()
   await page.getByRole('button', { name: 'Inspect receipt' }).click()
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.maintenanceHoldTx))
@@ -545,7 +511,9 @@ test('the sandbox exercises the v3 guards, evidence, expiry and payouts without 
     return route.abort()
   })
   await page.goto('/treasury?mode=sandbox')
-  await expect(page.getByText(/Local simulation · mirrors the treasury.gno v3 rules/)).toBeVisible()
+  await expect(page).toHaveURL(/\/treasury\/playground/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Playground' })).toBeVisible()
+  await expect(page.getByText(/under the treasury\.gno v3 rules, with no wallet and nothing sent to Onyx/)).toBeVisible()
   const log = page.getByRole('region', { name: 'Sandbox event log' })
   const balance = page.getByRole('region', { name: 'Sandbox balance' })
   const walkthrough = page.getByRole('region', { name: 'Scenario walkthrough' })
@@ -599,7 +567,7 @@ test('the sandbox exercises the v3 guards, evidence, expiry and payouts without 
   await expect(log.getByText('Payment withdrawn', { exact: true })).toBeVisible()
 
   await role('Clerk')
-  await page.getByLabel('Sandbox lane').selectOption('reimbursements')
+  await page.getByRole('combobox', { name: /^Team\b/ }).selectOption('reimbursements')
   await page.getByLabel('Amount (ugnot)').fill('300000')
   await page.getByLabel('Hold length (blocks)').fill('5')
   await button('Submit expense').click()
@@ -631,7 +599,7 @@ test('the sandbox names the role each step needs and answers beside the action',
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/api/treasury?*', (route) => route.abort())
   await page.goto('/treasury?mode=sandbox')
-  const submit = page.getByRole('region', { name: 'Submit a reservation' })
+  const submit = page.getByRole('region', { name: 'Submit a request' })
   const claims = page.getByRole('region', { name: 'Reservations and claims' })
   const actAs = (region: typeof claims, name: string) =>
     region.getByRole('group', { name: 'Act as' }).getByRole('button', { name, exact: true })
@@ -672,7 +640,7 @@ test('the sandbox names the role each step needs and answers beside the action',
   await expect(claims.getByRole('group', { name: 'Act as' })).toHaveCount(0)
 
   // A lane's submitter is named in the form the same way.
-  await page.getByLabel('Sandbox lane').selectOption('reimbursements')
+  await page.getByRole('combobox', { name: /^Team\b/ }).selectOption('reimbursements')
   await expect(submit.getByText("Recipient can't take this step.")).toBeVisible()
   await actAs(submit, 'Clerk').click()
   await expect(submit.getByText('Acting as Clerk.')).toBeVisible()

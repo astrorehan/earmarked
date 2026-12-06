@@ -61,7 +61,8 @@ function ItemBadge({ item }: { item: SandboxItem }) {
   )
 }
 
-export function Sandbox() {
+/** The local simulation. Without `intro`, the page around it supplies the title. */
+export function Sandbox({ intro = true }: { intro?: boolean }) {
   const [state, setState] = useState(createSandbox)
   const [actor, setActor] = useState<SandboxRole>('coordinator')
   const [lane, setLane] = useState<SandboxLane>('maintenance')
@@ -193,13 +194,13 @@ export function Sandbox() {
 
   return (
     <div className="sandbox">
-      <header className="sandbox-heading">
+      {intro && <header className="sandbox-heading">
         <span className="sandbox-badge">
           <Icon name="flash" size={16} /> Local simulation · mirrors the treasury.gno v3 rules · no wallet needed
         </span>
         <h1 className="text-display">Interactive sandbox</h1>
         <p className="muted">Try three spending policies on one 1.00 GNOT fund. Switch roles to submit, review, challenge, or withdraw.</p>
-      </header>
+      </header>}
       <div className="workspace-grid">
         <section className="dashboard-panel overview-panel" aria-labelledby="sandbox-balance">
           <div className="dashboard-heading">
@@ -213,7 +214,7 @@ export function Sandbox() {
           <span className="overview-mark" aria-hidden><span /></span>
         </section>
         <section className="dashboard-panel sandbox-policies" aria-label="Sandbox spending policies">
-          <div className="dashboard-heading"><h2>Spending policies</h2></div>
+          <div className="dashboard-heading"><h2>Teams</h2></div>
           {SANDBOX_LANES.map((key) => {
             const policy = SANDBOX_POLICIES[key]
             const used = String(state.usage[key][period] ?? 0n)
@@ -324,11 +325,11 @@ export function Sandbox() {
 
         <div className="sandbox-work">
           <section className="dashboard-panel" aria-labelledby="sandbox-submit">
-            <div className="dashboard-heading"><h2 id="sandbox-submit">Submit a reservation</h2></div>
+            <div className="dashboard-heading"><h2 id="sandbox-submit">Submit a request</h2></div>
             <form className="dialog-form" onSubmit={submit} ref={formRef}>
               <div className="spend-fields">
                 <label className="form-field">
-                  <span>Sandbox lane</span>
+                  <span>Team</span>
                   <select value={lane} onChange={(event) => setLane(event.target.value as SandboxLane)}>
                     {SANDBOX_LANES.map((key) => <option key={key} value={key}>{SANDBOX_POLICIES[key].title}</option>)}
                   </select>
@@ -404,7 +405,7 @@ export function Sandbox() {
               </>
             ) : (
               <EmptyState icon="layers" title={state.pruned ? 'Closed reservation records were pruned.' : 'No sandbox reservations yet.'}>
-                {!state.pruned && <p>Submit a reservation or choose a guided scenario.</p>}
+                {!state.pruned && <p>Submit a request or choose a guided scenario.</p>}
               </EmptyState>
             )}
           </section>

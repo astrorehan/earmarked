@@ -70,7 +70,7 @@ function Hero() {
           <Link href={LIVE_PROGRAM_URL} className="button button-large button-outline button-pill pill-fx">
             Inspect live v3 program (no wallet)
           </Link>
-          <Link href="/treasury?mode=sandbox" className="quiet-link fx-arrow">
+          <Link href="/treasury/playground" className="quiet-link fx-arrow">
             Try the interactive sandbox <Icon name="arrow" size={16} />
           </Link>
         </div>

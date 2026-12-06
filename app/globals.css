@@ -319,7 +319,7 @@ body {
   border-radius: var(--radius-card);
   font-size: 1.0625rem;
 }
-.workspace .button:not(.button-outline),
+.ws-app .button:not(.button-outline),
 .dialog .button:not(.button-outline) {
   background: var(--emerald-gloss);
   color: #fff;
@@ -516,6 +516,12 @@ body {
 }
 .candy-teal {
   background-image: linear-gradient(225deg, #19899b, #175290);
+}
+.candy-indigo {
+  background-image: linear-gradient(225deg, #5d6ce0, #3841ad);
+}
+.candy-rose {
+  background-image: linear-gradient(225deg, #dd4f7d, #a52c59);
 }
 .candy-tile {
   display: inline-grid;
@@ -1428,6 +1434,21 @@ button.policy-row:active {
 @media (max-width: 780px) {
   .nav-wide-only {
     display: none;
+  }
+}
+@media (max-width: 767px) {
+  .spend-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spend-assessment {
+    order: -1;
+  }
+  .quiet-link:not(.period-shortcut) {
+    min-height: 2.5rem;
+    padding-block: 0.45rem;
+  }
+  .quiet-link:not(.period-shortcut)::after {
+    bottom: 0.25rem;
   }
 }
 @media (max-width: 640px) {

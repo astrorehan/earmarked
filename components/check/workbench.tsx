@@ -163,7 +163,7 @@ function RecordedWorkbench({ initial, onInspect }: {
           </nav>
 
           <fieldset className="check-lanes">
-            <legend>Spending lane</legend>
+            <legend>Team</legend>
             <div className="check-lane-options" style={{ '--lane-index': LANES.indexOf(lane) } as CSSProperties}>
               <span className="check-lane-thumb" aria-hidden />
               {LANES.map((key) => (
@@ -193,7 +193,7 @@ function RecordedWorkbench({ initial, onInspect }: {
           {protect && (
             <p className="check-hint">
               This what-if applies the v3 floor to the recorded v2 balance. The{' '}
-              <Link href="/treasury?mode=sandbox">Emergency lane in the sandbox</Link> can draw from the floor.
+              <Link href="/treasury/playground">Emergency lane in the sandbox</Link> can draw from the floor.
             </p>
           )}
 
@@ -281,7 +281,7 @@ function RecordedWorkbench({ initial, onInspect }: {
             Recorded v2 Program #{DEMO.program} at block {formatAmount(DEMO.block)} → live v3 Program #{LIVE_PROGRAM.id} at
             the latest block. The live check applies its own reserve floor.
           </p>
-          <Link className="quiet-link" href="/treasury?mode=sandbox">
+          <Link className="quiet-link" href="/treasury/playground">
             Try approvals in the sandbox <Icon name="arrow" size={15} />
           </Link>
         </aside>
