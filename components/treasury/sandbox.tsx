@@ -379,18 +379,21 @@ export function Sandbox() {
 
       <section className="dashboard-panel sandbox-events" id="activity" aria-labelledby="sandbox-log">
         <div className="dashboard-heading"><h2 id="sandbox-log">Sandbox event log</h2></div>
-        <ol className="history-list" reversed>
-          {state.events.slice().reverse().map((event, index) => (
-            <li className="sandbox-event history-transaction" data-blocked={event.blocked || undefined} key={state.events.length - index}>
-              <div>
-                <strong>{event.label}</strong>
-                {event.detail && <p>{event.detail}</p>}
-                <small className="label-mono">Block {formatAmount(String(event.height))} · {SANDBOX_ROLES[event.actor]}</small>
-              </div>
-              {event.amount !== undefined && <CoinAmount value={String(event.amount)} />}
-            </li>
-          ))}
-        </ol>
+        {/* The list scrolls inside this box so its timeline line and dots stay whole at the edge. */}
+        <div className="sandbox-log">
+          <ol className="history-list" reversed>
+            {state.events.slice().reverse().map((event, index) => (
+              <li className="sandbox-event history-transaction" data-blocked={event.blocked || undefined} key={state.events.length - index}>
+                <div>
+                  <strong>{event.label}</strong>
+                  {event.detail && <p>{event.detail}</p>}
+                  <small className="label-mono">Block {formatAmount(String(event.height))} · {SANDBOX_ROLES[event.actor]}</small>
+                </div>
+                {event.amount !== undefined && <CoinAmount value={String(event.amount)} />}
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
     </div>
   )

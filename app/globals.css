@@ -826,6 +826,28 @@ button.policy-row:active {
 .form-field input:disabled {
   opacity: 0.65;
 }
+.form-field input[type='file'] {
+  padding: 0.35rem 0.45rem;
+  color: var(--muted-foreground);
+  font: 0.85rem var(--font-sans);
+  cursor: pointer;
+}
+.form-field input[type='file']::file-selector-button {
+  min-height: 2rem;
+  margin-inline-end: 0.7rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--input-border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font: 600 0.8rem var(--font-sans);
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.form-field input[type='file']:not(:disabled):hover::file-selector-button {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--input-border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+}
 .form-field small {
   font-size: 0.78rem;
 }
@@ -1604,6 +1626,10 @@ button.policy-row:active {
 
 .quiet-link {
   position: relative;
+}
+/* A text button lines up with the text around it: drop the browser's side padding on <button>. */
+:where(button.quiet-link) {
+  padding-inline: 0;
 }
 
 .quiet-link::after {

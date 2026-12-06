@@ -779,6 +779,10 @@
 .evidence-fields .button-small {
   justify-self: start;
 }
+.evidence-fields .quiet-link,
+.sandbox-item-detail .dialog-shortcuts > .quiet-link {
+  font-size: 0.875rem;
+}
 .proof-result {
   display: grid;
   gap: 0.35rem;
@@ -1370,6 +1374,10 @@
 .sandbox-scenarios {
   margin-top: 0.65rem;
 }
+.sandbox-scenarios > .quiet-link {
+  margin-inline-start: 0.45rem;
+  font-size: 0.875rem;
+}
 .sandbox-scenarios [aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
   background: color-mix(in srgb, var(--primary) 8%, var(--card));
@@ -1525,11 +1533,11 @@
   font-size: 0.88rem;
   font-weight: 600;
 }
-.sandbox-events .history-list {
+.sandbox-log {
   max-height: 24rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.45rem 0 0.95rem;
+  padding-inline-end: 0.45rem;
 }
 .sandbox-event[data-blocked]::before {
   background: var(--warning);
