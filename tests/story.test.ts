@@ -24,7 +24,7 @@ test('story engine runs all 6 scenes to the exact final ledger and conserves fun
   assert.equal(story.vetoCount, 1)
   const lastStep = story.steps.at(-1)!
   assert.equal(lastStep.paidByPayee.cloudhost, 300_000n)
-  assert.equal(lastStep.paidByPayee.wulan, 500_000n)
+  assert.equal(lastStep.paidByPayee.sophie, 500_000n)
   assert.equal(lastStep.paidByPayee.netops, 125_000n)
   assert.ok(story.totalDurationMs >= 35_000 && story.totalDurationMs <= 46_000)
 })
