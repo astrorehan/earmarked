@@ -504,6 +504,7 @@ test('the guided tour, preview roles, history receipts and live sharing work wit
   await expect(tour).toHaveCount(0)
 
   const preview = page.getByRole('region', { name: 'Read-only role preview' })
+  await expect(preview.getByText(/^This program is closed\. Nothing new can be reserved or decided/)).toBeVisible()
   await expect(preview.getByText('Only the finance officer can decide expenses.')).toBeVisible()
   await preview.getByLabel('Preview as Role').selectOption('finance')
   await expect(preview.getByText(shortenAddress(finance))).toBeVisible()

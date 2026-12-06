@@ -231,6 +231,14 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
     },
     topUp,
   ]
+  // Once issuance ends most of these rules can no longer be used. Say what can still move before listing them.
+  const stage = program.status === 'closed'
+    ? program.pruned
+      ? 'This program is closed and pruned. Every hold, claim and refund is settled, so the rules below are kept for the record.'
+      : 'This program is closed. Nothing new can be reserved or decided; only unpaid claims and the sponsor refund can still be withdrawn.'
+    : program.status === 'issuance_closed'
+      ? 'Issuance is closed. Nothing new can be reserved, but pending holds can still be decided or expired before the program is finalized.'
+      : undefined
   const visibleActions = actions.filter((action) => action.visible !== false)
   const readyCount = visibleActions.filter(({ ready }) => ready).length
   const guardrailCount = visibleActions.length - readyCount
@@ -289,6 +297,12 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         {!connectedAddress && loading && <span role="status" className="muted">Reading role assignments…</span>}
         {!connectedAddress && error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
       </div>
+      {stage && (
+        <p className="role-preview-stage">
+          <Icon name="clock" size={16} />
+          <span>{stage}</span>
+        </p>
+      )}
       <ul className="role-preview-actions" aria-label="On-chain action rules">
         {renderedActions.map(({ title, assigned, ready, reason, destination, primary }) => (
           <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined} data-primary={primary || undefined}>

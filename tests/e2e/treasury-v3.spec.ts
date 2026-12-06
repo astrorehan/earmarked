@@ -195,6 +195,8 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   workspace.activity.emergency.items = [{ ...proposal, status: 'approved', paid: true }]
   await page.goto(closedPath)
   await expect(check.getByText('This program is closed to new reservations.')).toBeVisible()
+  await expect(check.getByText('No amount can be reserved now. The meters show where each limit stands.')).toBeVisible()
+  await expect(check.getByText(/Largest amount within the limits/)).toHaveCount(0)
   await expect(check.locator('.spend-limits dd')).toHaveText(['300 ugnot', '400 ugnot', '0 ugnot'])
   await expect(check.locator('.spend-result')).toHaveCount(1)
   await expect(check.getByText('Short by 199,920 ugnot')).toHaveCount(0)

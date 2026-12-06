@@ -113,13 +113,18 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     : valid && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
   const checkedAmount = result?.amount ?? amount
   const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
-  const description = chainLimit && check
-    ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
-    : undefined
   const closed = !policy?.registered
     ? 'This policy needs setup.'
     : program.status !== 'active'
       ? 'This program is closed to new reservations.'
+      : undefined
+  // A closed lane fits no amount, so the binding limit is not the reason. Say what the meters still show instead.
+  const description = closed
+    ? !policy?.registered
+      ? 'This lane takes reservations once its policy realm is set up.'
+      : 'No amount can be reserved now. The meters show where each limit stands.'
+    : chainLimit && check
+      ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
       : undefined
   // Amounts worth trying, from the last answer for this lane, so they stay put while the visitor types.
   const basis = onChain
