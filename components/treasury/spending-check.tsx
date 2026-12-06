@@ -121,6 +121,18 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     : program.status !== 'active'
       ? 'This program is closed to new reservations.'
       : undefined
+  // Amounts worth trying, from the last answer for this lane, so they stay put while the visitor types.
+  const basis = onChain
+    ? read?.context === context && read.result?.lane === lane ? read.result?.check : undefined
+    : policy ? evaluatePolicySpend(program, policy, valid ? BigInt(amount) : 1n) : undefined
+  const itemCap = basis?.limits.find(({ key }) => key === 'item_cap')?.room
+  const shortcuts = basis && !closed
+    ? [
+      { label: 'Largest that fits', value: basis.maxAllowed },
+      { label: 'Item cap', value: itemCap },
+    ].filter((entry, index, list): entry is { label: string; value: bigint } =>
+      entry.value !== undefined && entry.value > 0n && list.findIndex(({ value }) => value === entry.value) === index)
+    : []
   const sharePath = valid && lane ? `${programURL(program.release, program.id)}&${new URLSearchParams({
     amount,
     checkLane: lane,
@@ -146,6 +158,22 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
               </select>
             </label>
           </div>
+          {shortcuts.length > 0 && (
+            <div className="spend-shortcuts" role="group" aria-label="Try an amount">
+              {shortcuts.map(({ label, value }) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="spend-shortcut"
+                  aria-pressed={amount === value.toString()}
+                  onClick={() => setAmount(value.toString())}
+                >
+                  {label}{' '}
+                  <span className="mono">{formatAssetAmount(value.toString(), unit)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {sharePath && (
             <div className="spend-share">
               <CopyCheck key={sharePath} sharePath={sharePath} />

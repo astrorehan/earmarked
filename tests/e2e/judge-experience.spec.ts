@@ -230,6 +230,43 @@ test('a cold shared treasury link lands on the live check and preserves scroll d
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
+test('the live check offers the largest amount that fits and the lane item cap to try', async ({ page }) => {
+  await onyxFixture(page, 'active', { release: '4' })
+  const checked: string[] = []
+  await page.route((url) => url.pathname === '/api/treasury' && url.searchParams.get('view') === 'check', async (route) => {
+    const amount = new URL(route.request().url()).searchParams.get('amount')!
+    checked.push(amount)
+    const fits = BigInt(amount) <= 250_000n
+    await route.fulfill({ json: {
+      amount, allowed: fits, maxAllowed: '250000', shortfall: fits ? '0' : String(BigInt(amount) - 250_000n),
+      bindingConstraint: fits ? '' : 'shared_balance',
+      itemRoom: '300000', periodRoom: '500000', available: '250000', poolRoom: '250000',
+    } })
+  })
+  await page.goto('/treasury?program=1&release=4&amount=280000&checkLane=reimbursements#live-spending-check')
+  const check = page.getByRole('region', { name: 'Live spending check' })
+  const verdict = check.locator('.spend-result')
+  const input = check.getByLabel('Proposed amount in ugnot')
+  const tries = check.getByRole('group', { name: 'Try an amount' })
+  const largest = tries.getByRole('button', { name: 'Largest that fits 250,000 ugnot' })
+  const itemCap = tries.getByRole('button', { name: 'Item cap 300,000 ugnot' })
+
+  await expect(verdict).toContainText('Short by 30,000 ugnot')
+  await expect(tries.getByRole('button')).toHaveCount(2)
+  await largest.click()
+  await expect(input).toHaveValue('250000')
+  await expect(verdict).toContainText('Fits all three limits')
+  await expect(largest).toHaveAttribute('aria-pressed', 'true')
+  await itemCap.click()
+  await expect(input).toHaveValue('300000')
+  await expect(verdict).toContainText('Short by 50,000 ugnot')
+  await expect(largest).toHaveAttribute('aria-pressed', 'false')
+  // The shortcuts stay while the amount is being typed, so the row does not jump.
+  await input.fill('')
+  await expect(tries.getByRole('button')).toHaveCount(2)
+  expect(checked).toEqual(['280000', '250000', '300000'])
+})
+
 test('a failed poll keeps the program on screen, says how old it is, and recovers on the next poll', async ({ page }) => {
   const workspace = await onyxFixture(page, 'active', { release: '4' })
   await page.clock.install()
