@@ -163,7 +163,6 @@
   --chip-ink: var(--pending);
 }
 .chain-height {
-  padding-inline-start: 0.25rem;
   letter-spacing: 0.02em;
 }
 .workspace-compact-network {
