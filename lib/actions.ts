@@ -29,9 +29,9 @@ import { isAddress, type Call } from './wallet'
 export const MAX_MEMO_BYTES = 80
 
 const policyPresets = [
-  { id: 'maintenance', label: 'Maintenance · 2-of-3 Quorum', lane: 'maintenance', kind: 'maintenance', periodCap: '800000', itemCap: '600000', canBreachFloor: false },
-  { id: 'reimbursements', label: 'Reimbursements · Dual-Control', lane: 'reimbursements', kind: 'reimbursements', periodCap: '500000', itemCap: '300000', canBreachFloor: false },
-  { id: 'emergency', label: 'Emergency · Challenge-Veto (Floor Breach)', lane: 'emergency', kind: 'optimistic', periodCap: '400000', itemCap: '250000', canBreachFloor: true },
+  { id: 'maintenance', label: 'Maintenance · 2 of 3 approvers', lane: 'maintenance', kind: 'maintenance', periodCap: '800000', itemCap: '600000', canBreachFloor: false },
+  { id: 'reimbursements', label: 'Reimbursements · Finance approver decides', lane: 'reimbursements', kind: 'reimbursements', periodCap: '500000', itemCap: '300000', canBreachFloor: false },
+  { id: 'emergency', label: 'Emergency · Guardians may block · Uses the reserve', lane: 'emergency', kind: 'optimistic', periodCap: '400000', itemCap: '250000', canBreachFloor: true },
 ] as const
 
 export function standardPolicyPresets(release: DynamicRelease) {
@@ -109,9 +109,9 @@ export function readFields(form: FormData, fields: Field[]) {
 }
 
 const scheduleFields: Field[] = [
-  { name: 'periodBlocks', label: 'Period length (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '300' },
-  { name: 'issueBlocks', label: 'Issuance window (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '1800' },
-  { name: 'holdBlocks', label: 'Maximum hold (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '300' },
+  { name: 'periodBlocks', label: 'Budget period (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '300' },
+  { name: 'issueBlocks', label: 'Takes requests for (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '1800' },
+  { name: 'holdBlocks', label: 'Longest wait for a decision (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '300' },
 ]
 
 export function createProgram(release: Release): Action {
@@ -119,57 +119,57 @@ export function createProgram(release: Release): Action {
   if (hasDynamicLanes(release)) {
     const v4 = release === '4'
     return {
-      title: 'Create a program',
-      description: 'Set the reserve floor and block windows. Add policies to the draft before opening it.',
+      title: 'Create a fund',
+      description: 'Name the fund and set its emergency reserve and timing. Add teams before you open it.',
       fields: [
-        { name: 'title', label: 'Program title', kind: 'text', optional: true, example: 'Community budget' },
-        ...(v4 ? [{ name: 'asset', label: 'Asset (bank denom or grc20:key)', kind: 'asset', defaultValue: 'ugnot' } as const] : []),
-        { name: 'reserveFloor', label: `Protected reserve floor (${v4 ? 'asset units' : 'ugnot'})`, kind: 'amount', allowZero: true, example: '100000', defaultValue: '0' },
+        { name: 'title', label: 'Fund name', kind: 'text', optional: true, example: 'Community budget' },
+        ...(v4 ? [{ name: 'asset', label: 'Currency (bank denom or grc20:key)', kind: 'asset', defaultValue: 'ugnot' } as const] : []),
+        { name: 'reserveFloor', label: `Emergency reserve (${v4 ? 'asset units' : 'ugnot'})`, kind: 'amount', allowZero: true, example: '100000', defaultValue: '0' },
         ...scheduleFields,
-        ...(v4 ? [{ name: 'govDelay', label: 'Governance delay (blocks)', kind: 'blocks', allowZero: true, max: MAX_SCHEDULE_BLOCKS, defaultValue: '0' } as const] : []),
+        ...(v4 ? [{ name: 'govDelay', label: 'Safety delay on changes (blocks)', kind: 'blocks', allowZero: true, max: MAX_SCHEDULE_BLOCKS, defaultValue: '0' } as const] : []),
       ],
       prepare: (args) => ({ realm: paths.treasury, method: 'CreateProgram', args, release }),
     }
   }
   return {
-    title: 'Create a program',
+    title: 'Create a fund',
     description:
-      'Choose caps and block windows. 1 GNOT equals 1,000,000 ugnot. The issuance window starts when you first fund the program.',
+      'Choose each team’s budget and the timing. Requests open when you first add money.',
     fields: [
       {
         name: 'maintenancePeriod',
-        label: 'Maintenance period cap (ugnot)',
+        label: 'Maintenance budget per period (ugnot)',
         kind: 'amount',
         example: '800000',
       },
       {
         name: 'maintenanceItem',
-        label: 'Maintenance item cap (ugnot)',
+        label: 'Maintenance limit per request (ugnot)',
         kind: 'amount',
         example: '600000',
       },
       {
         name: 'expensePeriod',
-        label: 'Reimbursements period cap (ugnot)',
+        label: 'Reimbursements budget per period (ugnot)',
         kind: 'amount',
         example: '500000',
       },
       {
         name: 'expenseItem',
-        label: 'Reimbursements item cap (ugnot)',
+        label: 'Reimbursements limit per request (ugnot)',
         kind: 'amount',
         example: '300000',
       },
       ...scheduleFields,
       {
         name: 'maintenancePath',
-        label: 'Maintenance realm',
+        label: 'Maintenance rules realm',
         kind: 'realm',
         defaultValue: paths.maintenance,
       },
       {
         name: 'expensePath',
-        label: 'Reimbursements realm',
+        label: 'Reimbursements rules realm',
         kind: 'realm',
         defaultValue: paths.reimbursements,
       },
@@ -180,9 +180,9 @@ export function createProgram(release: Release): Action {
         BigInt(maintenanceItem) > BigInt(maintenancePeriod) ||
         BigInt(expenseItem) > BigInt(expensePeriod)
       ) {
-        throw new Error('Each item cap must fit within its period cap.')
+        throw new Error('Each limit per request must fit within its budget per period.')
       }
-      if (values[7] === values[8]) throw new Error('Choose a different realm for each policy.')
+      if (values[7] === values[8]) throw new Error('Pick a different rules realm for each team.')
       return {
         realm: paths.treasury,
         method: 'CreateProgram',
@@ -198,7 +198,7 @@ function programCall(program: Program, realm: string, method: string, args: stri
 }
 
 function requireLaneRelease(release: Release): asserts release is DynamicRelease {
-  if (!hasDynamicLanes(release)) throw new Error('This action requires a v3 or newer program.')
+  if (!hasDynamicLanes(release)) throw new Error('This needs a v3 or newer fund.')
 }
 
 function policyCall(program: Program, path: string, method: string, lane: PolicyLane, args: string[]): Call {
@@ -216,23 +216,23 @@ export function addPolicy(program: Program): Action {
   const available = presets.find(({ lane, path }) => policies.every((policy) =>
     policy.lane !== lane && (release === '4' || policy.path !== path)))
   return {
-    title: 'Add a policy',
-    description: `Pin a versioned policy realm and set spending caps for Program #${program.id}.`,
+    title: 'Add a team',
+    description: `Pick the rules a new team in Fund #${program.id} follows, and set its budget.`,
     presets,
     fields: [
-      { name: 'lane', label: 'Lane name', kind: 'lane', defaultValue: available?.lane },
-      { name: 'policyPath', label: 'Policy realm', kind: 'policyRealm', defaultValue: available?.path },
-      { name: 'periodCap', label: `Period cap (${unit})`, kind: 'amount', unit, example: '500000' },
-      { name: 'itemCap', label: `Item cap (${unit})`, kind: 'amount', unit, example: '300000' },
-      { name: 'canBreachFloor', label: 'Can breach floor', kind: 'boolean' },
+      { name: 'lane', label: 'Team name', kind: 'lane', defaultValue: available?.lane },
+      { name: 'policyPath', label: 'Rules realm', kind: 'policyRealm', defaultValue: available?.path },
+      { name: 'periodCap', label: `Budget per period (${unit})`, kind: 'amount', unit, example: '500000' },
+      { name: 'itemCap', label: `Limit per request (${unit})`, kind: 'amount', unit, example: '300000' },
+      { name: 'canBreachFloor', label: 'May use the emergency reserve', kind: 'boolean' },
     ],
     prepare: ([lane, path, periodCap, itemCap, canBreachFloor]) => {
-      if (findPolicy(program, lane)) throw new Error('Choose an unused lane name.')
+      if (findPolicy(program, lane)) throw new Error('Pick a team name that is not used yet.')
       if (path === paths.treasury || (release === '3' && policies.some((policy) => policy.path === path)))
-        throw new Error('Choose an unused policy realm.')
+        throw new Error('Pick a rules realm that is not used yet.')
       if (path === paths.optimistic && !canConfigureOptimistic)
-        throw new Error('The optimistic policy needs a maximum hold of at least 4 blocks.')
-      if (BigInt(itemCap) > BigInt(periodCap)) throw new Error('The item cap must fit within the period cap.')
+        throw new Error('Guardian-checked teams need a longest wait of at least 4 blocks.')
+      if (BigInt(itemCap) > BigInt(periodCap)) throw new Error('The limit per request must fit within the budget per period.')
       return programCall(program, paths.treasury, 'AddPolicy', [lane, path, periodCap, itemCap, canBreachFloor])
     },
   }
@@ -255,9 +255,9 @@ export function updateReserveFloor(program: Program): Action {
   requireLaneRelease(program.release)
   const unit = programDenom(program) ?? 'asset units'
   return {
-    title: 'Update reserve floor',
-    description: 'Set how much of the available balance is protected from ordinary spending lanes.',
-    fields: [{ name: 'reserveFloor', label: `Protected reserve floor (${unit})`, kind: 'amount', unit, allowZero: true, defaultValue: program.reserveFloor }],
+    title: 'Change emergency reserve',
+    description: 'Set how much money stays protected. Only teams allowed to use the emergency reserve can spend it.',
+    fields: [{ name: 'reserveFloor', label: `Emergency reserve (${unit})`, kind: 'amount', unit, allowZero: true, defaultValue: program.reserveFloor }],
     prepare: ([floor]) => programCall(program, realms(program.release).treasury, 'UpdateReserveFloor', [floor]),
   }
 }
@@ -266,9 +266,9 @@ export function queueReserveFloor(program: Program): Action {
   requireLaneRelease(program.release)
   const unit = programDenom(program) ?? 'asset units'
   return {
-    title: 'Queue reserve floor',
-    description: 'Queue a protected reserve floor change for execution after the governance delay.',
-    fields: [{ name: 'reserveFloor', label: `Protected reserve floor (${unit})`, kind: 'amount', unit, allowZero: true, defaultValue: program.reserveFloor }],
+    title: 'Queue emergency reserve change',
+    description: 'The new emergency reserve takes effect after the safety delay.',
+    fields: [{ name: 'reserveFloor', label: `Emergency reserve (${unit})`, kind: 'amount', unit, allowZero: true, defaultValue: program.reserveFloor }],
     prepare: ([floor]) => programCall(program, realms(program.release).treasury, 'QueueReserveFloor', [floor]),
   }
 }
@@ -277,8 +277,8 @@ export function executeReserveFloor(program: Program): Action {
   requireLaneRelease(program.release)
   return treasuryAction(
     program,
-    'Execute reserve floor',
-    'Apply the queued protected reserve floor after its governance delay has elapsed.',
+    'Apply emergency reserve change',
+    'Apply the queued emergency reserve now that the safety delay has passed.',
     'ExecuteReserveFloor',
     [program.id],
   )
@@ -288,8 +288,8 @@ export function cancelPendingReserveFloor(program: Program): Action {
   requireLaneRelease(program.release)
   return treasuryAction(
     program,
-    'Cancel reserve floor',
-    'Cancel the queued protected reserve floor before it is executed.',
+    'Cancel emergency reserve change',
+    'Cancel the queued emergency reserve before it takes effect.',
     'CancelPendingReserveFloor',
     [program.id],
   )
@@ -298,19 +298,19 @@ export function cancelPendingReserveFloor(program: Program): Action {
 export function queuePolicyCaps(program: Program, lane: PolicyLane): Action {
   requireLaneRelease(program.release)
   const policy = findPolicy(program, lane)
-  if (!policy) throw new Error('This spending policy does not exist.')
+  if (!policy) throw new Error('This team does not exist.')
   const unit = programDenom(program) ?? 'asset units'
   return {
-    title: program.govDelay === '0' ? 'Update policy caps' : 'Queue policy caps',
+    title: program.govDelay === '0' ? 'Change team budget' : 'Queue team budget change',
     description: program.govDelay === '0'
-      ? 'Update the period and item spending caps for this active lane.'
-      : 'Queue new period and item spending caps for execution after the governance delay.',
+      ? 'Change this team’s budget per period and limit per request.'
+      : 'The new budget takes effect after the safety delay.',
     fields: [
-      { name: 'periodCap', label: `Period cap (${unit})`, kind: 'amount', unit, example: policy.periodCap, defaultValue: policy.periodCap },
-      { name: 'itemCap', label: `Item cap (${unit})`, kind: 'amount', unit, example: policy.itemCap, defaultValue: policy.itemCap },
+      { name: 'periodCap', label: `Budget per period (${unit})`, kind: 'amount', unit, example: policy.periodCap, defaultValue: policy.periodCap },
+      { name: 'itemCap', label: `Limit per request (${unit})`, kind: 'amount', unit, example: policy.itemCap, defaultValue: policy.itemCap },
     ],
     prepare: ([periodCap, itemCap]) => {
-      if (BigInt(itemCap) > BigInt(periodCap)) throw new Error('The item cap must fit within the period cap.')
+      if (BigInt(itemCap) > BigInt(periodCap)) throw new Error('The limit per request must fit within the budget per period.')
       return programCall(program, realms(program.release).treasury, 'QueuePolicyCaps', [lane, periodCap, itemCap])
     },
   }
@@ -321,8 +321,8 @@ export function executePolicyCaps(program: Program, lane: PolicyLane): Action {
   if (!findPolicy(program, lane)) throw new Error('This spending policy does not exist.')
   return treasuryAction(
     program,
-    'Execute policy caps',
-    'Apply the queued period and item caps after their governance delay has elapsed.',
+    'Apply team budget change',
+    'Apply the queued team budget now that the safety delay has passed.',
     'ExecutePolicyCaps',
     [program.id, lane],
   )
@@ -333,8 +333,8 @@ export function cancelPendingPolicyCaps(program: Program, lane: PolicyLane): Act
   if (!findPolicy(program, lane)) throw new Error('This spending policy does not exist.')
   return treasuryAction(
     program,
-    'Cancel policy caps',
-    'Cancel the queued period and item caps before they are executed.',
+    'Cancel team budget change',
+    'Cancel the queued team budget before it takes effect.',
     'CancelPendingPolicyCaps',
     [program.id, lane],
   )
@@ -344,34 +344,34 @@ export function pruneClosed(program: Program): Action {
   requireLaneRelease(program.release)
   return treasuryAction(
     program,
-    'Prune closed program',
-    'Permanently clear reservation and period usage records after all payments are settled. Transactions remain in Onyx history.',
+    'Clear old request records',
+    'Permanently clear request and period records once everything is paid. Every transaction stays in Onyx history.',
     'PruneClosed',
     [program.id],
   )
 }
 
 const reimbursementRoles: Field[] = [
-  { name: 'clerk', label: 'Expense clerk address', kind: 'address' },
-  { name: 'officer', label: 'Finance officer address', kind: 'address' },
+  { name: 'clerk', label: 'Requester address', kind: 'address' },
+  { name: 'officer', label: 'Finance approver address', kind: 'address' },
 ]
 const maintenanceRoles: Field[] = [
-  { name: 'coordinator', label: 'Coordinator address', kind: 'address' },
-  { name: 'reviewer1', label: 'First reviewer address', kind: 'address' },
-  { name: 'reviewer2', label: 'Second reviewer address', kind: 'address' },
-  { name: 'reviewer3', label: 'Third reviewer address', kind: 'address' },
+  { name: 'coordinator', label: 'Requester address', kind: 'address' },
+  { name: 'reviewer1', label: 'First approver address', kind: 'address' },
+  { name: 'reviewer2', label: 'Second approver address', kind: 'address' },
+  { name: 'reviewer3', label: 'Third approver address', kind: 'address' },
 ]
 
 function requireDistinctRoles(addresses: string[]) {
   if (new Set(addresses).size !== addresses.length)
-    throw new Error('Enter a distinct address for each role in this policy.')
+    throw new Error('Use a different address for each person on this team.')
 }
 
 function actionPolicy(program: Program, lane: PolicyLane, override?: PolicyKind) {
   const policy = findPolicy(program, lane)
-  if (!policy) throw new Error('This spending policy does not exist.')
+  if (!policy) throw new Error('This team does not exist.')
   const kind = override ?? knownPolicyKind(program.release, lane, policy.path)
-  if (kind === 'custom') throw new Error('Use the policy’s Onyx interface to manage this lane.')
+  if (kind === 'custom') throw new Error('Manage this team in its own rules realm on Onyx.')
   return { policy, kind }
 }
 
@@ -381,31 +381,31 @@ export function configurePolicy(lane: PolicyLane, program: Program, kindOverride
   const v4 = release === '4'
   const quorumFields: Field[] = [
     maintenanceRoles[0],
-    { name: 'reviewers', label: 'Reviewer addresses (comma-separated)', kind: 'addresses' },
-    { name: 'quorum', label: 'Votes required', kind: 'id', min: '2', max: '7', defaultValue: '2' },
+    { name: 'reviewers', label: 'Approver addresses (comma-separated)', kind: 'addresses' },
+    { name: 'quorum', label: 'Approvals needed', kind: 'id', min: '2', max: '7', defaultValue: '2' },
   ]
   const fields: Field[] = kind === 'maintenance'
     ? v4 ? quorumFields : maintenanceRoles
     : kind === 'reimbursements'
       ? reimbursementRoles
       : [
-          { name: 'proposer', label: 'Proposer address', kind: 'address' },
+          { name: 'proposer', label: 'Requester address', kind: 'address' },
           { name: 'guardian1', label: 'First guardian address', kind: 'address' },
           { name: 'guardian2', label: 'Second guardian address', kind: 'address' },
-          { name: 'challengeBlocks', label: 'Challenge window (blocks)', kind: 'blocks', min: v4 ? '2' : undefined, max: (BigInt(program.maxHoldBlocks) - (v4 ? 2n : 1n)).toString() },
+          { name: 'challengeBlocks', label: 'Review window (blocks)', kind: 'blocks', min: v4 ? '2' : undefined, max: (BigInt(program.maxHoldBlocks) - (v4 ? 2n : 1n)).toString() },
         ]
   return {
-    title: `Configure ${policyInfo(lane, kind).title}`,
+    title: `Set up ${policyInfo(lane, kind).title}`,
     description: hasDynamicLanes(release)
-      ? `Set the roles for Program #${id} and register this lane with its treasury.`
-      : `Set the addresses for Program #${id}. The role assignments become permanent when the transaction succeeds.`,
+      ? `Choose who asks and who approves for this team in Fund #${id}.`
+      : `Choose the people for Fund #${id}. These choices are permanent once the transaction succeeds.`,
     fields,
     prepare: (values) => {
       if (kind === 'maintenance' && v4) {
         const [coordinator, reviewers, quorum] = values
         const addresses = reviewers.split(',')
         requireDistinctRoles([coordinator, ...addresses])
-        if (Number(quorum) > addresses.length) throw new Error('The quorum cannot exceed the reviewer count.')
+        if (Number(quorum) > addresses.length) throw new Error('Approvals needed cannot be more than the number of approvers.')
       } else {
         requireDistinctRoles(kind === 'optimistic' ? values.slice(0, 3) : values)
       }
@@ -427,16 +427,16 @@ export function fundProgram(program: Program): Action {
   const token = asset && isTokenAsset(asset) ? asset : undefined
   const activeV4 = !opening && program.release === '4'
   return {
-    title: opening ? 'Open and fund program' : 'Add funds',
+    title: opening ? 'Add money and open' : 'Add money',
     description: opening
-      ? `Fund Program #${program.id} and start its issuance window.`
+      ? `Add money to Fund #${program.id} and start taking requests.`
       : activeV4
-        ? `Add ${unit} to Program #${program.id}'s shared pool. The current sponsor is ${program.sponsor}. This top-up creates no personal withdrawal claim or refund. Any balance still available at finalization goes to the sponsor. The existing policy caps still apply.`
-        : `Add ${unit} to Program #${program.id}. The existing policy caps still apply.`,
+        ? `Add ${unit === 'ugnot' ? 'GNOT' : unit} to Fund #${program.id}. It joins the shared pot and cannot be taken back. Whatever is left when the fund closes goes to the treasurer, ${program.sponsor}. Team budgets still apply.`
+        : `Add ${unit === 'ugnot' ? 'GNOT' : unit} to Fund #${program.id}. Team budgets still apply.`,
     fields: [{ name: 'amount', label: `Amount (${unit})`, kind: 'amount', unit, example: unit === 'ugnot' ? '1000000' : '1000' }],
     ...(token && { tokenFunding: { asset: token, program: program.id } }),
     prepare: ([amount]) => {
-      if (!asset || !isProgramAsset(asset)) throw new Error('Refresh the program to read its funding asset.')
+      if (!asset || !isProgramAsset(asset)) throw new Error('Refresh the fund to read its currency.')
       return {
         realm: realms(program.release).treasury,
         method: opening ? token ? 'OpenToken' : 'Open' : token ? 'FundToken' : 'Fund',
@@ -469,28 +469,28 @@ export function submitItem(program: Program, lane: PolicyLane, role?: string | P
       sampleUgnot: '575800',
       sampleTx: '0cf6e45394124876e8d90683bef2bf27a72dd62300161b6f455dc9781e017148',
     } : undefined,
-    description: `This will reserve funds from Program #${program.id}. Share the proof and nonce privately.`,
+    description: `The amount is set aside in Fund #${program.id} until it is approved or runs out of time. Share the receipt file and its code only with the approvers.`,
     evidence: { program: program.id, lane },
     fields: [
       ...(legacy ? [{ name: 'id', label: 'Unused item ID', kind: 'id' } as const] : []),
-      { name: 'recipient', label: 'Recipient address', kind: 'address' },
+      { name: 'recipient', label: 'Payee address', kind: 'address' },
       { name: 'amount', label: `Amount (${unit})`, kind: 'amount', unit, max: maxAllowed.toString() },
       {
-        name: 'hold', label: 'Hold length (blocks)', kind: 'blocks', max: program.maxHoldBlocks,
+        name: 'hold', label: 'Time to decide (blocks)', kind: 'blocks', max: program.maxHoldBlocks,
         min: details?.challengeBlocks ? (BigInt(details.challengeBlocks) + (v4 ? 2n : 1n)).toString() : undefined,
       },
-      { name: 'digest', label: 'Proof digest', kind: 'digest' },
-      ...(legacy ? [] : [{ name: 'memo', label: 'Public memo', kind: 'text', optional: true } as const]),
+      { name: 'digest', label: 'Receipt fingerprint', kind: 'digest' },
+      ...(legacy ? [] : [{ name: 'memo', label: 'What it is for (public memo)', kind: 'text', optional: true } as const]),
     ],
     prepare: (values) => {
       const recipient = values[legacy ? 1 : 0]
       if (recipient === financeOfficer)
-        throw new Error('Choose a recipient other than the finance officer.')
+        throw new Error('Choose a payee other than the finance approver.')
       if (v4 && kind === 'optimistic' && details?.submitter === recipient)
-        throw new Error('Choose a recipient other than the proposer.')
+        throw new Error('Choose a payee other than the requester.')
       if (v4 && kind === 'maintenance' && details?.quorum !== undefined &&
         details.reviewers.filter((reviewer) => reviewer !== recipient).length < details.quorum)
-        throw new Error('Choose a recipient who leaves enough eligible reviewers for quorum.')
+        throw new Error('Choose a payee who leaves enough other approvers to reach the votes needed.')
       return policyCall(program, policy.path, submitMethods[kind], lane, values)
     },
   }
@@ -504,7 +504,7 @@ export function decideItem(
   kindOverride?: PolicyKind,
 ): Action {
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
-  if (kind === 'optimistic') throw new Error('Use veto or settlement to resolve this proposal.')
+  if (kind === 'optimistic') throw new Error('Block or finalize this proposal instead.')
   const vote = kind === 'maintenance'
   const { id } = program
   return {
@@ -515,11 +515,11 @@ export function decideItem(
       : vote
         ? 'Vote to reject'
         : 'Reject expense',
-    description: `Verify the original proof for ${policyInfo(item.lane, kind).item.toLowerCase()} #${item.id} before signing your decision.`,
+    description: `Check the receipt for ${policyInfo(item.lane, kind).item.toLowerCase()} #${item.id} before you sign your decision.`,
     evidence: { program: id, lane: item.lane, item: item.id, commitment: evidence },
-    fields: [{ name: 'evidence', label: 'Evidence commitment', kind: 'digest' }],
+    fields: [{ name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' }],
     prepare: ([value]) => {
-      if (value !== evidence) throw new Error('The commitment must match the item on Onyx.')
+      if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
       return policyCall(program, policy.path, vote ? 'Vote' : 'Decide', item.lane, [item.id, value, String(approve)])
     },
   }
@@ -532,7 +532,7 @@ export function cancelItem(program: Program, item: Reservation, kindOverride?: P
   const methods = { maintenance: 'CancelMilestone', reimbursements: 'CancelExpense', optimistic: 'CancelProposal' }
   return {
     title: `Cancel ${name}`,
-    description: `Release ${formatProgramAmount(item.amount, program)} from ${name} #${item.id} back to the program balance.`,
+    description: `Return ${formatProgramAmount(item.amount, program)} from ${name} #${item.id} to the fund.`,
     prepare: () => policyCall(program, policy.path, methods[kind], item.lane, [item.id]),
   }
 }
@@ -540,11 +540,11 @@ export function cancelItem(program: Program, item: Reservation, kindOverride?: P
 export function vetoProposal(program: Program, item: Reservation): Action {
   requireLaneRelease(program.release)
   const policy = findPolicy(program, item.lane)
-  if (!policy) throw new Error('This spending policy does not exist.')
+  if (!policy) throw new Error('This team does not exist.')
   return {
-    title: 'Veto proposal',
-    description: `Reject proposal #${item.id} during its challenge window and release its reservation.`,
-    fields: [{ name: 'reason', label: 'Public veto reason', kind: 'text', optional: true }],
+    title: 'Block proposal',
+    description: `Block proposal #${item.id} during its review window. Its money goes back to the fund.`,
+    fields: [{ name: 'reason', label: 'Why it is blocked (public)', kind: 'text', optional: true }],
     prepare: ([reason]) => policyCall(program, policy.path, 'Veto', item.lane, [item.id, reason]),
   }
 }
@@ -552,10 +552,10 @@ export function vetoProposal(program: Program, item: Reservation): Action {
 export function settleProposal(program: Program, item: Reservation): Action {
   requireLaneRelease(program.release)
   const policy = findPolicy(program, item.lane)
-  if (!policy) throw new Error('This spending policy does not exist.')
+  if (!policy) throw new Error('This team does not exist.')
   return {
-    title: 'Settle proposal',
-    description: `Approve proposal #${item.id} for payment after its challenge window ends.`,
+    title: 'Finalize proposal',
+    description: `Approve proposal #${item.id} for payment now that its review window has ended.`,
     prepare: () => policyCall(program, policy.path, 'Settle', item.lane, [item.id]),
   }
 }
@@ -565,11 +565,11 @@ export function rotateReviewer(program: Program, lane: PolicyLane, reviewerCount
   const { policy } = actionPolicy(program, lane, 'maintenance')
   const lastSeat = String(reviewerCount - 1)
   return {
-    title: 'Rotate reviewer',
-    description: 'Reassign a reviewer seat. Votes already signed for that seat are preserved.',
+    title: 'Replace an approver',
+    description: 'Give an approver seat to someone else. Votes already cast for that seat still count.',
     fields: [
-      { name: 'index', label: `Reviewer seat (0–${lastSeat})`, kind: 'id', allowZero: true, max: lastSeat },
-      { name: 'reviewer', label: 'New reviewer address', kind: 'address' },
+      { name: 'index', label: `Approver seat (0–${lastSeat})`, kind: 'id', allowZero: true, max: lastSeat },
+      { name: 'reviewer', label: 'New approver address', kind: 'address' },
     ],
     prepare: (values) => policyCall(program, policy.path, 'RotateReviewer', lane, values),
   }
@@ -579,8 +579,8 @@ export function rotateRoles(program: Program, lane: PolicyLane): Action {
   requireLaneRelease(program.release)
   const { policy } = actionPolicy(program, lane, 'reimbursements')
   return {
-    title: 'Rotate reimbursement roles',
-    description: 'Assign the expense clerk and finance officer for this lane.',
+    title: 'Replace people',
+    description: 'Choose a new requester and finance approver for this team.',
     fields: reimbursementRoles,
     prepare: (values) => {
       requireDistinctRoles(values)
@@ -593,8 +593,8 @@ export function rotateGuardian(program: Program, lane: PolicyLane): Action {
   requireLaneRelease(program.release)
   const { policy } = actionPolicy(program, lane, 'optimistic')
   return {
-    title: 'Rotate guardian',
-    description: 'Assign a new guardian to this optimistic policy.',
+    title: 'Replace a guardian',
+    description: 'Give a guardian seat to someone else.',
     fields: [
       { name: 'index', label: 'Guardian seat (0–1)', kind: 'id', allowZero: true, max: '1' },
       { name: 'guardian', label: 'New guardian address', kind: 'address' },

@@ -7,18 +7,18 @@ import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyI
 import { isAddress } from '@/lib/wallet'
 
 const labels = {
-  observer: 'Observer',
-  sponsor: 'Sponsor',
-  coordinator: 'Coordinator',
-  reviewer1: 'Reviewer 1',
-  reviewer2: 'Reviewer 2',
-  reviewer3: 'Reviewer 3',
-  clerk: 'Clerk',
-  finance: 'Finance officer',
-  proposer: 'Proposer',
+  observer: 'Visitor',
+  sponsor: 'Treasurer',
+  coordinator: 'Requester · milestones',
+  reviewer1: 'Approver 1',
+  reviewer2: 'Approver 2',
+  reviewer3: 'Approver 3',
+  clerk: 'Requester · expenses',
+  finance: 'Finance approver',
+  proposer: 'Requester · proposals',
   guardian1: 'Guardian 1',
   guardian2: 'Guardian 2',
-  recipient: 'Recipient',
+  recipient: 'Payee',
 } as const
 type Role = keyof typeof labels
 type ActionDestination = {
@@ -126,66 +126,66 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
     return href ? { href, label } : undefined
   }
   const topUp: PreviewAction = {
-    title: 'Top up active program',
+    title: 'Add money to the fund',
     visible: active,
     assigned: topUpSigner,
     ready: topUpSigner,
-    destination: onProgram ? { label: 'Open funding dialog', onClick: onProgram } : undefined,
+    destination: onProgram ? { label: 'Open fund details', onClick: onProgram } : undefined,
     reason: v4TopUp
-      ? topUpSigner ? 'Any connected address can top up an active v4 program.'
-        : 'Connect a wallet to top up an active v4 program.'
+      ? topUpSigner ? 'Anyone with a wallet can add money to an open fund.'
+        : 'Connect a wallet to add money to this fund.'
       : sponsor
-        ? 'The sponsor can top up this program.'
-        : 'Only the sponsor can top up v1–v3 programs.',
+        ? 'The treasurer can add money to this fund.'
+        : 'Only the treasurer can add money to older funds.',
   }
   const actions: PreviewAction[] = [
     {
-      title: 'Configure and open',
+      title: 'Set up and open the fund',
       visible: draft,
       assigned: sponsor,
       ready: sponsor,
-      destination: sponsor && onProgram ? { label: 'Open program setup', onClick: onProgram } : undefined,
-      reason: !sponsor ? 'Only the sponsor can configure and open this program.'
+      destination: sponsor && onProgram ? { label: 'Open fund setup', onClick: onProgram } : undefined,
+      reason: !sponsor ? 'Only the treasurer can set up and open this fund.'
         : !setupReady ? (hasDynamicLanes(program.release)
-          ? 'Add and configure spending policies before opening.' : 'Configure both policies before opening.')
-          : 'The sponsor can configure and open this program.',
+          ? 'Add teams and choose their people before opening.' : 'Choose the people for both teams before opening.')
+          : 'The treasurer can open this fund now.',
     },
     {
-      title: 'Submit milestone',
+      title: 'Ask for a milestone payment',
       visible: Boolean(maintenanceLane),
       assigned: submitsMilestone,
       ready: submitsMilestone && canIssue,
       destination: laneDestination(maintenanceLane, openTeam(maintenanceLane, 'maintenance')),
-      reason: !submitsMilestone ? 'Only the coordinator can submit milestones.'
-        : canIssue ? 'Available funds and both Maintenance caps must cover the hold.' : 'Issuance is closed to new milestones.',
+      reason: !submitsMilestone ? 'Only the requester can ask for milestone payments.'
+        : canIssue ? 'The fund and the team budget must both cover it.' : 'The fund no longer takes requests.',
     },
     {
-      title: 'Vote on milestone',
+      title: 'Approve a milestone',
       visible: Boolean(maintenanceLane),
       assigned: reviewer,
       ready: reviewer && reviewReady,
       destination: itemDestination(reviewItem, maintenanceLane, reviewItem ? `Open Milestone #${reviewItem.id}` : openTeam(maintenanceLane, 'maintenance')),
-      reason: !reviewer ? 'Only the assigned reviewers can vote on milestones.'
-        : ownMilestone && !reviewReady ? 'Self-review blocked. A recipient cannot vote on their own milestone.'
-          : reviewReady ? 'Each eligible reviewer gets one vote before the deadline.' : 'No pending milestones in the loaded reservations.',
+      reason: !reviewer ? 'Only the approvers can vote on milestones.'
+        : ownMilestone && !reviewReady ? 'Approvers cannot vote on a milestone that pays them.'
+          : reviewReady ? 'Each approver gets one vote before the deadline.' : 'No milestones are waiting for approval.',
     },
     {
-      title: 'Submit expense',
+      title: 'Ask for an expense',
       visible: Boolean(reimbursementLane),
       assigned: submitsExpense,
       ready: submitsExpense && canIssue,
       destination: laneDestination(reimbursementLane, openTeam(reimbursementLane, 'reimbursements')),
-      reason: !submitsExpense ? 'Only the clerk can submit expenses.'
-        : canIssue ? 'The finance officer cannot be an expense recipient.' : 'Issuance is closed to new expenses.',
+      reason: !submitsExpense ? 'Only the requester can ask for expenses.'
+        : canIssue ? 'The finance approver cannot be paid from an expense.' : 'The fund no longer takes requests.',
     },
     {
-      title: 'Decide expense',
+      title: 'Approve or reject an expense',
       visible: Boolean(reimbursementLane),
       assigned: finance,
       ready: finance && decideReady,
       destination: itemDestination(decideItem, reimbursementLane, decideItem ? `Open Expense #${decideItem.id}` : openTeam(reimbursementLane, 'reimbursements')),
-      reason: !finance ? 'Only the finance officer can decide expenses.'
-        : decideReady ? 'The finance officer cannot be an expense recipient.' : 'No pending expenses in the loaded reservations.',
+      reason: !finance ? 'Only the finance approver can decide expenses.'
+        : decideReady ? 'The finance approver cannot be paid from an expense.' : 'No expenses are waiting.',
     },
     {
       title: 'Propose spending',
@@ -193,54 +193,54 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       assigned: proposer,
       ready: proposer && canIssue,
       destination: laneDestination(optimisticLane, openTeam(optimisticLane, 'optimistic')),
-      reason: !proposer ? 'Only the assigned proposer can submit proposals.'
-        : canIssue ? 'The reservation must outlast the challenge window.' : 'Issuance is closed to new proposals.',
+      reason: !proposer ? 'Only the requester can propose spending.'
+        : canIssue ? 'The request must stay open longer than its review window.' : 'The fund no longer takes requests.',
     },
     {
-      title: 'Review proposals',
+      title: 'Block a proposal',
       visible: Boolean(optimisticLane),
       assigned: guardian,
       ready: guardian && challengeReady,
       destination: itemDestination(challengeItem, optimisticLane, challengeItem ? `Open Proposal #${challengeItem.id}` : openTeam(optimisticLane, 'optimistic')),
-      reason: !guardian ? 'Either guardian can veto a proposal during its challenge window.'
-        : challengeReady ? 'Open a pending proposal to check its challenge window.' : 'No pending proposals in the loaded reservations.',
+      reason: !guardian ? 'Either guardian can block a proposal during its review window.'
+        : challengeReady ? 'Open a waiting proposal to see how long its review window has left.' : 'No proposals are waiting.',
     },
     {
-      title: 'Withdraw payment',
+      title: 'Collect payment',
       assigned: claim || sponsorRefund || role === 'recipient',
       ready: claim || sponsorRefund,
       destination: (claimItem
         ? itemDestination(claimItem, claimItem.lane, `Open ${policyInfo(claimItem.lane, policiesByKind.find(({ policy }) => policy.lane === claimItem.lane)?.kind).item} #${claimItem.id}`)
         : undefined)
-        ?? (sponsorRefund && onRefund ? { label: 'Open sponsor refund', onClick: onRefund } : undefined),
-      reason: claim || sponsorRefund ? 'The approved recipient can withdraw their claim once.'
-        : 'Only the recipient of an unpaid claim can withdraw it.',
+        ?? (sponsorRefund && onRefund ? { label: 'Open leftover money', onClick: onRefund } : undefined),
+      reason: claim || sponsorRefund ? 'The payee collects an approved payment once.'
+        : 'Only the payee of an approved payment can collect it.',
     },
     {
-      title: 'Expire hold',
+      title: 'Release an expired request',
       assigned: false,
       ready: hasSigner && items.some((item) => item.canExpire),
       destination: expiringItem
         ? itemDestination(expiringItem, expiringItem.lane, `Open ${policyInfo(expiringItem.lane, policiesByKind.find(({ policy }) => policy.lane === expiringItem.lane)?.kind).item} #${expiringItem.id}`)
         : undefined,
-      reason: 'Any connected wallet can release a pending hold at its deadline.',
+      reason: 'Anyone with a wallet can release a request that ran out of time.',
     },
     {
-      title: 'Finalize issuance',
+      title: 'Close the fund',
       assigned: false,
       ready: hasSigner && program.status === 'issuance_closed' && !hasHolds,
-      destination: hasSigner && onProgram ? { label: 'Open finalization dialog', onClick: onProgram } : undefined,
-      reason: 'Any connected wallet can finalize after issuance closes and all holds resolve.',
+      destination: hasSigner && onProgram ? { label: 'Open fund details', onClick: onProgram } : undefined,
+      reason: 'Anyone with a wallet can close the fund once it stops taking requests and nothing is waiting.',
     },
     topUp,
   ]
   // Once issuance ends most of these rules can no longer be used. Say what can still move before listing them.
   const stage = program.status === 'closed'
     ? program.pruned
-      ? 'This program is closed and pruned. Every hold, claim and refund is settled, so the rules below are kept for the record.'
-      : 'This program is closed. Nothing new can be reserved or decided; only unpaid claims and the sponsor refund can still be withdrawn.'
+      ? 'This fund is closed and its old records were cleared. Everything is paid, so the rules below are kept for the record.'
+      : 'This fund is closed. No new requests or decisions; approved payments and the treasurer’s leftover can still be collected.'
     : program.status === 'issuance_closed'
-      ? 'Issuance is closed. Nothing new can be reserved, but pending holds can still be decided or expired before the program is finalized.'
+      ? 'This fund no longer takes requests. Requests already waiting can still be decided or run out of time before the fund closes.'
       : undefined
   const visibleActions = actions.filter((action) => action.visible !== false)
   // The rules above name the first team of each kind. Others of the same kind follow them with their own members.
@@ -260,13 +260,13 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   return (
     <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
       <div className="dashboard-heading">
-        <h2 id="role-preview-title">Permissions by role</h2>
-        {!connectedAddress && <Link className="quiet-link" href="/treasury/playground">Try the roles in the playground <Icon name="arrow" size={15} /></Link>}
+        <h2 id="role-preview-title">Who can do what</h2>
+        {!connectedAddress && <Link className="quiet-link" href="/treasury/playground">Try every role in the demo <Icon name="arrow" size={15} /></Link>}
       </div>
       <div className="role-preview-controls">
         {!connectedAddress && (
           <label className="form-field">
-            <span>Preview as role</span>
+            <span>View as</span>
             <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
               {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
                 <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
@@ -278,7 +278,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         )}
         {!connectedAddress && role === 'recipient' && recipients.length > 1 && (
           <label className="form-field">
-            <span>Program recipient</span>
+            <span>Payee</span>
             <select value={address} onChange={(event) => setRecipient(event.target.value)}>
               {recipients.map((value) => <option key={value} value={value}>{shortenAddress(value)}</option>)}
             </select>
@@ -292,15 +292,15 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         )}
         {connectedAddress && (
           <p className="role-preview-assignment">
-            {assignedRoles.length > 0 ? `Assigned roles: ${assignedRoles.join(', ')}` : 'Observer · no assigned program role'}
+            {assignedRoles.length > 0 ? `Your roles: ${assignedRoles.join(', ')}` : 'Visitor · no role in this fund'}
           </p>
         )}
         <span className="role-preview-count" role="status">
-          {readyCount} {readyCount === 1 ? 'action' : 'actions'} ready
-          {!connectedAddress && ` · ${guardrailCount} ${guardrailCount === 1 ? 'guardrail' : 'guardrails'} active`}
+          {readyCount} ready to do
+          {!connectedAddress && ` · ${guardrailCount} locked`}
         </span>
-        {!connectedAddress && loading && <span role="status" className="muted">Reading role assignments…</span>}
-        {!connectedAddress && error && <span className="muted" role="status">Some role assignments are unavailable.</span>}
+        {!connectedAddress && loading && <span role="status" className="muted">Reading who does what…</span>}
+        {!connectedAddress && error && <span className="muted" role="status">Some roles could not be read.</span>}
       </div>
       {stage && (
         <p className="role-preview-stage">
@@ -308,7 +308,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
           <span>{stage}</span>
         </p>
       )}
-      <ul className="role-preview-actions" aria-label="On-chain action rules">
+      <ul className="role-preview-actions" aria-label="What each role can do">
         {renderedActions.map(({ title, assigned, ready, reason, destination, primary }) => (
           <li key={title} data-assigned={assigned || undefined} data-ready={ready || undefined} data-primary={primary || undefined}>
             <Icon name={ready ? 'check' : 'lock'} size={17} />
@@ -332,13 +332,13 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
           ))}
         </p>
       )}
-      {!connectedAddress && finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
+      {!connectedAddress && finance && !decideReady && <p className="role-guardrail muted">The finance approver cannot be paid from an expense.</p>}
       {!connectedAddress && reviewer && (!ownMilestone || reviewReady) && (
-        <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>
+        <p className="role-guardrail muted">Approvers cannot vote on a milestone that pays them.</p>
       )}
       {customPolicies.length > 0 && (
         <section className="role-custom-policies" aria-labelledby="custom-role-policies-title">
-          <h3 id="custom-role-policies-title">Custom policies</h3>
+          <h3 id="custom-role-policies-title">Teams with custom rules</h3>
           <ul className="role-preview-actions">
             {customPolicies.map(({ policy }) => {
               const { title } = policyInfo(policy.lane, 'custom')
@@ -347,7 +347,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
                   <Icon name="shield" size={17} />
                   <div>
                     <strong>{title}</strong>
-                    <p>{policy.registered ? 'Roles and approvals are managed by this policy.' : 'Setup needed in this policy realm.'}</p>
+                    <p>{policy.registered ? 'Its own rules decide who asks and who approves.' : 'Needs setting up in its rules realm.'}</p>
                     <a className="quiet-link" href={explorerPath(policy.path, program.id)}>
                       View {title} on Onyx <Icon name="external" size={14} />
                     </a>

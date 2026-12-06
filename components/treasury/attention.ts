@@ -1,6 +1,5 @@
 import {
   findPolicy,
-  formatAmount,
   formatBlocksDuration,
   type PolicyDetails,
   type PolicyKind,
@@ -25,18 +24,23 @@ export type Attention = {
   open?: 'item' | 'refund' | 'program' | 'policy'
 }
 
-const decision: Record<PolicyKind, string> = {
-  maintenance: 'reviewer votes',
-  reimbursements: 'the finance officer',
-  optimistic: 'the challenge window',
-  custom: 'a decision',
+const waitingOn: Record<PolicyKind, string> = {
+  maintenance: 'needs approval',
+  reimbursements: 'needs the finance approver',
+  optimistic: 'is in its review window',
+  custom: 'needs a decision',
 }
 
-/** How long until a block, in time first and the exact block after, when the current height is known. */
-function untilBlock(target: string, height: string, prefix: string) {
+/** How long until a block, as time. Undefined when the height is unknown, empty once the block has passed. */
+function untilBlock(target: string, height: string) {
+  if (height === '0') return undefined
   const left = BigInt(target) - BigInt(height)
-  if (height === '0' || left <= 0n) return `${prefix} block ${formatAmount(target)}`
-  return `${formatBlocksDuration(left.toString())} left · ${prefix.toLowerCase()} block ${formatAmount(target)}`
+  return left > 0n ? formatBlocksDuration(left.toString()) : ''
+}
+
+function whenQueued(target: string, height: string) {
+  const left = untilBlock(target, height)
+  return left === undefined ? 'Queued' : left ? `Can take effect in ${left}` : 'Can take effect now'
 }
 
 function deciders(roles?: PolicyDetails) {
@@ -57,8 +61,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       list.push({
         key: `setup:${team.lane}`,
         tone: 'amber',
-        title: `${team.title} needs setup`,
-        detail: 'The sponsor configures its roles before the program opens.',
+        title: `${team.title} needs setting up`,
+        detail: 'The treasurer picks who asks and who approves before the fund opens.',
         yours: sponsor,
         team,
         open: 'policy',
@@ -68,8 +72,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       list.push({
         key: `caps:${team.lane}`,
         tone: 'muted',
-        title: `${team.title} cap change queued`,
-        detail: untilBlock(policy.pendingCapsETA, workspace.height, 'Can be executed from'),
+        title: `${team.title} budget change is queued`,
+        detail: whenQueued(policy.pendingCapsETA, workspace.height),
         yours: sponsor,
         team,
         open: 'policy',
@@ -78,12 +82,13 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
     const laneRoles = roles[team.lane]
     for (const item of activity[team.lane]?.items ?? []) {
       const name = `${team.title} ${team.item.toLowerCase()} #${item.id}`
+      const memo = item.memo ? `“${item.memo}” · ` : ''
       if (item.status === 'reserved' && item.canExpire) {
         list.push({
           key: `expire:${team.lane}:${item.id}`,
           tone: 'amber',
-          title: `${name} passed its deadline`,
-          detail: 'Any connected wallet can expire the hold and free the funds.',
+          title: `${name} ran out of time`,
+          detail: `${memo}Anyone can close it and return the money to the fund.`,
           yours: Boolean(signer),
           team,
           item,
@@ -95,8 +100,11 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         list.push({
           key: `decide:${team.lane}:${item.id}`,
           tone: 'violet',
-          title: team.kind === 'optimistic' ? `${name} is in its challenge window` : `${name} awaits ${decision[team.kind]}`,
-          detail: untilBlock(item.deadline, workspace.height, 'Held until'),
+          title: `${name} ${waitingOn[team.kind]}`,
+          detail: (() => {
+            const left = untilBlock(item.deadline, workspace.height)
+            return `${memo}${left === undefined ? 'Waiting for a decision' : left ? `${left} left to decide` : 'Time is up'}`
+          })(),
           yours: canDecide,
           team,
           item,
@@ -106,8 +114,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         list.push({
           key: `claim:${team.lane}:${item.id}`,
           tone: 'green',
-          title: `${name} is ready to withdraw`,
-          detail: 'Approved and claimable by the recipient.',
+          title: `${name} is ready to collect`,
+          detail: `${memo}Approved. The payee can collect it now.`,
           yours: Boolean(signer && signer === item.recipient),
           team,
           item,
@@ -120,8 +128,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
     list.push({
       key: 'refund',
       tone: 'green',
-      title: 'Sponsor refund is ready to withdraw',
-      detail: 'Unspent funds returned to the sponsor when the program closed.',
+      title: 'Leftover money is ready to collect',
+      detail: 'The fund closed and set aside what was not spent for the treasurer.',
       yours: Boolean(signer && signer === refund.recipient),
       open: 'refund',
     })
@@ -130,8 +138,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
     list.push({
       key: 'floor',
       tone: 'muted',
-      title: 'Reserve floor change queued',
-      detail: untilBlock(program.pendingFloorETA, workspace.height, 'Can be executed from'),
+      title: 'Emergency reserve change is queued',
+      detail: whenQueued(program.pendingFloorETA, workspace.height),
       yours: sponsor,
       open: 'program',
     })
@@ -141,7 +149,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       key: 'finalize',
       tone: 'amber',
       title: 'Ready to finalize',
-      detail: 'Issuance has closed and every hold is resolved. Any connected wallet can finalize the program.',
+      detail: 'The fund stopped taking requests and every request is settled. Anyone can finalize it.',
       yours: Boolean(signer),
       open: 'program',
     })
@@ -153,12 +161,12 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
 /** Every role the address holds on this program, by team. */
 export function rolesOf(address: string, workspace: Workspace, teams: Team[], roles: ProgramRoles) {
   const held: { role: string; team?: Team }[] = []
-  if (workspace.program.sponsor === address) held.push({ role: 'Sponsor' })
+  if (workspace.program.sponsor === address) held.push({ role: 'Treasurer' })
   for (const team of teams) {
     const details = roles[team.lane]
     if (!details) continue
     if (details.submitter === address) {
-      held.push({ role: team.kind === 'maintenance' ? 'Coordinator' : team.kind === 'reimbursements' ? 'Clerk' : team.kind === 'optimistic' ? 'Proposer' : 'Submitter', team })
+      held.push({ role: 'Requester', team })
     }
     if (details.guardians) {
       details.guardians.forEach((guardian, index) => {
@@ -167,7 +175,7 @@ export function rolesOf(address: string, workspace: Workspace, teams: Team[], ro
     } else {
       details.reviewers.forEach((reviewer, index) => {
         if (reviewer !== address) return
-        held.push({ role: team.kind === 'reimbursements' ? 'Finance officer' : `Reviewer ${index + 1}`, team })
+        held.push({ role: team.kind === 'reimbursements' ? 'Finance approver' : `Approver ${index + 1}`, team })
       })
     }
   }

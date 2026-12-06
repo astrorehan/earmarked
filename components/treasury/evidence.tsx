@@ -48,7 +48,7 @@ export function EvidenceInput({
   const [copied, setCopied] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const verifying = Boolean(context.item && context.commitment)
-  const sourceLabel = sampleNonce ? 'sandbox' : 'Onyx'
+  const sourceWhere = sampleNonce ? 'in the sandbox' : 'on Onyx'
 
   useEffect(() => {
     onValueChange?.()
@@ -71,7 +71,7 @@ export function EvidenceInput({
     setWorking(true)
     try {
       if (!globalThis.crypto?.subtle)
-        throw new Error('Open the treasury through HTTPS to process a proof file.')
+        throw new Error('Open the app over HTTPS to read a receipt file.')
       const privateNonce = verifying ? salt.trim() : generateNonce()
       const proof = await proofDigest(selected, privateNonce)
       if (context.item && context.commitment) {
@@ -82,7 +82,7 @@ export function EvidenceInput({
           proof,
         )
         if (commitment !== context.commitment)
-          throw new Error(`The file and nonce do not match the ${sourceLabel} commitment.`)
+          throw new Error(`The file and code do not match the fingerprint ${sourceWhere}.`)
         if (tamper) {
           const byte = new Uint8Array(await selected.slice(0, 1).arrayBuffer())[0]
           const edited = new Blob([new Uint8Array([byte ^ 1]), selected.slice(1)])
@@ -97,7 +97,7 @@ export function EvidenceInput({
       }
       setNonce(privateNonce)
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The proof could not be processed.')
+      setError(problem instanceof Error ? problem.message : 'The receipt could not be read.')
     } finally {
       setWorking(false)
     }
@@ -118,17 +118,17 @@ export function EvidenceInput({
 
   return (
     <fieldset className="evidence-fields" disabled={disabled || working}>
-      <legend>{verifying ? 'Verify the proof' : 'Proof commitment'}</legend>
+      <legend>{verifying ? 'Check the receipt' : 'Receipt'}</legend>
       {manual && field ? (
         <label className="form-field">
-          <span>{verifying ? 'Commitment verified outside this app' : field.label}</span>
+          <span>{verifying ? 'Fingerprint checked outside this app' : field.label}</span>
           <input name={field.name} maxLength={64} required spellCheck={false} autoComplete="off" />
         </label>
       ) : (
         <>
-          <p className="muted">Proof files and nonces stay in this browser.</p>
+          <p className="muted">The receipt file and its code never leave this browser.</p>
           <label className="form-field">
-            <span>Original proof file (up to 25 MB)</span>
+            <span>Receipt file (up to 25 MB)</span>
             <input
               ref={fileInput}
               type="file"
@@ -145,7 +145,7 @@ export function EvidenceInput({
           </button>
           {verifying && (
             <label className="form-field">
-              <span>Nonce shared by the submitter</span>
+              <span>Secret code from the requester</span>
               <input
                 value={nonce}
                 maxLength={64}
@@ -166,10 +166,10 @@ export function EvidenceInput({
             onClick={() => void calculate(file, nonce)}
           >
             {working
-              ? 'Checking proof…'
+              ? 'Checking the receipt…'
               : verifying
-                ? 'Verify file and nonce'
-                : 'Generate proof digest'}
+                ? 'Check receipt and code'
+                : 'Make the fingerprint'}
           </button>
           {verifying && (
             <button
@@ -183,14 +183,14 @@ export function EvidenceInput({
           )}
           {digest &&
             (verifying ? (
-              <EvidenceBanner label={`Matches the ${sourceLabel} commitment.`} value={digest} verified />
+              <EvidenceBanner label={`Matches the fingerprint ${sourceWhere}.`} value={digest} verified />
             ) : (
               <div className="proof-result">
                 <label className="form-field">
-                  <span>Nonce to share privately with the original file</span>
+                  <span>Secret code to share with the receipt</span>
                   <input value={nonce} readOnly onFocus={(event) => event.target.select()} />
                 </label>
-                <EvidenceBanner label="Proof digest generated" value={digest} />
+                <EvidenceBanner label="Fingerprint made" value={digest} />
                 <button
                   type="button"
                   className="quiet-link"
@@ -199,11 +199,11 @@ export function EvidenceInput({
                       await navigator.clipboard.writeText(nonce)
                       setCopied(true)
                     } catch {
-                      setError('Select the nonce above to copy it.')
+                      setError('Select the code above to copy it.')
                     }
                   }}
                 >
-                  <Icon name="copy" size={15} /> {copied ? 'Nonce copied' : 'Copy nonce'}
+                  <Icon name="copy" size={15} /> {copied ? 'Code copied' : 'Copy code'}
                 </button>
               </div>
             ))}
@@ -212,7 +212,7 @@ export function EvidenceInput({
       {tampered && (
         <p role="status" className="proof-mismatch">
           <Icon name="shieldKey" size={16} />
-          Tampered file does not match. Changing one byte changed the digest. The original file stays selected.
+          Tampered file does not match. Changing one byte changed the fingerprint. The original file stays selected.
         </p>
       )}
       {error && (
@@ -223,10 +223,10 @@ export function EvidenceInput({
       {field && (
         <button type="button" className="quiet-link" onClick={toggleMode}>
           {manual
-            ? 'Use an original proof file'
+            ? 'Use the receipt file'
             : verifying
-              ? 'Use an externally verified commitment'
-              : 'Enter a digest manually'}
+              ? 'I checked the receipt elsewhere'
+              : 'Type the fingerprint instead'}
         </button>
       )}
     </fieldset>

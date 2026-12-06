@@ -25,13 +25,13 @@ const statusOrder: Record<Reservation['status'], number> = { reserved: 0, approv
 
 const filterLabels: Record<ItemFilter, string> = {
   all: 'All requests',
-  pending: 'Awaiting decision',
-  review: 'Awaiting my decision',
-  expiring: 'Ready to expire',
-  claimable: 'Claimable',
-  mine: 'Payable to my wallet',
+  pending: 'Waiting for approval',
+  review: 'Waiting for my decision',
+  expiring: 'Ran out of time',
+  claimable: 'Ready to collect',
+  mine: 'Paid to my wallet',
   paid: 'Paid',
-  closed: 'Rejected or expired',
+  closed: 'Not approved or out of time',
 }
 
 export function Activity({
@@ -138,14 +138,14 @@ export function Activity({
     >
       <PolicyTile lane={entry.lane} kind={entry.kind} />
       <span className="activity-info">
-        <strong>
-          {entry.info.item} <span className="mono">#{item.id}</span>
-        </strong>
+        {/* The memo is what people called the request, so it leads, as on the overview; the on-chain name follows. */}
+        <strong>{item.memo || <>{entry.info.item} <span className="mono">#{item.id}</span></>}</strong>
         <small>
-          {withTeam ? `${entry.info.title} · ` : ''}Period <span className="mono">{item.period}</span>
+          {withTeam ? `${entry.info.title} · ` : ''}
+          {item.memo ? <>{entry.info.item} <span className="mono">#{item.id}</span> · </> : null}
+          {item.period === program.period ? 'this period' : <>period <span className="mono">{item.period}</span></>}
           {address === item.recipient ? ' · Your payment' : ''}
         </small>
-        {item.memo && <small className="reservation-memo">{item.memo}</small>}
       </span>
       <span className="activity-state">
         <ItemStatus item={item} />
@@ -179,7 +179,7 @@ export function Activity({
                 className="button button-small button-outline"
                 onClick={onRefund}
               >
-                Withdraw refund
+                Collect leftover
               </button>
             )}
           </div>
@@ -299,11 +299,11 @@ export function Activity({
               <Icon name="wallet" />
             </span>
             <span className="activity-info">
-              <strong>Sponsor refund</strong>
+              <strong>Leftover money</strong>
             </span>
             <span className="activity-state">
               <Status tone={refund.paid ? 'green' : 'violet'}>
-                {refund.paid ? 'Paid' : 'Claimable'}
+                {refund.paid ? 'Collected' : 'Ready to collect'}
               </Status>
             </span>
             <CoinAmount className="activity-amount" value={refund.amount} unit={unit} />

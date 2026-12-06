@@ -6,14 +6,15 @@ import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
-import { percentageOf, STATUS_LABELS, findPolicy, type Program, type Reservation, type Workspace } from '@/lib/budget'
+import { formatBlocksDuration, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
+import { evaluatePolicySpend } from '@/lib/spending'
 import type { Attention } from '../attention'
 import { ItemStatus } from '../details'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
 
 /** A workspace page about the open program. It shows the problem instead when no program can be read. */
-export function ProgramPage({ eyebrow, title, description, meta, actions, loading = 'Reading the program…', children }: {
+export function ProgramPage({ eyebrow, title, description, meta, actions, loading = 'Reading the fund…', children }: {
   eyebrow?: ReactNode
   title: ReactNode
   description?: ReactNode
@@ -30,8 +31,16 @@ export function ProgramPage({ eyebrow, title, description, meta, actions, loadin
   )
 }
 
+/** Roughly how long the current period still runs, or nothing when the height is unknown. */
+export function periodTimeLeft(program: Program, height: string) {
+  if (height === '0') return ''
+  const end = BigInt(program.startHeight) + (BigInt(program.period) + 1n) * BigInt(program.periodBlocks)
+  const left = end - BigInt(height)
+  return left > 0n ? formatBlocksDuration(left.toString()) : ''
+}
+
 export function ProgramMeta() {
-  const { program, sponsorRealm, openPeriod, failure } = useTreasury()
+  const { program, sponsorRealm, openPeriod, failure, workspace } = useTreasury()
   if (failure) return null
   if (!program) return <Skeleton label="Reading Onyx…" variant="chip" />
   return (
@@ -39,11 +48,14 @@ export function ProgramMeta() {
       <Status tone={program.status === 'active' ? 'green' : program.status === 'draft' ? 'violet' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
-      {program.pruned && <Status>Pruned</Status>}
-      {sponsorRealm && <Status>DAO sponsor</Status>}
+      {program.pruned && <Status>Records cleared</Status>}
+      {sponsorRealm && <Status>DAO treasurer</Status>}
       {program.status !== 'draft' && !program.pruned && (
         <button type="button" className="quiet-link period-shortcut label-mono" aria-haspopup="dialog" onClick={openPeriod}>
-          Period {program.period} <Icon name="chevron" size={13} />
+          {program.status === 'active' ? (() => {
+            const left = workspace ? periodTimeLeft(program, workspace.height) : ''
+            return left ? `This period · ${left} left` : 'This period'
+          })() : 'Past periods'} <Icon name="chevron" size={13} />
         </button>
       )}
     </>
@@ -88,17 +100,32 @@ export function teamBudget(program: Program, team: Team) {
   }
 }
 
+const roomNotes = {
+  item_cap: 'The most one request may ask for',
+  period_cap: "All that's left of this period's budget",
+  shared_balance: 'All the shared fund has left',
+  reserve_floor: 'The rest of the fund is the emergency reserve',
+} as const
+
+/** The largest request a team could make right now, and the limit that sets it. A team's budget can be larger
+ *  than the shared fund, so its own "left this period" alone would overstate what it can spend. */
+export function teamRoom(program: Program, policy: Policy) {
+  const check = evaluatePolicySpend(program, policy, 0n)
+  return { max: check.maxAllowed.toString(), limit: check.highlight, note: roomNotes[check.highlight] }
+}
+
 /** Why a team cannot commit anything, when the program no longer takes requests. */
 export function closedBudgetNote(program: Program) {
-  if (program.status === 'draft') return 'Opens when the sponsor funds the program'
-  if (program.pruned) return 'Program closed · period usage pruned'
-  return program.status === 'issuance_closed' ? 'Issuance closed · no new requests' : 'Program closed · no new requests'
+  if (program.status === 'draft') return 'Opens when the treasurer funds it'
+  if (program.pruned) return 'Fund closed and archived'
+  return program.status === 'issuance_closed' ? 'Closed to new requests' : 'Fund closed · no new requests'
 }
 
 export function TeamCard({ team, workspace, href }: { team: Team; workspace: Workspace; href: string }) {
   const { program, activity } = workspace
   const unit = programAssetUnit(program)
-  const { policy, open, cap, used, left, share } = teamBudget(program, team)
+  const { policy, open, cap, used, share } = teamBudget(program, team)
+  const room = policy ? teamRoom(program, policy) : { max: '0', limit: 'period_cap' as const, note: '' }
   const page = activity[team.lane]
   const pending = page?.items.filter((item) => item.status === 'reserved').length ?? 0
   const capLabel = `${formatReadableNumber(cap, unit)} ${readableUnit(unit)}`
@@ -115,24 +142,25 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
       {policy?.registered && open ? (
         <>
           <span className="dash-team-left">
-            <span className="label-mono">Left this period</span>
-            <CoinAmount value={left} unit={unit} />
+            <span className="label-mono">Can ask for now</span>
+            <CoinAmount value={room.max} unit={unit} />
+            <small className="dash-team-why" data-limited={room.limit !== 'period_cap' || undefined}>{room.note}</small>
           </span>
-          <progress className="policy-meter" value={share} max={100} aria-label={`${team.title} period cap used`} />
+          <progress className="policy-meter" value={share} max={100} aria-label={`${team.title} budget used this period`} />
           <span className="dash-team-facts">
-            <span><span className="mono">{formatReadableNumber(used, unit)}</span> of <span className="mono">{capLabel}</span> used</span>
+            <span><span className="mono">{formatReadableNumber(used, unit)}</span> of <span className="mono">{capLabel}</span> used this period</span>
             <span>
               {pending > 0
                 ? <Status tone="violet">{pending}{page?.next != null ? '+' : ''} pending</Status>
                 : <span className="muted">Nothing pending</span>}
             </span>
           </span>
-          {policy.canBreachFloor && <span className="dash-team-note"><Icon name="shield" size={14} /> Can draw on the reserve floor</span>}
+          {policy.canBreachFloor && <span className="dash-team-note"><Icon name="shield" size={14} /> May use the emergency reserve</span>}
         </>
       ) : policy?.registered ? (
         <>
           <span className="dash-team-left">
-            <span className="label-mono">Period cap</span>
+            <span className="label-mono">Budget per period</span>
             <span className="dash-team-cap mono">{formatReadableAmount(cap, unit)}</span>
           </span>
           <span className="dash-team-facts">
@@ -141,7 +169,7 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
           </span>
         </>
       ) : (
-        <span className="dash-team-setup"><Icon name="settings" size={15} /> Setup needed before the program opens</span>
+        <span className="dash-team-setup"><Icon name="settings" size={15} /> Needs setting up before the fund opens</span>
       )}
     </Link>
   )
@@ -198,7 +226,7 @@ export function RequestRows({ rows, unit, empty }: {
   unit: string
   empty: ReactNode
 }) {
-  const { openItem, address } = useTreasury()
+  const { openItem, address, program } = useTreasury()
   if (rows.length === 0) return <>{empty}</>
   return (
     <div className="activity-list dash-request-list">
@@ -206,12 +234,13 @@ export function RequestRows({ rows, unit, empty }: {
         <button type="button" className="activity-row" key={`${team.lane}:${item.id}`} aria-haspopup="dialog" onClick={() => openItem(item)}>
           <PolicyTile lane={team.lane} kind={team.kind} />
           <span className="activity-info">
-            <strong>{team.item} <span className="mono">#{item.id}</span></strong>
+            {/* The memo is what people called the request, so it leads; the on-chain name follows. */}
+            <strong>{item.memo || <>{team.item} <span className="mono">#{item.id}</span></>}</strong>
             <small>
-              {team.title} · Period <span className="mono">{item.period}</span>
+              {team.title} · {item.memo ? <>{team.item} <span className="mono">#{item.id}</span> · </> : null}
+              {item.period === program?.period ? 'this period' : <>period <span className="mono">{item.period}</span></>}
               {address === item.recipient ? ' · Your payment' : ''}
             </small>
-            {item.memo && <small className="reservation-memo">{item.memo}</small>}
           </span>
           <span className="activity-state"><ItemStatus item={item} /></span>
           <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
@@ -234,7 +263,7 @@ export function PanelHeading({ id, title, children }: { id: string; title: strin
 export function NoTeams() {
   return (
     <EmptyState icon="shield" title="No teams yet.">
-      <p>The sponsor adds spending teams while the program is a draft.</p>
+      <p>The treasurer adds teams while the fund is being set up.</p>
     </EmptyState>
   )
 }

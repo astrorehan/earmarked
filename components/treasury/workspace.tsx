@@ -113,13 +113,14 @@ const walletSession = 'earmarked-wallet'
 const PAGES: Record<string, string> = {
   '': 'Overview',
   'for-me': 'For me',
+  plan: 'Plan',
   teams: 'Teams',
   requests: 'Requests',
   transactions: 'Transactions',
   members: 'Members',
   check: 'Spending check',
   settings: 'Settings',
-  playground: 'Playground',
+  playground: 'Demo',
 }
 
 export function workspacePath(release: Release, id: string, path = '/treasury', extra?: Record<string, string>) {
@@ -283,7 +284,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   )
   const quickAddStatus = pendingDraftTransaction
     ? 'Waiting for Onyx confirmation.'
-    : canQuickAdd && loading ? 'Refreshing draft policies…' : undefined
+    : canQuickAdd && loading ? 'Refreshing the draft teams…' : undefined
 
   async function quickAddPolicies() {
     if (!canQuickAdd || quickAddStatus || !program || !account) return
@@ -307,16 +308,16 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     ? []
     : [
       policyToConfigure && program
-        ? { label: `Configure ${policyInfo(policyToConfigure).title}`, icon: 'arrow' as const, onClick: () => openPolicy(policyToConfigure), primary: true }
+        ? { label: `Set up ${policyInfo(policyToConfigure).title}`, icon: 'arrow' as const, onClick: () => openPolicy(policyToConfigure), primary: true }
         : canFund && program
-          ? { label: program.status === 'draft' ? 'Open and fund program' : 'Add funds', icon: 'wallet' as const, onClick: () => requestAction(fundProgram(program)), primary: true }
+          ? { label: program.status === 'draft' ? 'Add money and open' : 'Add money', icon: 'wallet' as const, onClick: () => requestAction(fundProgram(program)), primary: true }
           : canAdd && program
-            ? { label: 'Add a policy', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)), primary: true }
-            : { label: 'Create a program', icon: 'plus' as const, onClick: create, primary: true },
+            ? { label: 'Add a team', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)), primary: true }
+            : { label: 'Create a fund', icon: 'plus' as const, onClick: create, primary: true },
       ...(canAdd && program && (canFund || policyToConfigure)
-        ? [{ label: 'Add a policy', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)) }]
+        ? [{ label: 'Add a team', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)) }]
         : []),
-      ...(canFund || policyToConfigure || canAdd ? [{ label: 'New program', icon: 'plus' as const, onClick: create }] : []),
+      ...(canFund || policyToConfigure || canAdd ? [{ label: 'New fund', icon: 'plus' as const, onClick: create }] : []),
     ]
 
   const failure: ProgramFailure | undefined = !validId
@@ -366,18 +367,19 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const teamLane = page === 'teams' && section[1] ? decodeURIComponent(section[1]) : undefined
   const team = teamLane ? teams.find((entry) => entry.lane === teamLane) : undefined
   const current = (path: string) => (path === '/treasury' ? pathname === '/treasury' : pathname === path)
-  const programName = program?.title || (validId ? `Program #${id}` : 'Treasury')
+  const programName = program?.title || (validId ? `Fund #${id}` : 'Treasury')
   const pageName = team?.title ?? (teamLane ? policyInfo(teamLane).title : PAGES[page] ?? 'Overview')
 
   useEffect(() => {
-    document.title = playground ? 'Playground · Earmarked' : `${pageName} · ${programName} · Earmarked`
+    document.title = playground ? 'Demo · Earmarked' : `${pageName} · ${programName} · Earmarked`
   }, [pageName, programName, playground])
 
   const programItems: WorkspaceNavItem[] = [
     { href: href('/treasury'), label: 'Overview', icon: <Icon name="bank" />, current: current('/treasury'), dock: true },
-    { href: href('/treasury/teams'), label: 'Teams', icon: <Icon name="users" />, current: current('/treasury/teams'), dock: true },
+    { href: href('/treasury/plan'), label: 'Plan', icon: <Icon name="table" />, current: current('/treasury/plan'), dock: true },
     { href: href('/treasury/requests'), label: 'Requests', icon: <Icon name="list" />, current: current('/treasury/requests'), dock: true },
-    { href: href('/treasury/check'), label: 'Spending check', short: 'Check', icon: <Icon name="fileCheck" />, current: current('/treasury/check'), dock: true },
+    { href: href('/treasury/teams'), label: 'Teams', icon: <Icon name="users" />, current: current('/treasury/teams'), dock: true },
+    { href: href('/treasury/check'), label: 'Spending check', short: 'Check', icon: <Icon name="fileCheck" />, current: current('/treasury/check') },
     { href: href('/treasury/transactions'), label: 'Transactions', icon: <Icon name="receipt" />, current: current('/treasury/transactions') },
     { href: href('/treasury/members'), label: 'Members', icon: <Icon name="shieldKey" />, current: current('/treasury/members') },
     { href: href('/treasury/settings'), label: 'Settings', icon: <Icon name="settings" />, current: current('/treasury/settings') },
@@ -393,7 +395,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
         dock: Boolean(signer),
       }],
     },
-    { id: 'program', label: 'Program', items: programItems },
+    { id: 'program', label: 'Fund', items: programItems },
     ...playground ? [] : [{
       id: 'teams',
       label: 'Teams',
@@ -405,11 +407,12 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
       })),
       empty: program
         ? <span className="dash-nav-empty">No teams yet</span>
-        : <span className="dash-nav-empty">{failure ? 'No program loaded' : loading ? 'Reading teams…' : 'Teams load with the program'}</span>,
+        : <span className="dash-nav-empty">{failure ? 'No fund loaded' : loading ? 'Reading teams…' : 'Teams load with the fund'}</span>,
     }],
   ]
   const resources: WorkspaceNavItem[] = [
-    { href: '/treasury/playground', label: 'Playground', icon: <Icon name="flash" />, current: playground },
+    // A guest has nothing of their own to open, so the demo takes the dock's last place until a wallet connects.
+    { href: '/treasury/playground', label: 'Demo', icon: <Icon name="play" />, current: playground, dock: !signer },
     { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
     { href: DOCS_URL, label: 'Docs', icon: <Icon name="info" />, external: true },
   ]
@@ -435,31 +438,35 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
             <ShellCard
               icon={<Icon name="layers" />}
               title={programName}
-              subtitle={<span className="mono">#{id} · Treasury v{release}</span>}
+              subtitle={<span className="mono">Fund #{id} · Onyx</span>}
               onClick={() => setOverlay({ type: 'select' })}
               aria-haspopup="dialog"
-              aria-label={`Switch program. Open: ${programName}`}
+              aria-label={`Switch fund. Open: ${programName}`}
             />
           )
         }
         breadcrumb={playground
-          ? [{ label: 'Resources' }, { label: 'Playground' }]
-          : [
-            { label: programName, href: page === '' ? undefined : href('/treasury') },
-            ...(teamLane ? [{ label: 'Teams', href: href('/treasury/teams') }] : []),
-            ...(page === '' ? [] : [{ label: pageName }]),
-          ]}
+          ? [{ label: 'Resources' }, { label: 'Demo' }]
+          : page === ''
+            ? [{ label: 'Overview' }]
+            : [
+              { label: programName, href: href('/treasury') },
+              ...(teamLane ? [{ label: 'Teams', href: href('/treasury/teams') }] : []),
+              { label: pageName },
+            ]}
         status={playground ? <Status tone="violet">Local sandbox</Status> : (
           <>
-            <Status tone="green">Onyx testnet</Status>
-            {workspace && workspace.height !== '0' && (
-              <span className="label-mono dash-block">Block {formatAmount(workspace.height)}</span>
-            )}
+            <span
+              className="dash-live"
+              title={workspace && workspace.height !== '0' ? `Read from Onyx testnet at block ${formatAmount(workspace.height)}` : 'Onyx testnet'}
+            >
+              <Status tone="green">Live on Onyx</Status>
+            </span>
             <button
               type="button"
               className="icon-button dash-refresh"
-              aria-label="Refresh program"
-              title="Refresh program"
+              aria-label="Refresh fund"
+              title="Refresh fund"
               disabled={loading}
               data-loading={loading || undefined}
               onClick={refresh}
@@ -480,7 +487,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
             <Icon name="clock" size={17} />
             <p>
               Onyx did not answer the last refresh.{' '}
-              {workspace.height !== '0' ? `Showing the program as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
+              {workspace.height !== '0' ? `Showing the fund as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
             </p>
             <button type="button" className="quiet-link" disabled={loading} onClick={refresh}>
               {loading ? 'Refreshing…' : 'Refresh now'}
@@ -588,7 +595,7 @@ function ReceiptCard({
       </span>
       {created && (receipt.release !== release || created !== program) && (
         <button type="button" className="button button-outline button-small" onClick={() => onOpen(receipt.release, created)}>
-          Open program #{created}
+          Open fund #{created}
         </button>
       )}
     </div>
@@ -604,14 +611,14 @@ export function ProgramUnavailable() {
       <div role="alert" className="problem-state" data-tone="warning">
         <span className="problem-state-icon"><Icon name="alert" /></span>
         <div className="problem-state-copy">
-          <p className="problem-state-title">This program can&apos;t be read right now.</p>
+          <p className="problem-state-title">This fund can&apos;t be read right now.</p>
           <p>{error ?? 'Onyx is temporarily unavailable. Try again.'} Nothing on chain changes while this page waits.</p>
           <div className="problem-state-actions">
             <button type="button" className="button button-small" disabled={loading} onClick={refresh}>
               <Icon name="refresh" size={16} /> Retry
             </button>
             <Link href="/treasury/playground" className="quiet-link fx-arrow">
-              Try the rules in the playground <Icon name="arrow" size={15} />
+              Try it in the demo <Icon name="arrow" size={15} />
             </Link>
           </div>
         </div>
@@ -625,16 +632,16 @@ export function ProgramUnavailable() {
       <span className="problem-state-icon"><Icon name={failure === 'missing' ? 'search' : 'info'} /></span>
       <div className="problem-state-copy">
         <p className="problem-state-title">
-          {failure === 'missing' ? `There is no program #${id} on Treasury v${release}.` : "This link doesn't name a program."}
+          {failure === 'missing' ? `There is no Fund #${id} on Treasury v${release}.` : "This link doesn't name a fund."}
         </p>
         <p>
           {failure === 'missing'
-            ? 'Onyx has no record of it. Check the number in the link, or pick a program from the directory.'
-            : 'Enter a valid program ID and treasury version, or pick a program from the directory.'}
+            ? 'Onyx has no record of it. Check the number in the link, or pick a fund from the list.'
+            : 'Enter a valid fund number and treasury version, or pick a fund from the list.'}
         </p>
         <div className="problem-state-actions">
           <button type="button" className="button button-small" aria-haspopup="dialog" onClick={openProgramPicker}>
-            <Icon name="layers" size={16} /> Pick a program
+            <Icon name="layers" size={16} /> Pick a fund
           </button>
           {!onDemo && (
             <Link href="/treasury" className="quiet-link fx-arrow">

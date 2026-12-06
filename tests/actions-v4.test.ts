@@ -83,11 +83,11 @@ test('v4 maintenance config reuses the policy realm with a lane-specific quorum'
   const configure = configurePolicy('security', program)
   const roles = { coordinator: sponsor, reviewers: `${clerk}, ${officer}, ${recipient}`, quorum: '3' }
   assert.deepEqual(prepare(configure, roles).args, ['12', 'security', sponsor, `${clerk},${officer},${recipient}`, '3'])
-  assert.throws(() => prepare(configure, { ...roles, quorum: '4' }), /cannot exceed the reviewer count/)
-  assert.throws(() => prepare(configure, { ...roles, reviewers: `${clerk},${clerk}` }), /distinct address/)
+  assert.throws(() => prepare(configure, { ...roles, quorum: '4' }), /cannot be more than the number of approvers/)
+  assert.throws(() => prepare(configure, { ...roles, reviewers: `${clerk},${clerk}` }), /different address/)
   assert.deepEqual(prepare(rotateReviewer(program, 'security', 7), { index: '6', reviewer: recipient }).args, ['12', 'security', '6', recipient])
   const submit = submitItem(program, 'security', { submitter: sponsor, reviewers: [clerk, officer, recipient], quorum: 3 })
-  assert.throws(() => prepare(submit, { recipient, amount: '125', hold: '20', digest }), /enough eligible reviewers/)
+  assert.throws(() => prepare(submit, { recipient, amount: '125', hold: '20', digest }), /enough other approvers/)
 })
 
 test('v4 optimistic actions enforce the settlement window and the lane argument', () => {
@@ -95,7 +95,7 @@ test('v4 optimistic actions enforce the settlement window and the lane argument'
   assert.throws(() => prepare(configurePolicy('urgent', program), roles), /at least 2/)
   const propose = submitItem(program, 'urgent', { submitter: sponsor, reviewers: [], challengeBlocks: '20' })
   assert.throws(() => prepare(propose, { recipient, amount: '125', hold: '21', digest }), /at least 22/)
-  assert.throws(() => prepare(propose, { recipient: sponsor, amount: '125', hold: '22', digest }), /other than the proposer/)
+  assert.throws(() => prepare(propose, { recipient: sponsor, amount: '125', hold: '22', digest }), /other than the requester/)
   assert.deepEqual(prepare(propose, { recipient, amount: '125', hold: '22', digest }).args, ['12', 'urgent', recipient, '125', '22', digest, ''])
   const proposal = { ...item, lane: 'urgent' }
   assert.deepEqual(prepare(vetoProposal(program, proposal), { reason: 'Duplicate' }).args, ['12', 'urgent', '1', 'Duplicate'])
@@ -122,8 +122,8 @@ test('v4 governance actions build the timelocked reserve and cap calls', () => {
   assert.deepEqual(prepare(cancelPendingPolicyCaps(delayed, 'security')), {
     realm: paths.treasury, method: 'CancelPendingPolicyCaps', args: ['12', 'security'], release: '4', program: '12',
   })
-  assert.throws(() => prepare(queuePolicyCaps(delayed, 'security'), { periodCap: '700', itemCap: '800' }), /item cap must fit/)
-  assert.equal(queuePolicyCaps({ ...program, govDelay: '0' }, 'security').title, 'Update policy caps')
+  assert.throws(() => prepare(queuePolicyCaps(delayed, 'security'), { periodCap: '700', itemCap: '800' }), /limit per request must fit/)
+  assert.equal(queuePolicyCaps({ ...program, govDelay: '0' }, 'security').title, 'Change team budget')
 })
 
 test('token funding reuses allowance or acquires it in an Adena batch with zero attached coins', async (t) => {

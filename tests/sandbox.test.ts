@@ -36,7 +36,7 @@ test('two ordinary lanes share one balance and only Emergency can use the reserv
     amount: 100_000n, hold: 20, commitment, memo: '',
   }
   const result = attemptSandbox(state, 'clerk', denied)
-  assert.match(result.error ?? '', /reserve floor protected/)
+  assert.match(result.error ?? '', /Emergency reserve is protected/)
   assert.deepEqual(result.state.balance, state.balance)
   assert.deepEqual(result.state.nextId, state.nextId)
   state = hold(state, 'optimistic', 100_000n)
@@ -48,8 +48,8 @@ test('two ordinary lanes share one balance and only Emergency can use the reserv
 test('two matching votes approve a milestone and retain the originating period charge', () => {
   const base = hold(createSandbox(), 'maintenance', 600_000n)
   const vote = { type: 'vote', lane: 'maintenance', id: 1, approve: true, commitment } as const
-  assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '0'.repeat(64) }), /evidence does not match/)
-  assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '' }), /Verify the proof first/)
+  assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '0'.repeat(64) }), /receipt fingerprint does not match/)
+  assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '' }), /Verify the receipt first/)
   const pending = stepSandbox(base, 'reviewer1', vote)
   assert.equal(pending.items[0].status, 'reserved')
   assert.throws(() => stepSandbox(pending, 'reviewer1', vote), /already voted/)
@@ -63,22 +63,22 @@ test('two matching votes approve a milestone and retain the originating period c
 test('a reviewer cannot review their own milestone and a 1–1 split releases the hold immediately', () => {
   let state = hold(createSandbox(), 'maintenance', 600_000n, 'reviewer3')
   const vote = { type: 'vote', lane: 'maintenance', id: 1, approve: true, commitment } as const
-  assert.throws(() => stepSandbox(state, 'reviewer3', vote), /Self-review blocked/)
+  assert.throws(() => stepSandbox(state, 'reviewer3', vote), /Self-approval blocked/)
   state = stepSandbox(state, 'reviewer1', vote)
   assert.equal(state.items[0].status, 'reserved')
   state = stepSandbox(state, 'reviewer2', { ...vote, approve: false })
   assert.equal(state.items[0].status, 'rejected')
-  assert.equal(state.events.at(-1)?.label, 'Reviewer deadlock released the hold')
+  assert.equal(state.events.at(-1)?.label, 'Split vote released the set-aside funds')
   assert.equal(state.balance.available, 1_000_000n)
   assert.equal(state.usage.maintenance[0], 0n)
 })
 
 test('only finance can decide expenses and finance cannot receive the payment', () => {
   const initial = createSandbox()
-  assert.throws(() => hold(initial, 'reimbursements', 300_000n, 'finance'), /cannot be an expense recipient/)
+  assert.throws(() => hold(initial, 'reimbursements', 300_000n, 'finance'), /cannot be an expense payee/)
   const state = hold(initial, 'reimbursements', 300_000n)
   const vote = { type: 'vote', lane: 'reimbursements', id: 1, approve: true, commitment } as const
-  assert.throws(() => stepSandbox(state, 'clerk', vote), /Only the finance officer/)
+  assert.throws(() => stepSandbox(state, 'clerk', vote), /Only the finance approver/)
   const approved = stepSandbox(state, 'finance', vote)
   assert.equal(approved.balance.claimable, 300_000n)
 })
@@ -94,7 +94,7 @@ test('Guardians veto only during the window and anyone settles at its close', ()
   assert.equal(vetoed.balance.available, 1_000_000n)
   assert.throws(() => stepSandbox(vetoed, 'observer', settle), /already resolved/)
   const mature = stepSandbox(pending, 'observer', { type: 'advance', blocks: SANDBOX_CHALLENGE_BLOCKS })
-  assert.throws(() => stepSandbox(mature, 'guardian', veto), /window is closed/)
+  assert.throws(() => stepSandbox(mature, 'guardian', veto), /review window has ended/)
   const settled = stepSandbox(mature, 'observer', settle)
   assert.equal(settled.balance.claimable, 100_000n)
   assertSandboxConserved(settled)
@@ -115,9 +115,9 @@ test('expiry releases the original period, finalization freezes it, and the fund
   state = stepSandbox(state, 'observer', { type: 'finalize' })
   state = stepSandbox(state, 'observer', { type: 'advance', blocks: 300 })
   assert.equal(sandboxPeriod(state), 1)
-  assert.throws(() => stepSandbox(state, 'sponsor', { type: 'withdraw', ...item }), /only to its recipient/)
+  assert.throws(() => stepSandbox(state, 'sponsor', { type: 'withdraw', ...item }), /only to its payee/)
   state = stepSandbox(state, 'recipient', { type: 'withdraw', ...item })
-  assert.throws(() => stepSandbox(state, 'recipient', { type: 'withdraw', ...item }), /unpaid claim/)
+  assert.throws(() => stepSandbox(state, 'recipient', { type: 'withdraw', ...item }), /unpaid payout/)
   state = stepSandbox(state, 'sponsor', { type: 'refund' })
   assert.deepEqual(state.balance, { funded: 1_000_000n, available: 0n, reserved: 0n, claimable: 0n, paid: 1_000_000n })
   assertSandboxConserved(state)
@@ -129,7 +129,7 @@ test('only an active sponsor can fund the program and new funds increase the sha
   const funding = { type: 'fund', amount: 150_000n } as const
   assert.equal(state.reserveFloor, EMERGENCY_RESERVE)
   assert.equal(state.pruned, false)
-  assert.throws(() => stepSandbox(state, 'clerk', funding), /Only the sponsor/)
+  assert.throws(() => stepSandbox(state, 'clerk', funding), /Only the treasurer/)
   assert.throws(() => stepSandbox(state, 'sponsor', { ...funding, amount: 0n }), /positive/)
   assert.throws(() => stepSandbox(state, 'sponsor', { ...funding, amount: MAX_INT64 }), /ledger limit/)
   assert.equal(checkSandboxSpend(state, 'reimbursements', 150_000n).allowed, false)
@@ -139,28 +139,28 @@ test('only an active sponsor can fund the program and new funds increase the sha
   assert.deepEqual(funded.usage, state.usage)
   assert.equal(checkSandboxSpend(funded, 'reimbursements', 150_000n).allowed, true)
   const closing = stepSandbox(funded, 'sponsor', { type: 'close' })
-  assert.throws(() => stepSandbox(closing, 'sponsor', funding), /active program/)
+  assert.throws(() => stepSandbox(closing, 'sponsor', funding), /active fund/)
   assertSandboxConserved(funded)
 })
 
 test('the updated reserve floor governs blocks and emergency breach events', () => {
   const state = createSandbox()
   const update = { type: 'updateFloor', floor: 950_000n } as const
-  assert.throws(() => stepSandbox(state, 'guardian', update), /Only the sponsor/)
-  assert.throws(() => stepSandbox(state, 'sponsor', { ...update, floor: -1n }), /non-negative/)
+  assert.throws(() => stepSandbox(state, 'guardian', update), /Only the treasurer/)
+  assert.throws(() => stepSandbox(state, 'sponsor', { ...update, floor: -1n }), /cannot be negative/)
   const updated = stepSandbox(state, 'sponsor', update)
   assert.equal(updated.reserveFloor, update.floor)
-  assert.equal(updated.events.at(-1)?.label, 'Reserve floor updated')
+  assert.equal(updated.events.at(-1)?.label, 'Emergency reserve updated')
   assert.deepEqual(updated.balance, state.balance)
   assert.equal(checkSandboxSpend(updated, 'maintenance', 100_000n).bindingConstraint, 'reserve_floor')
-  assert.throws(() => hold(updated, 'maintenance', 100_000n), /reserve floor protected/)
+  assert.throws(() => hold(updated, 'maintenance', 100_000n), /Emergency reserve is protected/)
   const emergency = hold(updated, 'optimistic', 100_000n)
-  assert.equal(emergency.events.at(-1)?.label, 'Emergency reservation used the protected floor')
+  assert.equal(emergency.events.at(-1)?.label, 'Emergency request drew from the emergency reserve')
   const unrestricted = stepSandbox(emergency, 'sponsor', { ...update, floor: 0n })
   assert.equal(checkSandboxSpend(unrestricted, 'maintenance', 100_000n).allowed, true)
-  assert.equal(hold(unrestricted, 'optimistic', 100_000n).events.at(-1)?.label, 'Funds reserved')
+  assert.equal(hold(unrestricted, 'optimistic', 100_000n).events.at(-1)?.label, 'Funds set aside')
   const closing = stepSandbox(unrestricted, 'sponsor', { type: 'close' })
-  assert.throws(() => stepSandbox(closing, 'sponsor', update), /active program/)
+  assert.throws(() => stepSandbox(closing, 'sponsor', update), /active fund/)
 })
 
 test('pruning reclaims closed records after the recipient and sponsor withdraw their claims', () => {
@@ -171,13 +171,13 @@ test('pruning reclaims closed records after the recipient and sponsor withdraw t
   state = stepSandbox(state, 'finance', { type: 'vote', ...payment, approve: true, commitment })
   state = stepSandbox(state, 'sponsor', { type: 'close' })
   state = stepSandbox(state, 'observer', { type: 'finalize' })
-  assert.throws(() => stepSandbox(state, 'sponsor', prune), /claims settled/)
+  assert.throws(() => stepSandbox(state, 'sponsor', prune), /payouts finished/)
   state = stepSandbox(state, 'sponsor', { type: 'refund' })
-  assert.throws(() => stepSandbox(state, 'sponsor', prune), /claims settled/)
+  assert.throws(() => stepSandbox(state, 'sponsor', prune), /payouts finished/)
   state = stepSandbox(state, 'recipient', { type: 'withdraw', ...payment })
   assert.equal(state.items.length, 1)
   assert.equal(state.usage.reimbursements[0], 300_000n)
-  assert.throws(() => stepSandbox(state, 'observer', prune), /Only the sponsor/)
+  assert.throws(() => stepSandbox(state, 'observer', prune), /Only the treasurer/)
 
   const pruned = stepSandbox(state, 'sponsor', prune)
   assert.equal(pruned.pruned, true)
@@ -195,9 +195,9 @@ test('guided scenarios include three or four steps and still run to their expect
   assert.deepEqual(Object.keys(SANDBOX_SCENARIO_STEPS), scenarios)
   const expected = {
     overspend: 'Action blocked',
-    floor: 'Emergency reservation used the protected floor',
-    deadlock: 'Reviewer deadlock released the hold',
-    optimistic: 'Optimistic proposal settled',
+    floor: 'Emergency request drew from the emergency reserve',
+    deadlock: 'Split vote released the set-aside funds',
+    optimistic: 'Emergency request finalized',
   }
   for (const scenario of scenarios) {
     const steps = SANDBOX_SCENARIO_STEPS[scenario]
