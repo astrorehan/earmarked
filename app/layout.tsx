@@ -4,6 +4,7 @@ import '@fontsource-variable/figtree/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './globals.css'
 import './dialog.css'
+import { OverlayScrollbars } from '@/components/overlay-scrollbars'
 
 export const metadata: Metadata = {
   title: {
@@ -22,7 +23,7 @@ export const viewport: Viewport = {
   ],
 }
 
-const themeInit = `try { const theme = (localStorage.getItem('earmarked-theme') ?? localStorage.getItem('shared-budget-theme')); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {}`
+const themeInit = `try { const theme = (localStorage.getItem('earmarked-theme') ?? localStorage.getItem('shared-budget-theme')); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {} try { if (!matchMedia('(forced-colors: active)').matches) document.documentElement.setAttribute('data-overlay-scrollbars', ''); } catch {}`
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         {children}
+        <OverlayScrollbars />
       </body>
     </html>
   )
