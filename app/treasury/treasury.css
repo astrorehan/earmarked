@@ -1425,3 +1425,198 @@
     translate: none;
   }
 }
+
+/* New request: the team picker */
+.request-intro {
+  margin: 0 0 0.85rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.request-teams {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-team {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'tile name room arrow' 'tile who room arrow';
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  text-align: start;
+}
+button.request-team {
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease);
+}
+button.request-team:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--brand-tint);
+}
+.request-team[data-locked] {
+  background: var(--muted);
+}
+.request-team[data-locked] > .candy-tile {
+  opacity: 0.6;
+}
+.request-team > .candy-tile {
+  grid-area: tile;
+}
+.request-team-name {
+  display: grid;
+  grid-area: name;
+  min-width: 0;
+}
+.request-team-name strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.request-team-name small,
+.request-team-room small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.request-team-room {
+  display: grid;
+  grid-area: room;
+  justify-items: end;
+  text-align: right;
+}
+.request-team-room .coin-amount {
+  white-space: nowrap;
+}
+.request-team-who {
+  display: inline-flex;
+  grid-area: who;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.request-team-arrow {
+  grid-area: arrow;
+  color: var(--primary);
+}
+.request-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin: 0.9rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-chip);
+  background: var(--muted);
+  font-size: 0.875rem;
+}
+.request-connect p {
+  margin: 0;
+}
+.picker-note {
+  margin: -0.35rem 0 0.8rem;
+  font-size: 0.8125rem;
+}
+
+/* Members: by team or by person */
+.members-view {
+  margin-bottom: 0;
+}
+.members-view button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.people-list {
+  display: grid;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+.person-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.8rem;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+.person-row:first-child {
+  border-top: 0;
+  padding-top: 0.2rem;
+}
+.person-row[data-you] {
+  margin-inline: -0.6rem;
+  padding-inline: 0.6rem;
+  border-radius: var(--radius-chip);
+  background: var(--brand-tint);
+}
+.person-main {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.person-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  min-width: 0;
+}
+.person-head small {
+  font-size: 0.75rem;
+}
+.person-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.22rem 0.6rem 0.22rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.person-role small {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.person-role[data-payee] {
+  color: var(--success);
+}
+.person-role-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: none;
+  border-radius: 50%;
+}
+@media (max-width: 600px) {
+  .request-team {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'tile name arrow' 'tile room arrow' 'tile who arrow';
+  }
+  .request-team-room {
+    justify-items: start;
+    text-align: left;
+  }
+  .person-role {
+    white-space: normal;
+  }
+}

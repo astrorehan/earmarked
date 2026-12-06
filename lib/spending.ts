@@ -1,4 +1,4 @@
-import type { Policy, Program, SpendCheckResult, SpendConstraint } from './budget'
+import { formatGnot, isPositiveInt64, parseGnotToUgnot, type Policy, type Program, type SpendCheckResult, type SpendConstraint } from './budget'
 
 export const EMERGENCY_RESERVE = 100_000n
 
@@ -8,6 +8,39 @@ export const SPEND_LIMITS = {
   shared_balance: { label: 'Shared funds left', error: 'shared balance exceeded' },
   reserve_floor: { label: 'After reserve floor', error: 'reserve floor protected' },
 } as const
+
+export type SpendLimitCopy = Record<SpendConstraint, { label: string; error: string }>
+
+export const PLAIN_SPEND_LIMITS: SpendLimitCopy = {
+  item_cap: { label: 'Limit per request', error: 'Exceeds the limit per request.' },
+  period_cap: { label: 'Budget per period', error: 'Exceeds this team’s budget per period.' },
+  shared_balance: { label: 'Shared fund left', error: 'Not enough funds left in the shared fund.' },
+  reserve_floor: { label: 'After emergency reserve', error: 'Emergency reserve is protected for ordinary teams.' },
+}
+
+/** Formats a ugnot amount as plain GNOT input text with no commas or unit suffix. */
+export function formatGnotInput(ugnot: string): string {
+  return formatGnot(ugnot).replace(/ GNOT$/, '').replace(/,/g, '')
+}
+
+/** Converts an optional ugnot URL parameter into the initial text for the spending check input. */
+export function initialSpendInput(initialAmount: string | null, inGnot: boolean, fallback = '200000'): string {
+  const raw = initialAmount ?? fallback
+  if (!inGnot) return raw
+  return isPositiveInt64(raw) ? formatGnotInput(raw) : raw
+}
+
+/** Parses user input (GNOT when inGnot is true, raw integer units otherwise) into a positive int64 ugnot string. */
+export function parseSpendInput(input: string, inGnot: boolean): string | null {
+  const ugnot = inGnot ? parseGnotToUgnot(input) : input
+  return ugnot !== null && isPositiveInt64(ugnot) ? ugnot : null
+}
+
+/** Capitalizes a limit error message and ensures a single trailing sentence mark. */
+export function spendLimitSentence(error: string): string {
+  const capitalized = error[0].toUpperCase() + error.slice(1)
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`
+}
 
 type Limit = SpendConstraint
 

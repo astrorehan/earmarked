@@ -158,9 +158,55 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
   return list.sort((a, b) => Number(b.yours) - Number(a.yours) || order[a.tone] - order[b.tone])
 }
 
+export type HeldRole = { role: string; team?: Team }
+
+/** One person the fund names, with every role they hold and what the requests read so far pay them. */
+export type Person = {
+  address: string
+  roles: HeldRole[]
+  /** Requests that are waiting or approved and pay this address; declined, canceled and expired ones pay nobody. */
+  payee?: { requests: number; paid: bigint; waiting: bigint }
+}
+
+/**
+ * Everyone the fund names, once each: the treasurer, each team's requester and approvers or guardians, and the
+ * payees of the requests read so far. The treasurer leads, then whoever holds the most roles, then payees.
+ */
+export function fundPeople(workspace: Workspace, teams: Team[], roles: ProgramRoles): Person[] {
+  const addresses = new Set([workspace.program.sponsor])
+  for (const team of teams) {
+    const details = roles[team.lane]
+    if (!details) continue
+    addresses.add(details.submitter)
+    for (const address of details.guardians ?? details.reviewers) addresses.add(address)
+  }
+  const paying = teams
+    .flatMap((team) => workspace.activity[team.lane]?.items ?? [])
+    .filter((item) => item.status === 'reserved' || item.status === 'approved')
+  for (const item of paying) addresses.add(item.recipient)
+  const total = (items: Reservation[]) => items.reduce((sum, item) => sum + BigInt(item.amount), 0n)
+  const people = [...addresses].filter(Boolean).map((address): Person => {
+    const theirs = paying.filter((item) => item.recipient === address)
+    return {
+      address,
+      roles: rolesOf(address, workspace, teams, roles),
+      ...(theirs.length > 0 && {
+        payee: {
+          requests: theirs.length,
+          paid: total(theirs.filter((item) => item.paid)),
+          waiting: total(theirs.filter((item) => !item.paid)),
+        },
+      }),
+    }
+  })
+  const sponsor = workspace.program.sponsor
+  return people.sort((a, b) =>
+    Number(b.address === sponsor) - Number(a.address === sponsor) || b.roles.length - a.roles.length)
+}
+
 /** Every role the address holds on this program, by team. */
 export function rolesOf(address: string, workspace: Workspace, teams: Team[], roles: ProgramRoles) {
-  const held: { role: string; team?: Team }[] = []
+  const held: HeldRole[] = []
   if (workspace.program.sponsor === address) held.push({ role: 'Treasurer' })
   for (const team of teams) {
     const details = roles[team.lane]

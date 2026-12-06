@@ -70,9 +70,10 @@ test('an implicit URL opens the current release and a shared item stays on the s
   expect(releases).toContain(current)
   await page.getByRole('button', { name: 'Switch fund. Open: Current treasury' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
-  await expect(picker.getByLabel('Treasury version')).toHaveValue(current)
-  await expect(picker.getByLabel('Treasury version').locator('option:checked')).toHaveText(`v${current} · Current`)
-  await picker.getByLabel('Treasury version').selectOption('1')
+  await expect(picker.getByLabel('Which funds')).toHaveValue(current)
+  await expect(picker.getByLabel('Which funds').locator('option:checked')).toHaveText('Current funds')
+  await picker.getByLabel('Which funds').selectOption('1')
+  await expect(picker.getByText('Funds made with an earlier version of Earmarked.')).toBeVisible()
   await picker.getByRole('button', { name: /Archived treasury/ }).click()
   await expect(page).toHaveURL('/treasury?program=1&release=1')
   await expect(page.getByRole('heading', { level: 1, name: 'Archived treasury' })).toBeVisible()
@@ -168,9 +169,9 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await page.goto('/treasury?program=9&release=3&amount=200')
   await expect(page).toHaveURL('/treasury/check?program=9&release=3&amount=200')
   const check = page.getByRole('region', { name: 'Live spending check' })
-  await expect(check.getByText('Short by 120 ugnot')).toBeVisible()
-  await check.getByLabel('Proposed amount in ugnot').fill('250')
-  await expect(check.getByText('Short by 170 ugnot')).toBeVisible()
+  await expect(check.getByText('Short by 0.00012 GNOT')).toBeVisible()
+  await check.getByLabel('Amount in GNOT').fill('0.00025')
+  await expect(check.getByText('Short by 0.00017 GNOT')).toBeVisible()
   expect(checks).toContain('250')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
@@ -200,9 +201,9 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
   await expect(check.getByText('No amount can be reserved now. The meters show where each limit stands.')).toBeVisible()
   await expect(check.getByText(/Largest amount within the limits/)).toHaveCount(0)
-  await expect(check.locator('.spend-limits dd')).toHaveText(['300 ugnot', '400 ugnot', '0 ugnot'])
+  await expect(check.locator('.spend-limits dd')).toHaveText(['0.0003 GNOT', '0.0004 GNOT', '0.00 GNOT'])
   await expect(check.locator('.spend-result')).toHaveCount(1)
-  await expect(check.getByText('Short by 199,920 ugnot')).toHaveCount(0)
+  await expect(check.getByText('Short by 0.19992 GNOT')).toHaveCount(0)
   await page.evaluate((address) => {
     const { adena } = window as unknown as { adena: { address: string } }
     adena.address = address
@@ -220,8 +221,10 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
 
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: /^Switch fund/ }).click()
-  const versions = page.getByLabel('Treasury version').locator('option')
-  await expect(versions).toHaveText(RELEASES.map((release) => `v${release} · ${release === CURRENT_RELEASE ? 'Current' : 'Archive'}`))
+  const versions = page.getByLabel('Which funds').locator('option')
+  const older = [...RELEASES].reverse().filter((release) => release !== CURRENT_RELEASE)
+  await expect(versions).toHaveText(['Current funds', ...older.map((release) =>
+    `${Number(release) < Number(CURRENT_RELEASE) ? 'Older' : 'Newer'} funds · version ${release}`)])
 })
 
 test('the v3 showcase shows its reserve, permissions and a live check that keeps its verdict while typing', async ({ page }) => {
@@ -328,31 +331,36 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
 
   await page.goto('/treasury/check?program=1&release=3')
   const check = page.getByRole('region', { name: 'Live spending check' })
-  const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
-  await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
+  // The check is typed and read in GNOT; Onyx still gets the amount in ugnot, a millionth of a GNOT.
+  const amount = check.getByRole('textbox', { name: 'Amount in GNOT' })
+  await expect(amount).toHaveValue('0.20')
+  await expect(check.getByText('Short by 0.10 GNOT')).toBeVisible()
   const meters = check.locator('.spend-limits dt .spend-limit-label')
-  await expect(meters).toHaveText(['Per item', 'Period budget left', 'Shared funds left', 'After reserve floor'])
-  await expect(check.locator('.spend-limits dd')).toHaveText(['300,000 ugnot', '200,000 ugnot', '200,000 ugnot', '100,000 ugnot'])
+  await expect(meters).toHaveText(['Limit per request', 'Budget per period', 'Shared fund left', 'After emergency reserve'])
+  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.20 GNOT', '0.10 GNOT'])
+  const gnot = (ugnot: string) => (Number(ugnot) / 1_000_000).toString()
   try {
     await amount.fill('')
-    await amount.pressSequentially('150000', { delay: 20 })
+    await amount.pressSequentially('0.15', { delay: 20 })
     await expect.poll(() => checks).toEqual(['reimbursements:200000', 'reimbursements:150000'])
     await expect(check.getByText('Updating on Onyx…')).toBeVisible()
-    await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
-    await expect(check.getByText('0.20 GNOT · 200,000 ugnot')).toBeVisible()
+    // The last verdict stays, with the amount it was for, until Onyx answers for the new one.
+    await expect(check.getByText('Short by 0.10 GNOT')).toBeVisible()
+    await expect(check.locator('.spend-value')).toHaveText('0.20 GNOT')
+    await expect(check.locator('.spend-value')).toHaveAttribute('title', '200,000 ugnot')
     await expect(check.getByText('Checking spending limits on Onyx…')).toHaveCount(0)
   } finally {
     releaseHeldCheck()
   }
-  await expect(check.getByText('Short by 50,000 ugnot')).toBeVisible()
-  await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
+  await expect(check.getByText('Short by 0.05 GNOT')).toBeVisible()
+  await expect(check.getByText(/Emergency reserve is protected for ordinary teams/)).toBeVisible()
   try {
     for (const staleAmount of staleAmounts) {
-      await amount.fill(staleAmount)
+      await amount.fill(gnot(staleAmount))
       await expect.poll(() => checks).toContain(`reimbursements:${staleAmount}`)
     }
-    await amount.fill('190000')
-    const verdict = check.getByText('Short by 90,000 ugnot')
+    await amount.fill('0.19')
+    const verdict = check.getByText('Short by 0.09 GNOT')
     await expect(verdict).toBeVisible()
     const responses = staleAmounts.map((amount) => page.waitForResponse((response) =>
       response.url().includes('view=check&') && response.url().endsWith(`&amount=${amount}`),
@@ -375,11 +383,11 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   const observed = check.locator('.spend-observed')
   await expect(observed).toHaveText(/^Checked on Onyx · Block 1,597,520 · Period 0 · \d{2}.\d{2}.\d{2}/)
   await expect(check.getByText(/Opening it runs a new Onyx check at the latest block/)).toBeVisible()
-  await amount.fill('170000')
+  await amount.fill('0.17')
   await expect(check.getByRole('alert')).toHaveText('Onyx is temporarily unavailable.')
   await expect(check.getByText(/^Last Onyx check · Emergency · Block 1,597,520 · Period 0 · /)).toBeVisible()
   await expect(observed).toHaveCount(0)
-  await amount.fill('120000')
+  await amount.fill('0.12')
   await expect(check.getByText('Onyx moved to period 1 after this page loaded. The verdict uses that period.')).toBeVisible()
   await expect(observed).toHaveText(/Block 1,597,520 · Period 1 ·/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
@@ -387,10 +395,10 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Gno Core Q4 Shared Grant' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
-  await picker.getByRole('button', { name: /Settled showcase.*Fund #1 · v2/ }).click()
+  await picker.getByRole('button', { name: /Settled showcase.*Closed · Fund #1/ }).click()
   await expect(page).toHaveURL('/treasury/check?program=1&release=2')
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
-  await expect(check.locator('.spend-limits dd')).toHaveText(['300,000 ugnot', '200,000 ugnot', '0 ugnot'])
+  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT'])
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Fund #1' }).click()
   await picker.getByRole('button', { name: 'Demo fund', exact: true }).click()

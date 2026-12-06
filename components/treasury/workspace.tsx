@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { ShellCard, WorkspaceShell, type WorkspaceNavItem, type WorkspaceNavSection } from '@/components/workspace/shell'
 import { BrandImage, Icon, PolicyTile, Status, type IconName } from '@/components/ui'
-import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
+import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
 import {
   CHAIN_ID,
   CURRENT_RELEASE,
@@ -44,14 +44,15 @@ import { adena, readWallet, signBatch, verifiedSponsorRealm, type Receipt, type 
 import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
 import { PeriodDialog } from './history'
+import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
 import { useProgramRoles, useTreasuryRead } from './read'
 import { useReceipts } from './transactions'
 
 type Overlay =
   | { type: 'select' }
-  | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string }
-  | { type: 'program' | 'refund' | 'period'; key: string }
+  | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
+  | { type: 'program' | 'refund' | 'period' | 'request'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
   | { type: 'action'; action: Action; account: WalletAccount }
   | { type: 'proof'; hash: string }
@@ -95,6 +96,8 @@ type TreasuryState = {
   openRefund: () => void
   inspect: (hash: string) => void
   openItem: (item: Pick<Reservation, 'lane' | 'id'>) => void
+  /** Opens the team picker for a new request. */
+  openNewRequest: () => void
   requestAction: (action: Action) => void
   programActions: ProgramAction[]
 }
@@ -358,6 +361,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
     inspect: (hash) => setOverlay({ type: 'proof', hash }),
     openItem: (item) => router.push(href(pathname, { lane: item.lane, item: item.id }), { scroll: false }),
+    openNewRequest: () => setOverlay({ type: 'request', key: programKey }),
     requestAction,
     programActions,
   }
@@ -514,14 +518,31 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
         <WalletDialog
           account={account}
           onAccount={updateAccount}
-          onClose={() => setOverlay(visibleOverlay.returnToProgram === programKey ? { type: 'program', key: programKey } : undefined)}
+          onClose={() => setOverlay(
+            visibleOverlay.returnToProgram === programKey ? { type: 'program', key: programKey }
+              : visibleOverlay.returnToRequest === programKey ? { type: 'request', key: programKey }
+                : undefined,
+          )}
           onReady={(next) => {
             if (visibleOverlay.after && (!visibleOverlay.address || visibleOverlay.address === next.address)) {
               setOverlay({ type: 'action', action: visibleOverlay.after, account: next })
             } else if (visibleOverlay.returnToProgram === programKey) {
               setOverlay({ type: 'program', key: programKey })
+            } else if (visibleOverlay.returnToRequest === programKey) {
+              setOverlay({ type: 'request', key: programKey })
             } else setOverlay(undefined)
           }}
+        />
+      )}
+      {visibleOverlay?.type === 'request' && program && (
+        <NewRequestDialog
+          program={program}
+          options={requestOptions(program, teams, roles, signer, rolesLoading)}
+          connected={Boolean(address)}
+          signer={signer}
+          onChoose={({ team, details }) => { if (details) requestAction(submitItem(program, team.lane, details)) }}
+          onConnect={() => setOverlay({ type: 'wallet', returnToRequest: programKey })}
+          onClose={closeDialog}
         />
       )}
       {visibleOverlay?.type === 'action' && (
@@ -632,12 +653,14 @@ export function ProgramUnavailable() {
       <span className="problem-state-icon"><Icon name={failure === 'missing' ? 'search' : 'info'} /></span>
       <div className="problem-state-copy">
         <p className="problem-state-title">
-          {failure === 'missing' ? `There is no Fund #${id} on Treasury v${release}.` : "This link doesn't name a fund."}
+          {failure === 'missing'
+            ? `There is no Fund #${id}${release === CURRENT_RELEASE ? '' : ' among the older funds'}.`
+            : "This link doesn't name a fund."}
         </p>
         <p>
           {failure === 'missing'
             ? 'Onyx has no record of it. Check the number in the link, or pick a fund from the list.'
-            : 'Enter a valid fund number and treasury version, or pick a fund from the list.'}
+            : 'Check the fund number in the link, or pick a fund from the list.'}
         </p>
         <div className="problem-state-actions">
           <button type="button" className="button button-small" aria-haspopup="dialog" onClick={openProgramPicker}>
@@ -645,7 +668,7 @@ export function ProgramUnavailable() {
           </button>
           {!onDemo && (
             <Link href="/treasury" className="quiet-link fx-arrow">
-              Open the live program <Icon name="arrow" size={15} />
+              Open the live fund <Icon name="arrow" size={15} />
             </Link>
           )}
         </div>

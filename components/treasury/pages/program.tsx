@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { useState } from 'react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
-import { BrandImage, Icon, PolicyTile, Status } from '@/components/ui'
+import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
+  CURRENT_RELEASE,
   explorerPath,
   formatAmount,
   formatBlocksDuration,
@@ -17,18 +19,20 @@ import {
   realms,
   shortenAddress,
   STATUS_LABELS,
+  type ProgramRoles,
   type WalletPrograms,
+  type Workspace,
 } from '@/lib/budget'
 import { Activity } from '../activity'
-import { programAttention, rolesOf } from '../attention'
+import { fundPeople, programAttention, rolesOf } from '../attention'
 import { Address } from '../dialog'
 import { HistoryPanel } from '../history'
 import { useTreasuryRead } from '../read'
 import { RolePreview } from '../role-preview'
 import { LiveSpendingCheck } from '../spending-check'
 import { EmptyState, Skeleton } from '../states'
-import { useTreasury, workspacePath } from '../workspace'
-import { AttentionList, PanelHeading, ProgramActions, ProgramMeta, ProgramPage } from './common'
+import { useTreasury, workspacePath, type Team } from '../workspace'
+import { AttentionList, NewRequestButton, PanelHeading, ProgramActions, ProgramMeta, ProgramPage, useNewRequest } from './common'
 import { TeamMembers } from './teams'
 
 /** How long the fund takes requests, in time. The exact blocks stay in the tooltip. Onyx reports an unset close
@@ -53,6 +57,7 @@ function useProgramEyebrow() {
 export function RequestsPage() {
   const { revision, address, roles, openItem, openRefund, openPolicy, href, program } = useTreasury()
   const eyebrow = useProgramEyebrow()
+  const request = useNewRequest()
   return (
     <ProgramPage
       eyebrow={eyebrow}
@@ -60,9 +65,12 @@ export function RequestsPage() {
       description="Every request for money, team by team. Open one to see who approved it, its receipt and whether it was paid."
       meta={<ProgramMeta />}
       actions={program?.status === 'active' ? (
-        <Link href={href('/treasury/check')} className="button button-outline button-small">
-          <Icon name="fileCheck" size={16} /> Check a spend
-        </Link>
+        <>
+          <Link href={href('/treasury/check')} className="button button-outline button-small">
+            <Icon name="fileCheck" size={16} /> Check a spend
+          </Link>
+          {request && <NewRequestButton request={request} />}
+        </>
       ) : undefined}
     >
       {(workspace) => (
@@ -148,7 +156,9 @@ export function SettingsPage() {
     <ProgramPage
       eyebrow={eyebrow}
       title="Fund settings"
-      description="The rules this fund was opened with. On Treasury v4, changes to them wait out a safety delay before they apply."
+      description={release === '4'
+        ? 'The rules this fund was opened with. Changes to them wait out a safety delay before they apply.'
+        : 'The rules this fund was opened with.'}
       meta={<ProgramMeta />}
       actions={
         <button type="button" className={sponsor ? 'button button-small' : 'button button-outline button-small'} aria-haspopup="dialog" onClick={openProgram}>
@@ -246,51 +256,140 @@ export function SettingsPage() {
   )
 }
 
+type MembersView = 'team' | 'person'
+
+/** Everyone in the fund once each, with all their roles across teams and what the latest requests pay them. */
+function PeopleList({ workspace, teams, roles, signer, loading }: {
+  workspace: Workspace
+  teams: Team[]
+  roles: ProgramRoles
+  signer?: string
+  loading: boolean
+}) {
+  const unit = programAssetUnit(workspace.program)
+  const people = fundPeople(workspace, teams, roles)
+  // The connected wallet finds itself first; the rest keep the treasurer-first order.
+  const ordered = signer ? [...people].sort((a, b) => Number(b.address === signer) - Number(a.address === signer)) : people
+  const spread = people.filter((person) => new Set(person.roles.flatMap(({ team }) => (team ? [team.lane] : []))).size > 1).length
+  return (
+    <section className="dashboard-panel" aria-labelledby="people-title">
+      <PanelHeading id="people-title" title="Everyone in this fund">
+        <span className="label-mono">{people.length} {people.length === 1 ? 'person' : 'people'}</span>
+      </PanelHeading>
+      {loading && <Skeleton label="Reading team members…" />}
+      <ul className="people-list">
+        {ordered.map((person) => {
+          const you = person.address === signer
+          return (
+            <li key={person.address} className="person-row" data-you={you || undefined}>
+              <Avatar address={person.address} size={36} />
+              <div className="person-main">
+                <div className="person-head">
+                  <Address address={person.address} copyLabel="Copy address" short />
+                  {you && <span className="dash-yours">You</span>}
+                  {person.roles.length > 1 && <small className="muted">{person.roles.length} roles</small>}
+                </div>
+                <ul className="person-roles" aria-label={`Roles of ${shortenAddress(person.address)}`}>
+                  {person.roles.map(({ role, team }) => (
+                    <li key={`${role}:${team?.lane ?? 'fund'}`} className="person-role">
+                      <span className={`person-role-dot candy-${team ? policyTile(team.lane, team.kind).color : 'ink'}`} aria-hidden />
+                      {role} <small>{team ? team.title : 'Whole fund'}</small>
+                    </li>
+                  ))}
+                  {person.payee && (
+                    <li className="person-role" data-payee="">
+                      <Icon name="wallet" size={13} />
+                      Payee{' '}
+                      <small>
+                        {person.payee.requests} {person.payee.requests === 1 ? 'request' : 'requests'}
+                        {person.payee.paid > 0n && ` · ${formatReadableAmount(person.payee.paid.toString(), unit)} paid`}
+                        {person.payee.waiting > 0n && ` · ${formatReadableAmount(person.payee.waiting.toString(), unit)} not paid yet`}
+                      </small>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="dash-rule muted">
+        {spread > 0 && `${spread} ${spread === 1 ? 'person holds roles' : 'people hold roles'} in more than one team. `}
+        Payees come from each team&apos;s latest requests.
+      </p>
+    </section>
+  )
+}
+
 export function MembersPage() {
   const { program, teams, roles, rolesLoading, rolesError, workspace, signer, openProgram, openRefund, href } = useTreasury()
   const eyebrow = useProgramEyebrow()
+  const params = useSearchParams()
+  const [view, setView] = useState<MembersView>(params.get('by') === 'person' ? 'person' : 'team')
+
+  // The view lives in the link too, so a shared link opens the same list.
+  function show(next: MembersView) {
+    setView(next)
+    const url = new URL(window.location.href)
+    if (next === 'person') url.searchParams.set('by', 'person')
+    else url.searchParams.delete('by')
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+
   return (
     <ProgramPage
       eyebrow={eyebrow}
       title="Members"
-      description="Who asks, who approves and who gets paid, team by team. Onyx enforces every role, so nobody can skip a step."
+      description="Who asks, who approves and who gets paid. Onyx enforces every role, so nobody can skip a step."
       meta={<ProgramMeta />}
     >
       {(current) => (
         <div className="dash-stack">
-          <div className="dash-member-grid">
-            <section className="dashboard-panel" aria-labelledby="members-sponsor">
-              <div className="dashboard-heading">
-                <h2 id="members-sponsor" className="dash-team-title"><span className="candy-tile candy-green"><Icon name="bank" /></span>Whole fund</h2>
-              </div>
-              <dl className="dash-members">
-                <div className="dash-member" data-you={current.program.sponsor === signer || undefined}>
-                  <dt>
-                    <Avatar address={current.program.sponsor} size={30} />
-                    <span className="dash-member-role">
-                      <strong>Treasurer</strong>
-                      {current.program.sponsor === signer && <span className="dash-yours">You</span>}
-                      <small>Puts money in, picks each team&apos;s people and gets back what is left</small>
-                    </span>
-                  </dt>
-                  <dd><Address address={current.program.sponsor} copyLabel="Copy treasurer address" short /></dd>
-                </div>
-              </dl>
-              <p className="dash-rule muted">
-                {program?.release === '4'
-                  ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
-                  : 'Only the treasurer can add money or change the rules.'}
-              </p>
-            </section>
-            {teams.map((team) => (
-              <section key={team.lane} className="dashboard-panel" aria-labelledby={`members-${team.lane}`}>
-                <div className="dashboard-heading">
-                  <h2 id={`members-${team.lane}`} className="dash-team-title"><PolicyTile lane={team.lane} kind={team.kind} />{team.title}</h2>
-                </div>
-                <TeamMembers team={team} />
-              </section>
-            ))}
+          <div className="activity-tabs members-view" role="group" aria-label="Show members">
+            <button type="button" aria-pressed={view === 'team'} onClick={() => show('team')}>
+              <Icon name="layers" size={15} /> By team
+            </button>
+            <button type="button" aria-pressed={view === 'person'} onClick={() => show('person')}>
+              <Icon name="users" size={15} /> By person
+            </button>
           </div>
+          {view === 'person' ? (
+            <PeopleList workspace={current} teams={teams} roles={roles} signer={signer} loading={rolesLoading} />
+          ) : (
+            <div className="dash-member-grid">
+              <section className="dashboard-panel" aria-labelledby="members-sponsor">
+                <div className="dashboard-heading">
+                  <h2 id="members-sponsor" className="dash-team-title"><span className="candy-tile candy-green"><Icon name="bank" /></span>Whole fund</h2>
+                </div>
+                <dl className="dash-members">
+                  <div className="dash-member" data-you={current.program.sponsor === signer || undefined}>
+                    <dt>
+                      <Avatar address={current.program.sponsor} size={30} />
+                      <span className="dash-member-role">
+                        <strong>Treasurer</strong>
+                        {current.program.sponsor === signer && <span className="dash-yours">You</span>}
+                        <small>Puts money in, picks each team&apos;s people and gets back what is left</small>
+                      </span>
+                    </dt>
+                    <dd><Address address={current.program.sponsor} copyLabel="Copy treasurer address" short /></dd>
+                  </div>
+                </dl>
+                <p className="dash-rule muted">
+                  {program?.release === '4'
+                    ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
+                    : 'Only the treasurer can add money or change the rules.'}
+                </p>
+              </section>
+              {teams.map((team) => (
+                <section key={team.lane} className="dashboard-panel" aria-labelledby={`members-${team.lane}`}>
+                  <div className="dashboard-heading">
+                    <h2 id={`members-${team.lane}`} className="dash-team-title"><PolicyTile lane={team.lane} kind={team.kind} />{team.title}</h2>
+                  </div>
+                  <TeamMembers team={team} />
+                </section>
+              ))}
+            </div>
+          )}
           {workspace && program && (
             <RolePreview
               key={`${program.release}:${program.id}:${signer ?? 'observer'}`}
@@ -409,7 +508,7 @@ export function ForMePage() {
             ) : <p className="muted">No role in this fund. Payees find their payments under Requests.</p>}
           </section>
           <section className="dashboard-panel" aria-labelledby="programs-title">
-            <PanelHeading id="programs-title" title={`Your funds on Treasury v${release}`} />
+            <PanelHeading id="programs-title" title={release === CURRENT_RELEASE ? 'Your other funds' : `Your other version ${release} funds`} />
             {programs.loading ? <Skeleton label="Finding your funds…" /> : programs.error ? (
               <p className="muted">{programs.error}</p>
             ) : otherPrograms.length ? (
@@ -422,7 +521,7 @@ export function ForMePage() {
                   </li>
                 ))}
               </ul>
-            ) : <p className="muted">No other fund on v{release} names this wallet.</p>}
+            ) : <p className="muted">{release === CURRENT_RELEASE ? 'No other fund names this wallet.' : `No other version ${release} fund names this wallet.`}</p>}
           </section>
         </div>
       </div>

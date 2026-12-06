@@ -23,6 +23,8 @@ import { useTreasury, type Team } from '../workspace'
 import { NoTeams, PanelHeading, ProgramMeta, ProgramPage } from './common'
 
 type Scope = 'now' | 'next' | 'all'
+/** What a line offers next, shown beside where it is: Ask now for the team's requester, otherwise a check of the amount. */
+type LineAsk = { node: ReactNode; replacesStatus: boolean }
 
 const STATUS_TONE: Record<PlanStatus, 'muted' | 'amber' | 'violet' | 'green' | 'red'> = {
   // The same colours as the fund balance: waiting is violet, ready to collect amber, paid green.
@@ -201,17 +203,24 @@ export function PlanPage() {
                   const askable = active && line.period === period && (status === 'planned' || status === 'declined') && line.amount !== '0'
                   if (!askable) return null
                   if (details && signer && signer === details.submitter) {
-                    return (
-                      <button type="button" className="button button-small plan-ask" aria-haspopup="dialog" onClick={() => requestAction(askAction(current.program, team, details, line))}>
-                        <Icon name="handCoins" size={15} /> Ask now
-                      </button>
-                    )
+                    return {
+                      // For the requester, a line nobody asked for yet is still with them, so Ask now says where it is.
+                      replacesStatus: status === 'planned',
+                      node: (
+                        <button type="button" className="button button-small plan-ask" aria-haspopup="dialog" onClick={() => requestAction(askAction(current.program, team, details, line))}>
+                          <Icon name="handCoins" size={15} /> Ask now
+                        </button>
+                      ),
+                    }
                   }
-                  return (
-                    <Link className="quiet-link plan-check" href={href('/treasury/check', { amount: line.amount, checkLane: team.lane })}>
-                      Will it fit?
-                    </Link>
-                  )
+                  return {
+                    replacesStatus: false,
+                    node: (
+                      <Link className="quiet-link plan-check" href={href('/treasury/check', { amount: line.amount, checkLane: team.lane })}>
+                        Will it fit?
+                      </Link>
+                    ),
+                  }
                 }}
                 onOpenRequest={openItem}
                 signer={signer}
@@ -405,7 +414,7 @@ function TeamPlan({
   onChange: (line: PlanLine) => void
   onRemove: (id: string) => void
   onAdd: () => void
-  renderAsk: (line: PlanLine, status: PlanStatus) => ReactNode
+  renderAsk: (line: PlanLine, status: PlanStatus) => LineAsk | null
   onOpenRequest: (item: Reservation) => void
   signer?: string
 }) {
@@ -437,6 +446,14 @@ function TeamPlan({
       </div>
       {rows.length > 0 ? (
         <table className="plan-table">
+          <colgroup>
+            <col className="plan-col-what" />
+            <col className="plan-col-who" />
+            <col className="plan-col-when" />
+            <col className="plan-col-amount" />
+            <col className="plan-col-state" />
+            <col className="plan-col-actions" />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">What</th>
@@ -487,7 +504,7 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
   onFocused: () => void
   onChange: (line: PlanLine) => void
   onRemove: () => void
-  ask: ReactNode
+  ask: LineAsk | null
   onOpenRequest: (item: Reservation) => void
   signer?: string
 }) {
@@ -588,17 +605,21 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
         {badAmount && <small className="plan-amount-error" role="alert">Use GNOT, like 1.5</small>}
       </td>
       <td className="plan-state" data-label="Where it is">
-        {request ? (
-          <button type="button" className="plan-request" aria-haspopup="dialog" onClick={() => onOpenRequest(request)} title={`Open request #${request.id}`}>
+        <span className="plan-state-cell">
+          {ask?.replacesStatus ? (
+            <span className="sr-only">{PLAN_STATUS_LABELS[status]}.</span>
+          ) : request ? (
+            <button type="button" className="plan-request" aria-haspopup="dialog" onClick={() => onOpenRequest(request)} title={`Open request #${request.id}`}>
+              <Status tone={STATUS_TONE[status]}>{PLAN_STATUS_LABELS[status]}</Status>
+              <span className="mono">#{request.id}</span>
+            </button>
+          ) : (
             <Status tone={STATUS_TONE[status]}>{PLAN_STATUS_LABELS[status]}</Status>
-            <span className="mono">#{request.id}</span>
-          </button>
-        ) : (
-          <Status tone={STATUS_TONE[status]}>{PLAN_STATUS_LABELS[status]}</Status>
-        )}
+          )}
+          {ask?.node}
+        </span>
       </td>
       <td className="plan-actions">
-        {ask}
         {!readOnly && (
           <button type="button" className="icon-button plan-remove" aria-label={`Remove ${label} from the plan`} title="Remove from the plan" onClick={onRemove}>
             <Icon name="trash" size={16} />

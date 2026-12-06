@@ -402,7 +402,7 @@ test('v4 spending check, ledger and cap rows use the program asset', async ({ pa
   const input = check.getByRole('spinbutton', { name: 'Proposed amount in uother' })
   const verdict = check.getByRole('status').filter({ has: page.locator('.spend-value') })
   const limits = check.locator('.spend-limits dd')
-  const itemMeter = check.getByRole('progressbar', { name: 'Proposed amount against per item' })
+  const itemMeter = check.getByRole('progressbar', { name: 'Proposed amount against limit per request' })
   const balance = page.getByRole('region', { name: 'Fund balance' })
   const policies = page.getByRole('region', { name: 'Teams' })
   await expect(input).toHaveValue('125')

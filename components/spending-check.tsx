@@ -1,17 +1,34 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Icon } from '@/components/ui'
 import { formatAssetAmount } from '@/lib/assets'
 import { formatAmount, formatGnot, MAX_INT64, percentageOf } from '@/lib/budget'
-import { SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
+import { SPEND_LIMITS, spendLimitSentence, type SpendCheck, type SpendLimitCopy } from '@/lib/spending'
 
-export function SpendAmountInput({ amount, onChange, unit = 'ugnot', type = 'number' }: {
+export function SpendAmountInput({ amount, onChange, unit = 'ugnot', type = 'number', inGnot = false }: {
   amount: string
   onChange: (amount: string) => void
   unit?: string
   type?: 'number' | 'text'
+  inGnot?: boolean
 }) {
+  if (inGnot) {
+    return (
+      <label className="form-field">
+        <span>Amount in GNOT</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="0.15"
+          value={amount}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+    )
+  }
   return (
     <label className="form-field">
       <span>Proposed amount in {unit}</span>
@@ -28,32 +45,36 @@ export function SpendAmountInput({ amount, onChange, unit = 'ugnot', type = 'num
   )
 }
 
-export function SpendMeters({ check, amount, onChain, unit = 'ugnot' }: {
+export function SpendMeters({ check, amount, onChain, unit = 'ugnot', inGnot = false, limits = SPEND_LIMITS }: {
   check: SpendCheck
   amount: string
   onChain?: boolean
   unit?: string
+  inGnot?: boolean
+  limits?: SpendLimitCopy
 }) {
   return (
     <dl className="spend-limits" aria-label="Spending limits">
       {check.limits.map(({ key, room }) => {
         const emphasized = check.highlight === key
         const exceeds = BigInt(amount) > room
-        const label = SPEND_LIMITS[key].label
-        const limit = formatAssetAmount(room.toString(), unit)
+        const label = limits[key].label
+        const roomText = room.toString()
+        const limit = inGnot ? formatGnot(roomText) : formatAssetAmount(roomText, unit)
+        const current = inGnot ? formatGnot(amount) : formatAmount(amount)
         return (
           <div key={key} data-highlight={emphasized || undefined} data-exceeds={exceeds || undefined}>
             <dt>
               <span className="spend-limit-label">{label}</span>
               {emphasized && <span>{check.allowed ? 'Tightest limit' : onChain ? 'Binding limit' : 'First limit exceeded'}</span>}
             </dt>
-            <dd>{limit}</dd>
+            <dd title={inGnot ? formatAssetAmount(roomText, unit) : undefined}>{limit}</dd>
             <progress
               className="policy-meter"
               max={100}
-              value={room === 0n && exceeds ? 100 : percentageOf(amount, room.toString())}
+              value={room === 0n && exceeds ? 100 : percentageOf(amount, roomText)}
               aria-label={`Proposed amount against ${label.toLowerCase()}`}
-              aria-valuetext={`${formatAmount(amount)} of ${limit}${exceeds ? ', over limit' : ''}`}
+              aria-valuetext={`${current} of ${limit}${exceeds ? ', over limit' : ''}`}
             />
           </div>
         )
@@ -62,32 +83,38 @@ export function SpendMeters({ check, amount, onChain, unit = 'ugnot' }: {
   )
 }
 
-export function SpendResult({ check, amount, description, closed, updating, unit = 'ugnot' }: {
+export function SpendResult({ check, amount, description, closed, updating, unit = 'ugnot', inGnot = false, limits = SPEND_LIMITS }: {
   check: SpendCheck
   amount: string
-  description?: string
+  description?: ReactNode
   closed?: string
   updating?: boolean
   unit?: string
+  inGnot?: boolean
+  limits?: SpendLimitCopy
 }) {
-  const error = SPEND_LIMITS[check.highlight].error
+  const error = limits[check.highlight].error
+  const shortfall = check.shortfall.toString()
+  const maxAllowed = check.maxAllowed.toString()
   return (
     <div className="spend-result" data-allowed={check.allowed && !closed} role="status">
       <div className="spend-result-heading">
-        <strong>
+        <strong title={inGnot && !closed && !check.allowed ? formatAssetAmount(shortfall, unit) : undefined}>
           {closed ?? (check.allowed
             ? `Fits all ${check.limits.length === 4 ? 'four' : 'three'} limits`
-            : `Short by ${formatAssetAmount(check.shortfall.toString(), unit)}`)}
+            : `Short by ${inGnot ? formatGnot(shortfall) : formatAssetAmount(shortfall, unit)}`)}
         </strong>
         {updating && <span className="spend-updating">Updating on Onyx…</span>}
       </div>
-      <p className="mono spend-value">
-        {unit === 'ugnot' && `${formatGnot(amount)} · `}{formatAssetAmount(amount, unit)}
+      <p className="mono spend-value" title={inGnot ? formatAssetAmount(amount, unit) : undefined}>
+        {inGnot ? formatGnot(amount) : <>{unit === 'ugnot' && `${formatGnot(amount)} · `}{formatAssetAmount(amount, unit)}</>}
       </p>
       {description ? <p>{description}</p> : !check.allowed && (
         <p>
-          {error[0].toUpperCase() + error.slice(1)}. Largest amount within the limits is{' '}
-          {formatAssetAmount(check.maxAllowed.toString(), unit)}.
+          {spendLimitSentence(error)} Largest amount within the limits is{' '}
+          {inGnot
+            ? <span title={formatAssetAmount(maxAllowed, unit)}>{formatGnot(maxAllowed)}</span>
+            : formatAssetAmount(maxAllowed, unit)}.
         </p>
       )}
     </div>

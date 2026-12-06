@@ -527,6 +527,8 @@
 .plan-team {
   display: grid;
   gap: 0.75rem;
+  /* The table's room depends on the sidebar as well as the window, so the card layout below asks the panel. */
+  container: plan-team / inline-size;
 }
 .plan-team-head {
   display: grid;
@@ -588,6 +590,7 @@
 
 .plan-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.875rem;
 }
@@ -602,6 +605,7 @@
   text-transform: uppercase;
 }
 .plan-table th.plan-num {
+  padding-right: 0.85rem;
   text-align: right;
 }
 .plan-table td {
@@ -612,17 +616,23 @@
 .plan-row {
   animation: plan-in 280ms var(--ease) both;
 }
-.plan-what {
-  width: 34%;
+/* Every team's table gives these columns the same fixed widths, sized to what they hold, so the columns line up
+   from one team to the next; what each line is for takes the rest of the row. */
+.plan-col-who {
+  width: 10rem;
 }
-.plan-who {
-  width: 19%;
+.plan-col-when {
+  width: 7.5rem;
 }
-.plan-when {
-  width: 14%;
+.plan-col-amount {
+  width: 8.5rem;
 }
-.plan-amount {
-  width: 15%;
+/* Fits "Not asked yet" with Will it fit?, or the requester's Ask now. */
+.plan-col-state {
+  width: 11rem;
+}
+.plan-col-actions {
+  width: 2.75rem;
 }
 .plan-input {
   width: 100%;
@@ -682,6 +692,9 @@ select.plan-input:disabled {
   border-radius: 50%;
   color: var(--muted-foreground);
 }
+.plan-table td.plan-amount {
+  padding-right: 0.85rem;
+}
 .plan-amount-field {
   display: flex;
   align-items: center;
@@ -693,6 +706,7 @@ select.plan-input:disabled {
   font-size: 1rem;
 }
 .plan-amount-field .plan-input {
+  flex: 0 1 auto;
   max-width: 9rem;
   padding-inline: 0.45rem;
   font-variant-numeric: tabular-nums;
@@ -712,13 +726,19 @@ select.plan-input:disabled {
   font-size: 0.72rem;
   text-align: right;
 }
-.plan-state {
-  white-space: nowrap;
+/* A long status such as "Approved · ready to collect" wraps inside its column instead of running into the next. */
+.plan-state-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
 }
 .plan-request {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.15rem 0.45rem;
+  text-align: left;
   margin-left: -0.45rem;
   padding: 0.3rem 0.45rem;
   border-radius: 999px;
@@ -732,19 +752,13 @@ select.plan-input:disabled {
   font-size: 0.72rem;
 }
 .plan-actions {
-  width: 1%;
   text-align: right;
-  white-space: nowrap;
 }
 .plan-actions > * {
   vertical-align: middle;
 }
 .plan-check {
-  margin-right: 0.35rem;
   font-size: 0.8rem;
-}
-.plan-ask {
-  margin-right: 0.15rem;
 }
 .plan-remove {
   opacity: 0.5;
@@ -1335,58 +1349,6 @@ select.plan-input:disabled {
   .plan-team-figures {
     justify-content: flex-start;
   }
-  .plan-table thead {
-    display: none;
-  }
-  .plan-table,
-  .plan-table tbody {
-    display: block;
-  }
-  .plan-row {
-    display: grid;
-    grid-template-areas:
-      'what what'
-      'who amount'
-      'when state'
-      'actions actions';
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.15rem 0.5rem;
-    padding: 0.55rem 0;
-    border-top: 1px solid var(--border);
-  }
-  .plan-table td {
-    display: block;
-    width: auto;
-    padding: 0;
-    border: 0;
-  }
-  .plan-what {
-    grid-area: what;
-  }
-  .plan-who {
-    grid-area: who;
-  }
-  .plan-when {
-    grid-area: when;
-  }
-  .plan-amount {
-    grid-area: amount;
-  }
-  .plan-state {
-    grid-area: state;
-    align-self: center;
-    justify-self: end;
-  }
-  .plan-actions {
-    display: flex;
-    grid-area: actions;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.4rem;
-  }
-  .plan-actions:empty {
-    display: none;
-  }
   .plan-unplanned-row {
     grid-template-areas:
       'tile name amount'
@@ -1416,6 +1378,71 @@ select.plan-input:disabled {
   .dash-settings-grid,
   .dash-team-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The fixed columns take about 40rem, and what each line is for needs about 14rem of its own, so a narrower panel
+   stacks each line as a small card: what it is for and the remove button, then who and how much, then when and
+   where it is. */
+@container plan-team (max-width: 53.5rem) {
+  .plan-table colgroup,
+  .plan-table thead {
+    display: none;
+  }
+  .plan-table,
+  .plan-table tbody {
+    display: block;
+  }
+  .plan-row {
+    display: grid;
+    grid-template-areas:
+      'what what actions'
+      'who amount amount'
+      'when state state';
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.15rem 0.5rem;
+    padding: 0.55rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .plan-table td,
+  .plan-table td.plan-amount {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .plan-what {
+    grid-area: what;
+  }
+  .plan-who {
+    grid-area: who;
+  }
+  .plan-when {
+    grid-area: when;
+  }
+  /* The period menu keeps its arrow beside its label on a wide card. */
+  .plan-when .plan-input {
+    width: auto;
+    max-width: 100%;
+  }
+  .plan-amount {
+    grid-area: amount;
+  }
+  .plan-state {
+    grid-area: state;
+    align-self: center;
+    justify-self: end;
+  }
+  .plan-state-cell {
+    justify-content: flex-end;
+  }
+  .plan-actions {
+    display: flex;
+    grid-area: actions;
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .plan-actions:empty {
+    display: none;
   }
 }
 @media (max-width: 640px) {
