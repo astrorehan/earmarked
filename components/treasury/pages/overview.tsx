@@ -13,6 +13,7 @@ import { EmptyState } from '../states'
 import { useTreasury, type Team } from '../workspace'
 import {
   AttentionList,
+  NewRequestButton,
   NoTeams,
   PanelHeading,
   ProgramActions,
@@ -21,6 +22,7 @@ import {
   RequestRows,
   recentRequests,
   TeamCard,
+  useNewRequest,
 } from './common'
 
 /** The four steps of the fund's loop with the people and figures behind each, read from Onyx and the plan. */
@@ -66,6 +68,7 @@ export function OverviewPage() {
   const { program, teams, roles, signer, href, programActions, programKey, workspace } = useTreasury()
   const active = program?.status === 'active'
   const plan = usePlan(programKey, workspace, teams, roles)
+  const request = useNewRequest()
   // A guest has nothing to sign here, so the check is the page's main action until a wallet brings its own.
   const checkClass = programActions.length > 0 ? 'button button-outline button-small' : 'button button-small'
   return (
@@ -78,11 +81,18 @@ export function OverviewPage() {
       meta={<ProgramMeta />}
       actions={
         <ProgramActions
-          extra={active ? (
-            <Link href={href('/treasury/check')} className={checkClass}>
-              <Icon name="fileCheck" size={16} /> Check a spend
-            </Link>
-          ) : undefined}
+          extra={
+            <>
+              {active && (
+                <Link href={href('/treasury/check')} className={checkClass}>
+                  <Icon name="fileCheck" size={16} /> Check a spend
+                </Link>
+              )}
+              {request && !request.canAsk && <NewRequestButton request={request} />}
+            </>
+          }
+          // A requester's own next step is asking, so it takes the filled button.
+          main={request?.canAsk ? <NewRequestButton request={request} /> : undefined}
         />
       }
     >

@@ -6,10 +6,12 @@ import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
+import { submitItem } from '@/lib/actions'
 import { formatBlocksDuration, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import type { Attention } from '../attention'
 import { ItemStatus } from '../details'
+import { readyOptions, requestOptions } from '../new-request'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
 
@@ -62,23 +64,54 @@ export function ProgramMeta() {
   )
 }
 
-export function ProgramActions({ extra }: { extra?: ReactNode }) {
+/** The program's next steps as buttons. A page's own `main` action takes the filled button when it has one. */
+export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: ReactNode }) {
   const { programActions } = useTreasury()
   const [primary, ...rest] = programActions
+  const outlined = main && primary ? programActions : rest
   return (
     <>
       {extra}
-      {rest.map((action) => (
+      {outlined.map((action) => (
         <button key={action.label} type="button" className="button button-outline button-small" aria-haspopup="dialog" onClick={action.onClick}>
           {action.icon === 'adena' ? <BrandImage brand="adena" size={17} /> : <Icon name={action.icon} size={16} />} {action.label}
         </button>
       ))}
-      {primary && (
+      {main ?? (primary && (
         <button type="button" className="button button-small" aria-haspopup="dialog" onClick={primary.onClick}>
           {primary.icon === 'adena' ? <BrandImage brand="adena" size={17} /> : <Icon name={primary.icon} size={16} />} {primary.label}
         </button>
-      )}
+      ))}
     </>
+  )
+}
+
+/**
+ * What the New request button does on an open fund: go straight to the form when the wallet asks for exactly one
+ * team, otherwise open the team picker, which also says who asks for each team. Undefined when the fund takes no
+ * requests.
+ */
+export function useNewRequest() {
+  const { program, teams, roles, signer, rolesLoading, openNewRequest, requestAction } = useTreasury()
+  if (!program || program.status !== 'active' || teams.length === 0) return undefined
+  const ready = readyOptions(requestOptions(program, teams, roles, signer, rolesLoading))
+  const only = ready.length === 1 ? ready[0] : undefined
+  return {
+    canAsk: ready.length > 0,
+    open: () => (only?.details ? requestAction(submitItem(program, only.team.lane, only.details)) : openNewRequest()),
+  }
+}
+
+export function NewRequestButton({ request }: { request: NonNullable<ReturnType<typeof useNewRequest>> }) {
+  return (
+    <button
+      type="button"
+      className={request.canAsk ? 'button button-small' : 'button button-outline button-small'}
+      aria-haspopup="dialog"
+      onClick={request.open}
+    >
+      <Icon name="plus" size={16} /> New request
+    </button>
   )
 }
 

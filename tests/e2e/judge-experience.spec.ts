@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID, DEMO, PAGE_SIZE, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
+  CHAIN_ID, CURRENT_RELEASE, DEMO, PAGE_SIZE, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
   type Program, type ProofDetails, type Reservation, type Workspace,
 } from '../../lib/budget'
 import { SANDBOX_SCENARIO_STEPS } from '../../lib/sandbox-scenarios'
@@ -204,7 +204,7 @@ test('a cold shared treasury link lands on the spending check page and preserves
   await expect(heading).toHaveCount(0)
   firstWorkspace.resolve()
   await expect(heading).toBeInViewport({ ratio: 1 })
-  await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('150000')
+  await expect(check.getByLabel('Amount in GNOT')).toHaveValue('0.15')
   await expect(check.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('reimbursements')
 
   await page.evaluate(() => window.scrollTo({ top: 100, behavior: 'instant' }))
@@ -234,22 +234,26 @@ test('the live check offers the largest amount that fits and the lane item cap t
   await page.goto('/treasury/check?program=1&release=4&amount=280000&checkLane=reimbursements')
   const check = page.getByRole('region', { name: 'Live spending check' })
   const verdict = check.locator('.spend-result')
-  const input = check.getByLabel('Proposed amount in ugnot')
+  const input = check.getByLabel('Amount in GNOT')
   const tries = check.getByRole('group', { name: 'Try an amount' })
-  const largest = tries.getByRole('button', { name: 'Largest that fits 250,000 ugnot' })
-  const itemCap = tries.getByRole('button', { name: 'Item cap 300,000 ugnot' })
+  const largest = tries.getByRole('button', { name: 'Largest that fits 0.25 GNOT' })
+  const itemCap = tries.getByRole('button', { name: 'Limit per request 0.30 GNOT' })
 
-  await expect(verdict).toContainText('Short by 30,000 ugnot')
+  await expect(verdict).toContainText('Short by 0.03 GNOT')
+  await expect(verdict).toContainText('Not enough funds left in the shared fund. Largest amount within the limits is 0.25 GNOT.')
+  await expect(verdict.locator('strong')).toHaveAttribute('title', '30,000 ugnot')
   await expect(tries.getByRole('button')).toHaveCount(2)
   await largest.click()
-  await expect(input).toHaveValue('250000')
+  await expect(input).toHaveValue('0.25')
   await expect(verdict).toContainText('Fits all three limits')
   await expect(largest).toHaveAttribute('aria-pressed', 'true')
   await itemCap.click()
-  await expect(input).toHaveValue('300000')
-  await expect(verdict).toContainText('Short by 50,000 ugnot')
+  await expect(input).toHaveValue('0.30')
+  await expect(verdict).toContainText('Short by 0.05 GNOT')
   await expect(largest).toHaveAttribute('aria-pressed', 'false')
   // The shortcuts stay while the amount is being typed, so the row does not jump.
+  await input.fill('not-a-number')
+  await expect(check.getByText('Enter a positive amount in GNOT with up to 6 decimals, such as 0.15.')).toBeVisible()
   await input.fill('')
   await expect(tries.getByRole('button')).toHaveCount(2)
   expect(checked).toEqual(['280000', '250000', '300000'])
@@ -293,9 +297,10 @@ test('a program Onyx does not have offers another program instead of a retry', a
   })
   await page.goto('/treasury?program=999&release=4')
   const problem = page.getByRole('main').getByRole('alert')
-  await expect(problem).toContainText('There is no Fund #999 on Treasury v4.')
+  await expect(problem).toContainText(CURRENT_RELEASE === '4' ? 'There is no Fund #999.' : 'There is no Fund #999 among the older funds.')
+  await expect(problem).not.toContainText('Treasury v')
   await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
-  await expect(problem.getByRole('link', { name: 'Open the live program' })).toHaveAttribute('href', '/treasury')
+  await expect(problem.getByRole('link', { name: 'Open the live fund' })).toHaveAttribute('href', '/treasury')
   await expect(page.getByRole('complementary', { name: 'Primary sidebar' })).toContainText('No fund loaded')
   await problem.getByRole('button', { name: 'Pick a fund' }).click()
   await expect(page.getByRole('dialog', { name: 'Switch fund' })).toBeVisible()
@@ -480,14 +485,14 @@ test('permissions, history receipts and live sharing work without a wallet', asy
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Spending check' }).click()
   const check = page.getByRole('region', { name: 'Live spending check' })
   await check.getByRole('combobox', { name: /^Team\b/ }).selectOption('maintenance')
-  await check.getByLabel('Proposed amount in ugnot').fill('250001')
+  await check.getByLabel('Amount in GNOT').fill('0.250001')
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await check.getByRole('button', { name: 'Copy this check' }).click()
   const shared = await page.evaluate(() => navigator.clipboard.readText())
   expect(shared).toMatch(/\/treasury\/check\?program=1&release=2&amount=250001&checkLane=maintenance$/)
   await page.goto(shared)
-  await expect(check.getByLabel('Proposed amount in ugnot')).toHaveValue('250001')
+  await expect(check.getByLabel('Amount in GNOT')).toHaveValue('0.250001')
   await expect(check.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('maintenance')
 
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Transactions' }).click()

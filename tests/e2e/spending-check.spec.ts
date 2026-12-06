@@ -128,8 +128,10 @@ test('a recorded selection opens the matching live v3 check on a phone', async (
     '/treasury/check?program=1&release=3&amount=100000&checkLane=maintenance',
   )
   const live = page.getByRole('region', { name: 'Live spending check' })
-  await expect(live.getByLabel('Proposed amount in ugnot')).toHaveValue('100000')
+  await expect(live.getByLabel('Amount in GNOT')).toHaveValue('0.10')
   await expect(live.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('maintenance')
   await expect(live.getByText('Fits all four limits')).toBeVisible()
+  await expect(live.locator('.spend-value')).toHaveText('0.10 GNOT')
+  await expect(live.locator('.spend-value')).toHaveAttribute('title', '100,000 ugnot')
   await expect.poll(() => checks).toEqual(['maintenance:100000'])
 })

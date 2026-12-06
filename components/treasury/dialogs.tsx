@@ -57,6 +57,17 @@ const fieldLengths: Partial<Record<Field['kind'], number>> = {
   policyRealm: 256,
 }
 
+/** The picker leads with current funds; older treasury versions follow, newest first. */
+function pickerReleases(): Release[] {
+  return [CURRENT_RELEASE, ...[...RELEASES].reverse().filter((version) => version !== CURRENT_RELEASE)]
+}
+
+/** People pick current or older funds, so the version number only tells older ones apart. */
+export function releaseLabel(release: Release) {
+  if (release === CURRENT_RELEASE) return 'Current funds'
+  return `${Number(release) < Number(CURRENT_RELEASE) ? 'Older' : 'Newer'} funds · version ${release}`
+}
+
 export function SelectProgramDialog({
   current,
   release,
@@ -99,7 +110,7 @@ export function SelectProgramDialog({
   return (
     <Dialog title="Switch fund" onClose={onClose}>
       <label className="form-field">
-        <span>Treasury version</span>
+        <span>Which funds</span>
         <select
           value={selected}
           onChange={(event) => {
@@ -111,14 +122,14 @@ export function SelectProgramDialog({
             }
           }}
         >
-          {RELEASES.map((version) => (
-            <option key={version} value={version}>
-              v{version}
-              {version === CURRENT_RELEASE ? ' · Current' : ' · Archive'}
-            </option>
+          {pickerReleases().map((version) => (
+            <option key={version} value={version}>{releaseLabel(version)}</option>
           ))}
         </select>
       </label>
+      {selected !== CURRENT_RELEASE && (
+        <p className="picker-note muted">Funds made with an earlier version of Earmarked. Onyx still keeps every one of them.</p>
+      )}
       {address && (
         <div className="activity-tabs" role="group" aria-label="Fund list">
           <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>
@@ -208,7 +219,7 @@ export function SelectProgramDialog({
               className="directory-row"
               onClick={() => onSelect(selected, id)}
             >
-              <strong>Program #{id}</strong>
+              <strong>Fund #{id}</strong>
               <Icon name="arrow" size={16} />
             </button>
           ))}
@@ -268,14 +279,14 @@ export function SelectProgramDialog({
         >
           <span>
             <strong id={`${demoShortcutId}-name`}>Demo fund</strong>
-            <small id={`${demoShortcutId}-details`}>Live · Fund #{V3_DEMO.program} · v{V3_DEMO.release}</small>
+            <small id={`${demoShortcutId}-details`}>Live · Fund #{V3_DEMO.program}</small>
           </span>
           <Icon name="arrow" size={16} />
         </button>
         <button className="button button-outline" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
           <span>
             <strong>Settled showcase</strong>
-            <small>Fund #{DEMO.program} · v{DEMO.release}</small>
+            <small>Closed · Fund #{DEMO.program}</small>
           </span>
           <Icon name="arrow" size={16} />
         </button>

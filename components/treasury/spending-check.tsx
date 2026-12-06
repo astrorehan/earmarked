@@ -3,9 +3,9 @@
 import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, hasDynamicLanes, isPositiveInt64, MAX_INT64, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
+import { formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
-import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
+import { evaluatePolicySpend, formatGnotInput, initialSpendInput, onChainSpendView, parseSpendInput, PLAIN_SPEND_LIMITS, spendLimitSentence, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
 import { Skeleton } from './states'
 
@@ -38,25 +38,29 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   initialAmount: string | null
   initialLane: string | null
 }) {
-  const [amount, setAmount] = useState(initialAmount ?? '200000')
+  const unit = programAssetUnit(program)
+  const inGnot = unit === 'ugnot'
+  const [input, setInput] = useState(() => initialSpendInput(initialAmount, inGnot))
   const policies = programPolicies(program)
   const [selected, setLane] = useState(initialLane)
   const policy = selected === null
     ? policies.find(({ lane }) => lane === 'reimbursements') ?? policies[0]
     : policies.find(({ lane }) => lane === selected)
   const lane = policy?.lane
-  const valid = isPositiveInt64(amount)
-  const amountType = initialAmount !== null && !isPositiveInt64(initialAmount) ? 'text' : 'number'
+  const amount = parseSpendInput(input, inGnot)
+  const valid = amount !== null
+  const parsedGnot = inGnot ? parseGnotToUgnot(input) : null
+  const tooLarge = parsedGnot !== null && BigInt(parsedGnot) > MAX_INT64
+  const amountType = !inGnot && initialAmount !== null && !isPositiveInt64(initialAmount) ? 'text' : 'number'
   const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
-  const unit = programAssetUnit(program)
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
   const route = useSearchParams().toString()
   const context = `${program.release}:${program.id}:${revision}:${route}`
-  const request = useMemo(() => onChain && valid && lane ? {
+  const request = useMemo(() => onChain && amount && lane ? {
     query: new URLSearchParams({ view: 'check', release: program.release, program: program.id, lane, amount }).toString(),
     lane, available, protectedPool, context,
-  } : null, [onChain, valid, lane, program.release, program.id, amount, available, protectedPool, context])
+  } : null, [onChain, amount, lane, program.release, program.id, available, protectedPool, context])
   const [read, setRead] = useState<{
     context: string
     request?: NonNullable<typeof request>
@@ -110,9 +114,10 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const updating = request !== null && read?.request !== request
   const check = onChain
     ? result?.check
-    : valid && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
-  const checkedAmount = result?.amount ?? amount
-  const chainLimit = onChain && check?.bindingConstraint && SPEND_LIMITS[check.bindingConstraint].error
+    : amount && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
+  const checkedAmount = result?.amount ?? amount ?? '0'
+  const limits = PLAIN_SPEND_LIMITS
+  const chainLimit = onChain && check?.bindingConstraint && limits[check.bindingConstraint].error
   const closed = !policy?.registered
     ? 'This team needs setting up.'
     : program.status !== 'active'
@@ -124,21 +129,28 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       ? 'This team takes requests once the sponsor sets up its policy.'
       : 'No amount can be reserved now. The meters show where each limit stands.'
     : chainLimit && check
-      ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
+      ? (
+        <>
+          {spendLimitSentence(chainLimit)} Largest amount within the limits is{' '}
+          {inGnot
+            ? <span title={formatAssetAmount(check.maxAllowed.toString(), unit)}>{formatGnot(check.maxAllowed.toString())}</span>
+            : formatAssetAmount(check.maxAllowed.toString(), unit)}.
+        </>
+      )
       : undefined
   // Amounts worth trying, from the last answer for this lane, so they stay put while the visitor types.
   const basis = onChain
     ? read?.context === context && read.result?.lane === lane ? read.result?.check : undefined
-    : policy ? evaluatePolicySpend(program, policy, valid ? BigInt(amount) : 1n) : undefined
+    : policy ? evaluatePolicySpend(program, policy, amount ? BigInt(amount) : 1n) : undefined
   const itemCap = basis?.limits.find(({ key }) => key === 'item_cap')?.room
   const shortcuts = basis && !closed
     ? [
       { label: 'Largest that fits', value: basis.maxAllowed },
-      { label: 'Item cap', value: itemCap },
+      { label: limits.item_cap.label, value: itemCap },
     ].filter((entry, index, list): entry is { label: string; value: bigint } =>
       entry.value !== undefined && entry.value > 0n && list.findIndex(({ value }) => value === entry.value) === index)
     : []
-  const sharePath = valid && lane ? `/treasury/check?${new URLSearchParams({
+  const sharePath = amount && lane ? `/treasury/check?${new URLSearchParams({
     program: program.id,
     release: program.release,
     amount,
@@ -156,7 +168,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       <div className="spend-columns">
         <div className="spend-controls">
           <div className="spend-fields">
-            <SpendAmountInput amount={amount} onChange={setAmount} unit={unit} type={amountType} />
+            <SpendAmountInput amount={input} onChange={setInput} unit={unit} type={amountType} inGnot={inGnot} />
             <label className="form-field">
               <span>Team</span>
               <select value={lane ?? ''} onChange={(event) => setLane(event.target.value)} disabled={!policies.length}>
@@ -167,18 +179,22 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           </div>
           {shortcuts.length > 0 && (
             <div className="spend-shortcuts" role="group" aria-label="Try an amount">
-              {shortcuts.map(({ label, value }) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="spend-shortcut"
-                  aria-pressed={amount === value.toString()}
-                  onClick={() => setAmount(value.toString())}
-                >
-                  {label}{' '}
-                  <span className="mono">{formatAssetAmount(value.toString(), unit)}</span>
-                </button>
-              ))}
+              {shortcuts.map(({ label, value }) => {
+                const ugnot = value.toString()
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className="spend-shortcut"
+                    aria-pressed={amount === ugnot}
+                    title={inGnot ? formatAssetAmount(ugnot, unit) : undefined}
+                    onClick={() => setInput(inGnot ? formatGnotInput(ugnot) : ugnot)}
+                  >
+                    {label}{' '}
+                    <span className="mono">{inGnot ? formatGnot(ugnot) : formatAssetAmount(ugnot, unit)}</span>
+                  </button>
+                )
+              })}
             </div>
           )}
           {sharePath && (
@@ -199,7 +215,15 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
               {policies.length ? 'Choose an existing team.' : 'This fund has no teams yet.'}
             </p>
           )}
-          {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}, up to {formatAmount(MAX_INT64.toString())}.</p>}
+          {!valid && (
+            <p role="status" className="muted">
+              {inGnot
+                ? tooLarge
+                  ? 'That amount is too large. Enter a smaller GNOT amount.'
+                  : 'Enter a positive amount in GNOT with up to 6 decimals, such as 0.15.'
+                : `Enter a positive whole amount in ${unit}, up to ${formatAmount(MAX_INT64.toString())}.`}
+            </p>
+          )}
           {error && <p role="alert" className="form-error">{error}</p>}
           {result && (result.lane !== lane || error) && (
             <p className="spend-previous muted">
@@ -209,8 +233,8 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {!check && updating && <Skeleton label="Checking spending limits on Onyx…" />}
           {check && (
             <>
-              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} />
-              <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} />
+              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} inGnot={inGnot} limits={limits} />
+              <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} inGnot={inGnot} limits={limits} />
               {result && result.lane === lane && !error && (
                 <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
               )}
