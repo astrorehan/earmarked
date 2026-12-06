@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import { Blueprint } from '@/components/docs/blueprint'
 import { LedgerAnatomy } from '@/components/docs/ledger-anatomy'
@@ -8,6 +9,7 @@ import { Contents, StoryLine, TryIt } from '@/components/docs/sections'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { Icon } from '@/components/ui'
+import { DOCS_HOST, SITE_URL } from '@/lib/budget'
 import './docs.css'
 
 export const metadata: Metadata = {
@@ -16,10 +18,12 @@ export const metadata: Metadata = {
     'How Earmarked works on Gno.land: follow a request through each policy realm, read the guide, the contract reference, the safety rules and the Onyx evidence, all on one page.',
 }
 
-export default function DocsPage() {
+export default async function DocsPage() {
+  // On docs.earmarked.space the home, product and landing links belong to the main site.
+  const site = (await headers()).get('host') === DOCS_HOST ? SITE_URL : ''
   return (
     <>
-      <Header />
+      <Header site={site} />
       <main id="main" className="docs-page">
         <div className="docs wrap">
           <div className="docs-top">
@@ -33,7 +37,7 @@ export default function DocsPage() {
                   and caps, while the treasury keeps the ledger and guards the reserve floor. Pick a lane below to follow
                   one request from submission to payout, call by call.
                 </p>
-                <Link className="docs-quicklink" href="/check">
+                <Link className="docs-quicklink" href={`${site}/check`}>
                   New here? Run the spending check <Icon name="arrow" size={16} />
                 </Link>
               </div>
@@ -48,7 +52,7 @@ export default function DocsPage() {
           <TryIt />
         </div>
       </main>
-      <Footer scene />
+      <Footer scene site={site} />
     </>
   )
 }

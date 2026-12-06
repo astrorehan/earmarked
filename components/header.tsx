@@ -42,11 +42,14 @@ export function Header({
   simulation = false,
   address,
   onWallet,
+  site = '',
 }: {
   product?: boolean
   simulation?: boolean
   address?: string
   onWallet?: () => void
+  /** The main site's origin when this page is served from the docs host, so home links leave the docs. */
+  site?: string
 }) {
   const dark = useSyncExternalStore(subscribeTheme, isDark, () => false)
   const pathname = usePathname()
@@ -55,7 +58,7 @@ export function Header({
   return (
     <header className={product ? 'workspace-header' : 'site-header'}>
       <nav className={product ? 'workspace-nav wrap' : 'nav-pill'} aria-label="Main navigation">
-        <Link className="brand" href="/" aria-label="Earmarked home">
+        <Link className="brand" href={`${site}/`} aria-label="Earmarked home">
           <EarmarkedMark className="brand-mark" size={29} />
           <span>Earmarked</span>
         </Link>
@@ -70,19 +73,19 @@ export function Header({
           </div>
         ) : (
           <>
-            <Link className="nav-link nav-optional" href="/#how">
+            <Link className="nav-link nav-optional" href={`${site}/#how`}>
               How it works
             </Link>
-            <Link className="nav-link nav-optional" href="/check" aria-current={pathname === '/check' ? 'page' : undefined}>
+            <Link className="nav-link nav-optional" href={`${site}/check`} aria-current={pathname === '/check' ? 'page' : undefined}>
               Spending check
             </Link>
-            <Link className="nav-link nav-optional" href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>
+            <Link className="nav-link nav-optional" href={site ? '/' : '/docs'} aria-current={site || pathname === '/docs' ? 'page' : undefined}>
               Docs
             </Link>
-            <Link className="nav-link nav-optional nav-wide-only" href="/#guarantees">
+            <Link className="nav-link nav-optional nav-wide-only" href={`${site}/#guarantees`}>
               Guarantees
             </Link>
-            <Link className="nav-link nav-optional nav-wide-only" href="/#faq">
+            <Link className="nav-link nav-optional nav-wide-only" href={`${site}/#faq`}>
               FAQ
             </Link>
           </>

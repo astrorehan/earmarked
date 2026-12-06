@@ -4,6 +4,7 @@
 // links each section. Under 1080 px the sidebar becomes a slim sticky bar with the search and a Sections menu.
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Icon } from '@/components/ui'
+import { DOCS_HOST, SITE_URL } from '@/lib/budget'
 import { CHAPTERS, SECTIONS, chapterMarkdown, matchSections, sectionFromHash, type Block, type Chapter, type Section } from './chapters'
 import { linkKind } from './inline'
 import { RichText } from './rich-text'
@@ -14,7 +15,9 @@ const SUGGESTIONS = ['quorum', 'reserve floor', 'Settle', 'PruneClosed']
 function absoluteHref(href: string) {
   const kind = linkKind(href)
   if (kind === 'external') return href
-  return new URL(kind === 'hash' ? `/docs${href}` : href, window.location.origin).href
+  // Sections live on the docs page wherever it is served; app routes live on the main site.
+  if (kind === 'hash') return new URL(`${window.location.pathname}${href}`, window.location.origin).href
+  return new URL(href, window.location.hostname === DOCS_HOST ? SITE_URL : window.location.origin).href
 }
 
 async function copyText(text: string) {

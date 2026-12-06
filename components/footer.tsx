@@ -73,12 +73,16 @@ function ReservoirScene() {
 }
 
 /** The site footer. `scene` adds the reservoir painting under the links; the app keeps the compact footer. */
-export function Footer({ scene = false }: { scene?: boolean }) {
+export function Footer({ scene = false, site = '' }: {
+  scene?: boolean
+  /** The main site's origin when this page is served from the docs host, so its links leave the docs. */
+  site?: string
+}) {
   return (
     <footer className={`site-footer${scene ? ' site-footer-scene' : ''}`}>
       <div className="footer-top wrap">
         <div className="footer-brand">
-          <Link className="brand" href="/" aria-label="Earmarked home">
+          <Link className="brand" href={`${site}/`} aria-label="Earmarked home">
             <EarmarkedMark className="brand-mark" size={32} />
             <span>Earmarked</span>
           </Link>
@@ -91,16 +95,16 @@ export function Footer({ scene = false }: { scene?: boolean }) {
         <nav className="footer-links" aria-label="Footer">
           <div>
             <p className="label-mono">/ Product</p>
-            <Link href="/treasury">Treasury</Link>
-            <Link href="/check">Spending check</Link>
-            <Link href="/treasury?mode=sandbox">Sandbox</Link>
+            <Link href={`${site}/treasury`}>Treasury</Link>
+            <Link href={`${site}/check`}>Spending check</Link>
+            <Link href={`${site}/treasury?mode=sandbox`}>Sandbox</Link>
           </div>
           <div>
             <p className="label-mono">/ Learn</p>
-            <Link href="/#how">How it works</Link>
-            <Link href="/docs">Docs</Link>
-            <Link href="/#guarantees">Guarantees</Link>
-            <Link href="/#faq">FAQ</Link>
+            <Link href={`${site}/#how`}>How it works</Link>
+            <Link href={site ? '/' : '/docs'}>Docs</Link>
+            <Link href={`${site}/#guarantees`}>Guarantees</Link>
+            <Link href={`${site}/#faq`}>FAQ</Link>
           </div>
           <div>
             <p className="label-mono">/ Onyx testnet</p>

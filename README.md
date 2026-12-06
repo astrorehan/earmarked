@@ -132,7 +132,7 @@ npm run test:e2e
 
 `npm run typecheck` generates the ignored Next.js route types before running `tsc --noEmit`, so the check is self-contained on a clean checkout.
 
-Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury?mode=sandbox](http://localhost:3000/treasury?mode=sandbox) · [http://localhost:3000/docs](http://localhost:3000/docs).
+Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury?mode=sandbox](http://localhost:3000/treasury?mode=sandbox) · [http://localhost:3000/docs](http://localhost:3000/docs) (served at [docs.earmarked.space](https://docs.earmarked.space) in production).
 
 ---
 
@@ -164,7 +164,7 @@ gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
 
 ## Documentation
 
-- [Docs in the app](https://earmarked.space/docs): follow one request through each policy realm, then the guide, the contract reference, the safety rules and the Onyx evidence, searchable and copyable as Markdown
+- [Docs](https://docs.earmarked.space): follow one request through each policy realm, then the guide, the contract reference, the safety rules and the Onyx evidence, searchable and copyable as Markdown
 - [Contract architecture (v4 suite)](docs/architecture.md)
 - [Onyx deployments and verified transaction evidence (v1–v4)](docs/ONYX.md)
 - [Public release verification and publication status](docs/release-verification.md)
