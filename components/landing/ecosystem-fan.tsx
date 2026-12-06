@@ -228,7 +228,7 @@ export function EcosystemFan() {
           <span />
           <span />
         </div>
-        <ul ref={rowRef} className="ecosystem-ring" onScroll={onRowScroll}>
+        <ul ref={rowRef} className="ecosystem-ring" data-scrollbar="none" onScroll={onRowScroll}>
           {CARDS.map((card, index) => {
             const offset = ringOffset(index, active, CARDS.length)
             const isFront = offset === 0

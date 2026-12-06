@@ -1186,6 +1186,8 @@
   max-height: 22rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A clear lane for the floating scrollbar, so it never sits on the entries. */
+  padding-inline-end: 0.85rem;
 }
 
 .story-log-item {
