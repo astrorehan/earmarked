@@ -49,6 +49,7 @@ test('two matching votes approve a milestone and retain the originating period c
   const base = hold(createSandbox(), 'maintenance', 600_000n)
   const vote = { type: 'vote', lane: 'maintenance', id: 1, approve: true, commitment } as const
   assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '0'.repeat(64) }), /evidence does not match/)
+  assert.throws(() => stepSandbox(base, 'reviewer1', { ...vote, commitment: '' }), /Verify the proof first/)
   const pending = stepSandbox(base, 'reviewer1', vote)
   assert.equal(pending.items[0].status, 'reserved')
   assert.throws(() => stepSandbox(pending, 'reviewer1', vote), /already voted/)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon, Status } from '@/components/ui'
 import { formatAmount, formatGnot, isNonNegativeInt64, isPositiveInt64, percentageOf, STATUS_LABELS } from '@/lib/budget'
@@ -41,6 +41,9 @@ const candyByLane = { maintenance: 'violet', reimbursements: 'amber', optimistic
 const evidenceField = { name: 'digest', label: 'Proof digest' }
 const decisionField = { name: 'commitment', label: 'Evidence commitment' }
 const itemKey = ({ lane, id }: SandboxItem) => `${lane}:${id}`
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+/** Where a sandbox result is shown: next to the control that produced it. */
+type FeedbackSlot = 'scenarios' | 'controls' | 'submit' | 'item'
 const roleGroups = {
   Governance: ['observer', 'sponsor'],
   Maintenance: ['coordinator', ...SANDBOX_REVIEWERS],
@@ -68,8 +71,9 @@ export function Sandbox() {
   const [activeScenario, setActiveScenario] = useState<SandboxScenario>()
   const [useSample, setUseSample] = useState(true)
   const [selected, setSelected] = useState<string>()
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
+  const [busyAt, setBusyAt] = useState<FeedbackSlot>()
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean; at: FeedbackSlot }>()
+  const busy = busyAt !== undefined
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const period = sandboxPeriod(state)
@@ -78,38 +82,62 @@ export function Sandbox() {
   const floorValue = floorInput ?? String(state.reserveFloor)
   const canPrune = state.status === 'closed' && state.balance.claimable === 0n && state.balance.reserved === 0n && !state.pruned
 
-  function apply(command: SandboxCommand) {
+  function apply(command: SandboxCommand, at: FeedbackSlot) {
     const result = attemptSandbox(state, actor, command)
     setState(result.state)
     setFeedback(result.error
-      ? { text: result.error, error: true }
-      : { text: result.state.events.at(-1)!.label })
+      ? { text: result.error, error: true, at }
+      : { text: result.state.events.at(-1)!.label, at })
     return !result.error
   }
 
-  async function withEvidence(task: () => Promise<void>) {
+  async function withEvidence(at: FeedbackSlot, task: () => Promise<void>) {
     if (pending.current) return
     pending.current = true
-    setBusy(true)
+    setBusyAt(at)
     setFeedback(undefined)
     try {
       await task()
     } catch (error) {
-      setFeedback({ text: error instanceof Error ? error.message : 'The sample receipt could not be processed.', error: true })
+      setFeedback({ text: error instanceof Error ? error.message : 'The sample receipt could not be processed.', error: true, at })
     } finally {
       pending.current = false
-      setBusy(false)
+      setBusyAt(undefined)
     }
+  }
+
+  function chooseActor(role: SandboxRole) {
+    setActor(role)
+    // A result belongs to the role that produced it.
+    setFeedback(undefined)
+  }
+
+  function chooseItem(key: string) {
+    setSelected(key)
+    setFeedback((current) => current?.at === 'item' ? undefined : current)
+  }
+
+  function notice(at: FeedbackSlot) {
+    return (
+      <div className="sandbox-feedback">
+        {busyAt === at && <p role="status" className="muted">Hashing sample evidence…</p>}
+        {feedback?.at === at && (
+          <p className={feedback.error ? 'form-error' : 'sandbox-notice'} role={feedback.error ? 'alert' : 'status'}>
+            {feedback.text}
+          </p>
+        )}
+      </div>
+    )
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!isPositiveInt64(amount)) {
-      setFeedback({ text: 'Enter a positive whole amount in ugnot.', error: true })
+      setFeedback({ text: 'Enter a positive whole amount in ugnot.', error: true, at: 'submit' })
       return
     }
     const form = new FormData(event.currentTarget)
-    void withEvidence(async () => {
+    void withEvidence('submit', async () => {
       const digest = useSample ? await sampleSandboxDigest() : String(form.get('digest') ?? '')
       if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Generate or enter a proof digest.')
       const id = state.nextId[lane]
@@ -122,20 +150,20 @@ export function Sandbox() {
         hold: Number(form.get('hold')),
         memo: String(form.get('memo') ?? ''),
         commitment,
-      })
+      }, 'submit')
       setSelected(`${lane}:${id}`)
     })
   }
 
   function runScenario(scenario: SandboxScenario) {
-    void withEvidence(async () => {
+    void withEvidence('scenarios', async () => {
       const next = await runSandboxScenario(scenario)
       setState(next)
       setActor('observer')
       setSelected(undefined)
       setFloorInput(undefined)
       setActiveScenario(scenario)
-      setFeedback({ text: next.events.at(-1)?.label ?? 'Scenario completed' })
+      setFeedback({ text: next.events.at(-1)?.label ?? 'Scenario completed', at: 'scenarios' })
     })
   }
 
@@ -143,10 +171,10 @@ export function Sandbox() {
     event.preventDefault()
     const value = floorValue.trim()
     if (!isNonNegativeInt64(value)) {
-      setFeedback({ text: 'Enter a valid non-negative reserve floor in ugnot.', error: true })
+      setFeedback({ text: 'Enter a valid non-negative reserve floor in ugnot.', error: true, at: 'controls' })
       return
     }
-    if (apply({ type: 'updateFloor', floor: BigInt(value) })) setFloorInput(undefined)
+    if (apply({ type: 'updateFloor', floor: BigInt(value) }, 'controls')) setFloorInput(undefined)
   }
 
   function reset() {
@@ -160,7 +188,7 @@ export function Sandbox() {
     setUseSample(true)
     setSelected(undefined)
     formRef.current?.reset()
-    setFeedback({ text: 'Sandbox reset' })
+    setFeedback({ text: 'Sandbox reset', at: 'scenarios' })
   }
 
   return (
@@ -228,6 +256,7 @@ export function Sandbox() {
             ))}
             <button type="button" className="quiet-link" onClick={reset}><Icon name="refresh" size={15} /> Reset sandbox</button>
           </div>
+          {notice('scenarios')}
           {activeScenario && (
             <section className="sandbox-walkthrough" aria-labelledby="sandbox-walkthrough-title">
               <h3 id="sandbox-walkthrough-title">Scenario walkthrough</h3>
@@ -249,7 +278,7 @@ export function Sandbox() {
                 <p className="label-mono" aria-hidden="true">{group}</p>
                 <div className="activity-tabs sandbox-roles">
                   {roles.map((key) => (
-                    <button type="button" key={key} aria-pressed={actor === key} onClick={() => setActor(key)}>{SANDBOX_ROLES[key]}</button>
+                    <button type="button" key={key} aria-pressed={actor === key} onClick={() => chooseActor(key)}>{SANDBOX_ROLES[key]}</button>
                   ))}
                 </div>
               </div>
@@ -260,25 +289,25 @@ export function Sandbox() {
               <span>Blocks to advance</span>
               <input type="number" min="1" step="1" value={blocks} onChange={(event) => setBlocks(event.target.value)} />
             </label>
-            <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'advance', blocks: Number(blocks) })}>
+            <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'advance', blocks: Number(blocks) }, 'controls')}>
               <Icon name="clock" size={16} /> Advance blocks
             </button>
             {state.status === 'active' && (
-              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'close' })}>Close issuance</button>
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'close' }, 'controls')}>Close issuance</button>
             )}
             {state.status === 'issuance_closed' && (
-              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'finalize' })}>Finalize program</button>
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'finalize' }, 'controls')}>Finalize program</button>
             )}
             {state.refund && !state.refund.paid && (
-              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'refund' })}>Withdraw sponsor refund</button>
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'refund' }, 'controls')}>Withdraw sponsor refund</button>
             )}
             {canPrune && (
-              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'prune' })}>Prune closed records</button>
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'prune' }, 'controls')}>Prune closed records</button>
             )}
           </div>
           {state.status === 'active' && (
             <div className="sandbox-ledger-actions">
-              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'fund', amount: 250_000n })}>
+              <button type="button" className="button button-outline button-small" onClick={() => apply({ type: 'fund', amount: 250_000n }, 'controls')}>
                 <Icon name="plus" size={16} /> Top up (+0.25 GNOT)
               </button>
               <form className="sandbox-floor" onSubmit={updateFloor}>
@@ -290,15 +319,8 @@ export function Sandbox() {
               </form>
             </div>
           )}
+          {notice('controls')}
         </section>
-        {busy && <p role="status" className="muted">Hashing sample evidence…</p>}
-        <div className="sandbox-feedback" aria-atomic="true">
-          {feedback && (
-            <p className={feedback.error ? 'form-error' : 'sandbox-notice'} role={feedback.error ? 'alert' : 'status'}>
-              {feedback.text}
-            </p>
-          )}
-        </div>
 
         <div className="sandbox-work">
           <section className="dashboard-panel" aria-labelledby="sandbox-submit">
@@ -329,7 +351,7 @@ export function Sandbox() {
               {check && (
                 <p className="sandbox-limit-hint muted">
                   {check.bindingConstraint
-                    ? `${SPEND_LIMITS[check.bindingConstraint].error} · max ${formatAmount(String(check.maxAllowed))} ugnot`
+                    ? `${capitalize(SPEND_LIMITS[check.bindingConstraint].error)} · max ${formatAmount(String(check.maxAllowed))} ugnot`
                     : `Fits the lane limits · ${formatGnot(amount)}`}
                 </p>
               )}
@@ -344,8 +366,11 @@ export function Sandbox() {
               {!useSample && (
                 <EvidenceInput context={{ program: SANDBOX_PROGRAM_ID, lane }} field={evidenceField} disabled={busy} />
               )}
-              <p className="muted sandbox-limit-hint">Submitter · {SANDBOX_ROLES[SANDBOX_POLICIES[lane].submitter]}</p>
+              <RoleSwitch actor={actor} roles={[SANDBOX_POLICIES[lane].submitter]} onActor={chooseActor}>
+                Only the {SANDBOX_ROLES[SANDBOX_POLICIES[lane].submitter].toLowerCase()} submits {SANDBOX_POLICIES[lane].item.toLowerCase()}s.
+              </RoleSwitch>
               <button type="submit" className="button button-wide">Submit {SANDBOX_POLICIES[lane].item.toLowerCase()}</button>
+              {notice('submit')}
             </form>
           </section>
           <section className="dashboard-panel sandbox-items" aria-labelledby="sandbox-items">
@@ -359,14 +384,23 @@ export function Sandbox() {
                       type="button"
                       className="sandbox-item-row"
                       aria-pressed={entry === item}
-                      onClick={() => setSelected(itemKey(entry))}
+                      onClick={() => chooseItem(itemKey(entry))}
                     >
                       <span>{SANDBOX_POLICIES[entry.lane].item} #{entry.id}</span>
                       <ItemBadge item={entry} />
                     </button>
                   ))}
                 </div>
-                <SandboxItemActions key={itemKey(item)} item={item} height={state.height} busy={busy} onAction={apply} />
+                <SandboxItemActions
+                  key={itemKey(item)}
+                  item={item}
+                  height={state.height}
+                  busy={busy}
+                  actor={actor}
+                  onActor={chooseActor}
+                  onAction={(command) => apply(command, 'item')}
+                  notice={notice('item')}
+                />
               </>
             ) : (
               <EmptyState icon="layers" title={state.pruned ? 'Closed reservation records were pruned.' : 'No sandbox reservations yet.'}>
@@ -399,16 +433,69 @@ export function Sandbox() {
   )
 }
 
-function SandboxItemActions({ item, height, busy, onAction }: {
+/** Who can take an item's next step, when only some roles can. */
+function nextStep(item: SandboxItem, height: number): { roles: SandboxRole[]; rule: string } | undefined {
+  if (item.status === 'approved') {
+    return item.paid ? undefined : { roles: [item.recipient], rule: 'Only the recipient withdraws an approved claim.' }
+  }
+  if (item.status !== 'reserved' || height >= item.deadline) return undefined
+  if (item.lane === 'maintenance') {
+    const roles = SANDBOX_REVIEWERS.filter((role) => role !== item.recipient && !item.votes[role])
+    return roles.length ? { roles, rule: 'Two matching reviewer votes decide a milestone, and nobody reviews their own.' } : undefined
+  }
+  if (item.lane === 'reimbursements') return { roles: ['finance'], rule: 'The finance officer decides expenses.' }
+  if (item.challengeEnd !== undefined && height < item.challengeEnd) {
+    return {
+      roles: ['guardian', 'guardian2'],
+      rule: `A guardian can veto until block ${formatAmount(String(item.challengeEnd))}. After that anyone can settle.`,
+    }
+  }
+  return undefined
+}
+
+/** Names the role a step needs and switches to it in place, so nobody has to scroll back up to the role picker. */
+function RoleSwitch({ actor, roles, onActor, children }: {
+  actor: SandboxRole
+  roles: readonly SandboxRole[]
+  onActor: (role: SandboxRole) => void
+  children: ReactNode
+}) {
+  const ready = roles.includes(actor)
+  return (
+    <div className="sandbox-handoff" data-ready={ready || undefined}>
+      <p>
+        <strong>{ready ? `Acting as ${SANDBOX_ROLES[actor]}.` : `${SANDBOX_ROLES[actor]} can't take this step.`}</strong>{' '}
+        {children}
+      </p>
+      <div className="sandbox-handoff-roles" role="group" aria-label="Act as">
+        {roles.map((role) => (
+          <button type="button" key={role} aria-pressed={actor === role} onClick={() => onActor(role)}>
+            {actor === role && <Icon name="check" size={14} />}
+            {SANDBOX_ROLES[role]}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SandboxItemActions({ item, height, busy, actor, onActor, onAction, notice }: {
   item: SandboxItem
   height: number
   busy: boolean
+  actor: SandboxRole
+  onActor: (role: SandboxRole) => void
   onAction: (command: SandboxCommand) => void
+  notice: ReactNode
 }) {
   const [reason, setReason] = useState('')
   const { lane, id } = item
   const pending = item.status === 'reserved'
   const expired = height >= item.deadline
+  const step = nextStep(item, height)
+  const roleSwitch = step && (
+    <RoleSwitch actor={actor} roles={step.roles} onActor={onActor}>{step.rule}</RoleSwitch>
+  )
   function vote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const button = (event.nativeEvent as SubmitEvent).submitter
@@ -442,6 +529,7 @@ function SandboxItemActions({ item, height, busy, onAction }: {
             : `Challenge window closed at block ${formatAmount(String(item.challengeEnd))}`}
         </p>
       )}
+      {pending && roleSwitch}
       {pending && !expired && lane !== 'optimistic' ? (
         <form className="dialog-form" onSubmit={vote}>
           <EvidenceInput
@@ -478,6 +566,7 @@ function SandboxItemActions({ item, height, busy, onAction }: {
           </div>
         </div>
       )}
+      {!pending && roleSwitch}
       <div className="dialog-shortcuts">
         {pending && expired && (
           <button type="button" className="button button-small" onClick={() => onAction({ type: 'expire', lane, id })}>Expire hold</button>
@@ -489,6 +578,7 @@ function SandboxItemActions({ item, height, busy, onAction }: {
           <button type="button" className="button button-small" onClick={() => onAction({ type: 'withdraw', lane, id })}>Withdraw payment</button>
         )}
       </div>
+      {notice}
     </div>
   )
 }

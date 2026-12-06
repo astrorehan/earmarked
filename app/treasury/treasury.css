@@ -1467,9 +1467,79 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
+.sandbox-scenarios + .sandbox-feedback,
+.sandbox-role-panel > .sandbox-feedback {
+  margin-top: 0.75rem;
+}
+/* The role a step needs, with a switch to it right where the step is taken. */
+.sandbox-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.65rem 0.6rem 0.8rem;
+  border: 1px dashed color-mix(in srgb, var(--warning) 50%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warning) 6%, var(--card));
+  transition:
+    border-color 220ms var(--ease),
+    background-color 220ms var(--ease);
+}
+.sandbox-handoff[data-ready] {
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--muted);
+}
+.sandbox-handoff p {
+  flex: 1 1 13rem;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+.sandbox-handoff strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.sandbox-handoff-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.sandbox-handoff-roles button {
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.8rem;
+  border: 1px solid var(--input-border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition:
+    border-color 180ms var(--ease),
+    background-color 180ms var(--ease),
+    color 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+.sandbox-handoff-roles button:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--input-border));
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+.sandbox-handoff-roles button:active {
+  transform: scale(0.97);
+}
+.sandbox-handoff-roles button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 12%, var(--card));
+  color: var(--success);
+}
 .sandbox-work {
   display: grid;
   grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: start;
   gap: 1rem;
 }
 .sandbox-limit-hint {

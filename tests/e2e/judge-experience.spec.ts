@@ -588,6 +588,59 @@ test('the sandbox exercises the v3 guards, evidence, expiry and payouts without 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
+test('the sandbox names the role each step needs and answers beside the action', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/treasury?*', (route) => route.abort())
+  await page.goto('/treasury?mode=sandbox')
+  const submit = page.getByRole('region', { name: 'Submit a reservation' })
+  const claims = page.getByRole('region', { name: 'Reservations and claims' })
+  const actAs = (region: typeof claims, name: string) =>
+    region.getByRole('group', { name: 'Act as' }).getByRole('button', { name, exact: true })
+  const result = (region: typeof claims) => region.locator('.sandbox-feedback').getByRole('status')
+
+  await expect(submit.getByText('Acting as Coordinator.')).toBeVisible()
+  await submit.getByRole('button', { name: 'Submit milestone' }).click()
+  await expect(result(submit)).toHaveText('Funds reserved')
+
+  // The coordinator cannot vote. The refusal shows under the vote, where the click happened.
+  await expect(claims.getByText("Coordinator can't take this step.")).toBeVisible()
+  await claims.getByRole('button', { name: 'Vote to approve' }).click()
+  const refusal = claims.getByRole('alert')
+  await expect(refusal).toHaveText('Only reviewers can vote on milestones.')
+  await expect(refusal).toBeInViewport()
+
+  // Switching role in place clears the refusal and moves the whole sandbox to that role.
+  await actAs(claims, 'Reviewer 1').click()
+  await expect(refusal).toHaveCount(0)
+  await expect(actAs(claims, 'Reviewer 1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Act as Reviewer 1' })).toBeVisible()
+  // A vote before the proof is checked says what to do, instead of a bare mismatch.
+  await claims.getByRole('button', { name: 'Vote to approve' }).click()
+  await expect(refusal).toHaveText(/^Verify the proof first\./)
+  await claims.getByRole('button', { name: 'Verify sample receipt' }).click()
+  await claims.getByRole('button', { name: 'Vote to approve' }).click()
+  await expect(result(claims)).toHaveText('Voted to approve')
+  await expect(actAs(claims, 'Reviewer 1')).toHaveCount(0)
+  await actAs(claims, 'Reviewer 2').click()
+  await claims.getByRole('button', { name: 'Verify sample receipt' }).click()
+  await claims.getByRole('button', { name: 'Vote to approve' }).click()
+  await expect(result(claims)).toHaveText('Approval quorum reached')
+
+  await expect(claims.getByText("Reviewer 2 can't take this step.")).toBeVisible()
+  await actAs(claims, 'Recipient').click()
+  await claims.getByRole('button', { name: 'Withdraw payment' }).click()
+  await expect(result(claims)).toHaveText('Payment withdrawn')
+  await expect(claims.getByRole('group', { name: 'Act as' })).toHaveCount(0)
+
+  // A lane's submitter is named in the form the same way.
+  await page.getByLabel('Sandbox lane').selectOption('reimbursements')
+  await expect(submit.getByText("Recipient can't take this step.")).toBeVisible()
+  await actAs(submit, 'Clerk').click()
+  await expect(submit.getByText('Acting as Clerk.')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('the gnokey disclosure stays in sync with the current action and copies the exact call', async ({ page, context }) => {
   await onyxFixture(page, 'active')
   await page.addInitScript(({ address, chainId }) => {

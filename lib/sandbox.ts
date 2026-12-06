@@ -241,19 +241,25 @@ function resolve(
   }, actor, { label, detail, amount })
 }
 
+// A decision carries the item's evidence commitment. An empty one means nobody checked the proof yet.
+function requireEvidence(item: SandboxItem, commitment: string) {
+  requireRule(commitment, 'Verify the proof first. A decision has to carry the evidence commitment it checked.')
+  requireRule(commitment === item.commitment, 'The evidence does not match this item.')
+}
+
 function vote(state: SandboxState, actor: SandboxRole, item: SandboxItem, approve: boolean, commitment: string) {
   const decision = approve ? 'approved' : 'rejected'
   requireRule(item.lane !== 'optimistic', 'Emergency proposals use veto and settlement.')
   if (item.lane === 'reimbursements') {
     requireRule(actor === 'finance', 'Only the finance officer can decide expenses.')
     requireRule(item.recipient !== actor, 'Finance officer cannot be an expense recipient.')
-    requireRule(commitment === item.commitment, 'The evidence does not match this item.')
+    requireEvidence(item, commitment)
     return resolve(state, actor, { ...item, votes: { finance: decision } }, decision, `Expense ${decision}`)
   }
   const reviewer = SANDBOX_REVIEWERS.find((role) => role === actor)
   requireRule(reviewer, 'Only reviewers can vote on milestones.')
   requireRule(item.recipient !== reviewer, 'Self-review blocked. A recipient cannot vote on their own milestone.')
-  requireRule(commitment === item.commitment, 'The evidence does not match this item.')
+  requireEvidence(item, commitment)
   requireRule(!item.votes[reviewer], 'This reviewer has already voted.')
 
   const updated = { ...item, votes: { ...item.votes, [reviewer]: decision } }
