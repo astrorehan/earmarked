@@ -13,7 +13,7 @@
 1. **Check 150,000 ugnot against two lanes in Onyx v4 Program #1.** Reimbursements can reserve up to **100,000 ugnot** after protecting the reserve floor. Emergency can draw from the full **200,000 ugnot** available and passes. [Reimbursements check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) · [Emergency check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
 2. **Verify a payout from the same program.** Expense #1 paid **300,000 ugnot** at block **1,562,785**. Find the single bank transfer and the `Withdrawn` event for the Reimbursements lane. [Decoded receipt](https://earmarked.space/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) · [Raw Onyx receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65)
 
-Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the lane and amount. The recorded spending check uses a separate historical v2 snapshot. The sandbox simulates all three approval workflows. [v3 spending check](https://earmarked.space/treasury?program=1&release=3&amount=150000&checkLane=reimbursements#live-spending-check) · [Recorded v2 check](https://earmarked.space/check?program=1&release=2&block=1468630&amount=200000) · [Sandbox](https://earmarked.space/treasury?mode=sandbox)
+Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the team and amount. The recorded spending check uses a separate historical v2 snapshot. The playground simulates all three approval workflows. [v3 spending check](https://earmarked.space/treasury/check?program=1&release=3&amount=150000&checkLane=reimbursements) · [Recorded v2 check](https://earmarked.space/check?program=1&release=2&block=1468630&amount=200000) · [Playground](https://earmarked.space/treasury/playground)
 
 ---
 
@@ -132,7 +132,7 @@ npm run test:e2e
 
 `npm run typecheck` generates the ignored Next.js route types before running `tsc --noEmit`, so the check is self-contained on a clean checkout.
 
-Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury?mode=sandbox](http://localhost:3000/treasury?mode=sandbox) · [http://localhost:3000/docs](http://localhost:3000/docs) (served at [docs.earmarked.space](https://docs.earmarked.space) in production).
+Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury/playground](http://localhost:3000/treasury/playground) · [http://localhost:3000/docs](http://localhost:3000/docs) (served at [docs.earmarked.space](https://docs.earmarked.space) in production).
 
 ---
 

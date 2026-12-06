@@ -1,24 +1,6 @@
-import type { Metadata } from 'next'
-import { Suspense } from 'react'
-import { TreasuryScreen } from '@/components/treasury/screen'
-import { Skeleton } from '@/components/treasury/states'
-import './treasury.css'
+import { OverviewPage } from '@/components/treasury/pages/overview'
 
-export const metadata: Metadata = {
-  title: 'Treasury',
-  description: 'Explore Earmarked programs, policy approvals, and payouts on Onyx testnet.',
-}
-
+// Old links to the single-page treasury's sandbox and spending check are redirected in next.config.ts.
 export default function TreasuryPage() {
-  return (
-    <Suspense
-      fallback={
-        <main id="main" className="workspace-fetch wrap">
-          <Skeleton label="Loading treasury…" variant="ledger" />
-        </main>
-      }
-    >
-      <TreasuryScreen />
-    </Suspense>
-  )
+  return <OverviewPage />
 }

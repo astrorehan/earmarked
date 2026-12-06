@@ -76,7 +76,7 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
         </div>
         <dl className="allocation-legend" data-reserve-floor={floor > 0n || undefined}>
           {allocations.map(({ state, label, value }) => (
-            <div key={state} className={`allocation-${state}`} tabIndex={0}>
+            <div key={state} className={`allocation-${state}`}>
               <dt>
                 {state === 'reserve-floor' ? <Icon name="shield" size={15} /> : <span className="amount-dot" aria-hidden />}
                 {label}

@@ -97,7 +97,7 @@ export function Footer({ scene = false, site = '' }: {
             <p className="label-mono">/ Product</p>
             <Link href={`${site}/treasury`}>Treasury</Link>
             <Link href={`${site}/check`}>Spending check</Link>
-            <Link href={`${site}/treasury?mode=sandbox`}>Sandbox</Link>
+            <Link href={`${site}/treasury/playground`}>Sandbox</Link>
           </div>
           <div>
             <p className="label-mono">/ Learn</p>

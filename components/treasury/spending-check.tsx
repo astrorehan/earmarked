@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, hasDynamicLanes, isPositiveInt64, MAX_INT64, policyInfo, programPolicies, programURL, type Program, type SpendCheckResult } from '@/lib/budget'
+import { formatAmount, hasDynamicLanes, isPositiveInt64, MAX_INT64, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import { evaluatePolicySpend, onChainSpendView, SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
@@ -121,7 +121,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   // A closed lane fits no amount, so the binding limit is not the reason. Say what the meters still show instead.
   const description = closed
     ? !policy?.registered
-      ? 'This lane takes reservations once its policy realm is set up.'
+      ? 'This team takes requests once the sponsor sets up its policy.'
       : 'No amount can be reserved now. The meters show where each limit stands.'
     : chainLimit && check
       ? `${chainLimit[0].toUpperCase()}${chainLimit.slice(1)}. Largest amount within the limits is ${formatAssetAmount(check.maxAllowed.toString(), unit)}.`
@@ -138,10 +138,12 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     ].filter((entry, index, list): entry is { label: string; value: bigint } =>
       entry.value !== undefined && entry.value > 0n && list.findIndex(({ value }) => value === entry.value) === index)
     : []
-  const sharePath = valid && lane ? `${programURL(program.release, program.id)}&${new URLSearchParams({
+  const sharePath = valid && lane ? `/treasury/check?${new URLSearchParams({
+    program: program.id,
+    release: program.release,
     amount,
     checkLane: lane,
-  })}#${LIVE_SPENDING_CHECK_ID}` : undefined
+  })}` : undefined
 
   return (
     <section className="dashboard-panel live-spending" id={LIVE_SPENDING_CHECK_ID} aria-labelledby="live-check-title">
@@ -156,9 +158,9 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           <div className="spend-fields">
             <SpendAmountInput amount={amount} onChange={setAmount} unit={unit} type={amountType} />
             <label className="form-field">
-              <span>Spending lane</span>
+              <span>Team</span>
               <select value={lane ?? ''} onChange={(event) => setLane(event.target.value)} disabled={!policies.length}>
-                {!policy && <option value="" disabled>Choose a spending lane</option>}
+                {!policy && <option value="" disabled>Choose a team</option>}
                 {policies.map(({ lane }) => <option key={lane} value={lane}>{policyInfo(lane).title}</option>)}
               </select>
             </label>
@@ -184,7 +186,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
               <CopyCheck key={sharePath} sharePath={sharePath} />
               {onChain && (
                 <p className="spend-share-note muted">
-                  The link keeps the amount and lane. Opening it runs a new Onyx check at the latest block.
+                  The link keeps the amount and team. Opening it runs a new Onyx check at the latest block.
                 </p>
               )}
             </div>
@@ -193,8 +195,8 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
         <div className="spend-assessment">
           {!policy && (
             <p role="status" className="form-error">
-              {selected && <>Spending lane “{selected}” is unavailable. </>}
-              {policies.length ? 'Choose an existing spending lane.' : 'This program has no spending lanes.'}
+              {selected && <>Team “{selected}” is unavailable. </>}
+              {policies.length ? 'Choose an existing team.' : 'This program has no spending teams.'}
             </p>
           )}
           {!valid && <p role="status" className="muted">Enter a positive whole amount in {unit}, up to {formatAmount(MAX_INT64.toString())}.</p>}

@@ -1,0 +1,648 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { ShellCard, WorkspaceShell, type WorkspaceNavItem, type WorkspaceNavSection } from '@/components/workspace/shell'
+import { BrandImage, Icon, PolicyTile, Status, type IconName } from '@/components/ui'
+import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, type Action } from '@/lib/actions'
+import {
+  CHAIN_ID,
+  CURRENT_RELEASE,
+  DEMO,
+  DOCS_URL,
+  formatAmount,
+  hasDynamicLanes,
+  isLane,
+  isPolicyLane,
+  isPositiveInt64,
+  isRelease,
+  knownPolicyKind,
+  MAX_POLICIES,
+  policyInfo,
+  programPolicies,
+  shortenAddress,
+  transactionLink,
+  type PolicyKind,
+  type PolicyLane,
+  type Program,
+  type ProgramRoles,
+  type Release,
+  type Reservation,
+  type Workspace,
+} from '@/lib/budget'
+import { adena, readWallet, signBatch, verifiedSponsorRealm, type Receipt, type WalletAccount } from '@/lib/wallet'
+import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
+import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
+import { PeriodDialog } from './history'
+import { ProofDrawer, ProofLink } from './proof-drawer'
+import { useProgramRoles, useTreasuryRead } from './read'
+import { useReceipts } from './transactions'
+
+type Overlay =
+  | { type: 'select' }
+  | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string }
+  | { type: 'program' | 'refund' | 'period'; key: string }
+  | { type: 'policy'; key: string; lane: PolicyLane }
+  | { type: 'action'; action: Action; account: WalletAccount }
+  | { type: 'proof'; hash: string }
+
+/** Why no program is on screen: the link names none, Onyx has no such program, or Onyx did not answer. */
+export type ProgramFailure = 'invalid' | 'missing' | 'unavailable'
+
+export type ProgramAction = { label: string; icon: IconName | 'adena'; onClick: () => void; primary?: boolean }
+
+export type Team = { lane: PolicyLane; kind: PolicyKind; title: string; item: string; rule: string }
+
+type TreasuryState = {
+  id: string
+  release: Release
+  validId: boolean
+  programKey: string
+  workspace?: Workspace
+  program?: Program
+  teams: Team[]
+  loading: boolean
+  error?: string
+  failure?: ProgramFailure
+  revision: number
+  refresh: () => void
+  account?: WalletAccount
+  /** The connected wallet's address, whichever chain it is on. */
+  address?: string
+  /** The connected address once the wallet is on Onyx and can sign. */
+  signer?: string
+  roles: ProgramRoles
+  rolesLoading: boolean
+  rolesError?: string
+  sponsorRealm?: string
+  /** A workspace path for the open program, e.g. href('/treasury/requests'). */
+  href: (path?: string, extra?: Record<string, string>) => string
+  openWallet: () => void
+  openPolicy: (lane: PolicyLane) => void
+  openProgram: () => void
+  openProgramPicker: () => void
+  openPeriod: () => void
+  openRefund: () => void
+  inspect: (hash: string) => void
+  openItem: (item: Pick<Reservation, 'lane' | 'id'>) => void
+  requestAction: (action: Action) => void
+  programActions: ProgramAction[]
+}
+
+const TreasuryContext = createContext<TreasuryState | null>(null)
+
+export function useTreasury() {
+  const state = useContext(TreasuryContext)
+  if (!state) throw new Error('useTreasury must be used inside the treasury workspace.')
+  return state
+}
+
+const walletSession = 'earmarked-wallet'
+
+/** The page names the workspace shows in the breadcrumb and the browser tab. */
+const PAGES: Record<string, string> = {
+  '': 'Overview',
+  'for-me': 'For me',
+  teams: 'Teams',
+  requests: 'Requests',
+  transactions: 'Transactions',
+  members: 'Members',
+  check: 'Spending check',
+  settings: 'Settings',
+  playground: 'Playground',
+}
+
+export function workspacePath(release: Release, id: string, path = '/treasury', extra?: Record<string, string>) {
+  const params = new URLSearchParams({ program: id, release, ...extra })
+  return `${path}?${params}`
+}
+
+export function teamsOf(program: Program, roles: ProgramRoles): Team[] {
+  return programPolicies(program).map(({ lane, path }) => {
+    const kind = roles[lane]?.kind ?? knownPolicyKind(program.release, lane, path)
+    const info = policyInfo(lane, kind)
+    return { lane, kind, title: info.title, item: info.item, rule: info.rule }
+  })
+}
+
+export function TreasuryWorkspace({ children }: { children: ReactNode }) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const params = useSearchParams()
+  const id = params.get('program') ?? DEMO.program
+  const version = params.get('release') ?? CURRENT_RELEASE
+  const release = isRelease(version) ? version : CURRENT_RELEASE
+  const validId = isPositiveInt64(id) && isRelease(version)
+  const itemId = params.get('item')
+  const itemLane = params.get('lane') ?? ''
+  const hasItem = isPositiveInt64(itemId) && (hasDynamicLanes(release) ? isPolicyLane(itemLane) : isLane(itemLane))
+  const programKey = `${release}:${id}`
+  const playground = pathname.startsWith('/treasury/playground')
+  const [revision, setRevision] = useState(0)
+  const refresh = useCallback(() => setRevision((current) => current + 1), [])
+  const {
+    data: workspace,
+    loading,
+    error,
+    status: errorStatus,
+    // The playground runs in the browser and reads nothing from Onyx.
+  } = useTreasuryRead<Workspace>(validId && !playground ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
+  const [account, setAccount] = useState<WalletAccount>()
+  const [overlay, setOverlay] = useState<Overlay>()
+  const { receipts, track } = useReceipts(refresh)
+  const checkWallet = useRef(false)
+  const program = workspace?.program
+  const policies = program ? programPolicies(program) : []
+  const [resolvedSponsor, setResolvedSponsor] = useState<{ address: string; realm?: string }>()
+  const sponsorAddress = program?.sponsor
+  const sponsorHint = program?.sponsorRealm
+  const sponsorRealm = release === '4' && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
+  const { roles, loading: rolesLoading, error: rolesError } = useProgramRoles(program, revision)
+  const address = account?.address
+  const signer = account?.chainId === CHAIN_ID ? account.address : undefined
+  const href = useCallback(
+    (path = '/treasury', extra?: Record<string, string>) => workspacePath(release, id, path, extra),
+    [release, id],
+  )
+
+  // Old links named a section of the single treasury page. Send them to the page that now holds it.
+  useLayoutEffect(() => {
+    if (pathname !== '/treasury') return
+    const hash = window.location.hash
+    if (hash === '#live-spending-check') router.replace(href('/treasury/check'), { scroll: false })
+    else if (hash === '#activity') {
+      const lane = params.get('lane')
+      router.replace(lane && !params.get('item') ? href(`/treasury/teams/${encodeURIComponent(lane)}`) : href('/treasury/requests'))
+    }
+  }, [pathname, params, href, router])
+
+  useEffect(() => {
+    if (!sponsorAddress) return
+    let current = true
+    void verifiedSponsorRealm({ release, sponsor: sponsorAddress, sponsorRealm: sponsorHint })
+      .then((realm) => { if (current) setResolvedSponsor({ address: sponsorAddress, realm }) })
+      .catch(() => { if (current) setResolvedSponsor({ address: sponsorAddress }) })
+    return () => { current = false }
+  }, [release, sponsorAddress, sponsorHint])
+
+  useEffect(() => {
+    try {
+      checkWallet.current = sessionStorage.getItem(walletSession) === 'connected'
+    } catch {
+      /* Session storage is optional. */
+    }
+    let mounted = true
+    let request = 0
+    let timer: number | undefined
+    async function refreshWallet(attempt = 0) {
+      if (!mounted || !checkWallet.current) return
+      window.clearTimeout(timer)
+      if (!adena()) {
+        if (attempt < 20) timer = window.setTimeout(() => void refreshWallet(attempt + 1), 250)
+        return
+      }
+      const current = ++request
+      const next = await readWallet().catch(() => undefined)
+      if (mounted && checkWallet.current && current === request) setAccount(next)
+    }
+    const update = () => void refreshWallet()
+    update()
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      mounted = false
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (program?.status !== 'active' && program?.status !== 'issuance_closed') return
+    const interval = window.setInterval(() => {
+      if (!document.hidden) refresh()
+    }, 15_000)
+    return () => window.clearInterval(interval)
+  }, [program?.status, refresh])
+
+  function updateAccount(next?: WalletAccount) {
+    checkWallet.current = Boolean(next)
+    try {
+      if (next) sessionStorage.setItem(walletSession, 'connected')
+      else sessionStorage.removeItem(walletSession)
+    } catch {
+      /* Wallet state remains available in this tab. */
+    }
+    setAccount(next)
+  }
+
+  // An open item lives in the link, so closing it returns to the same page without the item.
+  const closeDialog = () => {
+    setOverlay(undefined)
+    if (hasItem) router.replace(href(pathname), { scroll: false })
+  }
+
+  function selectProgram(nextRelease: Release, value: string) {
+    setOverlay(undefined)
+    if (nextRelease === release && value === id && !hasItem) refresh()
+    // A team page belongs to one program, so a new program starts at its overview.
+    else router.push(workspacePath(nextRelease, value, pathname.startsWith('/treasury/teams/') ? '/treasury' : pathname), { scroll: false })
+  }
+
+  function requestAction(action: Action) {
+    setOverlay(
+      account?.chainId === CHAIN_ID
+        ? { type: 'action', action, account }
+        : { type: 'wallet', after: action, address },
+    )
+  }
+
+  function completeAction(result: Receipt) {
+    closeDialog()
+    track(result)
+  }
+
+  const sponsor = Boolean(program && program.sponsor === address && !sponsorRealm)
+  const canFund = program && canFundProgram(program, sponsorRealm && program.sponsor === address ? undefined : address)
+  const canAdd = sponsor && program && hasDynamicLanes(program.release) &&
+    program.status === 'draft' && policies.length < MAX_POLICIES
+  const standardCalls = canAdd ? standardPoliciesBatch(program) : []
+  const canQuickAdd = standardCalls.length > 0
+  const pendingDraftTransaction = canQuickAdd && receipts.some((receipt) =>
+    receipt.release === program?.release && receipt.program === program.id && receipt.method === 'AddPolicy' && receipt.status === 'submitted',
+  )
+  const quickAddStatus = pendingDraftTransaction
+    ? 'Waiting for Onyx confirmation.'
+    : canQuickAdd && loading ? 'Refreshing draft policies…' : undefined
+
+  async function quickAddPolicies() {
+    if (!canQuickAdd || quickAddStatus || !program || !account) return
+    if (account.chainId !== CHAIN_ID) {
+      setOverlay({ type: 'wallet', returnToProgram: programKey })
+      return
+    }
+    completeAction(await signBatch(standardCalls, account.address))
+  }
+
+  const policyToConfigure = sponsor && program?.status === 'draft'
+    ? policies.find((policy) => !policy.registered)?.lane
+    : undefined
+  const openWallet = () => setOverlay({ type: 'wallet' })
+  const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
+  const create = () => requestAction(createProgram(release))
+
+  // The one step a connected wallet can take next on this program, then the smaller ones beside it. A guest
+  // connects from the sidebar or the top bar, so pages keep their own guest-useful actions instead.
+  const programActions: ProgramAction[] = !signer
+    ? []
+    : [
+      policyToConfigure && program
+        ? { label: `Configure ${policyInfo(policyToConfigure).title}`, icon: 'arrow' as const, onClick: () => openPolicy(policyToConfigure), primary: true }
+        : canFund && program
+          ? { label: program.status === 'draft' ? 'Open and fund program' : 'Add funds', icon: 'wallet' as const, onClick: () => requestAction(fundProgram(program)), primary: true }
+          : canAdd && program
+            ? { label: 'Add a policy', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)), primary: true }
+            : { label: 'Create a program', icon: 'plus' as const, onClick: create, primary: true },
+      ...(canAdd && program && (canFund || policyToConfigure)
+        ? [{ label: 'Add a policy', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)) }]
+        : []),
+      ...(canFund || policyToConfigure || canAdd ? [{ label: 'New program', icon: 'plus' as const, onClick: create }] : []),
+    ]
+
+  const failure: ProgramFailure | undefined = !validId
+    ? 'invalid'
+    : program || !error
+      ? undefined
+      : errorStatus === 404 ? 'missing' : errorStatus === 400 ? 'invalid' : 'unavailable'
+  const context = program && { program, height: workspace.height, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
+  const visibleOverlay = overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
+  const teams = program ? teamsOf(program, roles) : []
+
+  const state: TreasuryState = {
+    id,
+    release,
+    validId,
+    programKey,
+    workspace,
+    program,
+    teams,
+    loading,
+    error,
+    failure,
+    revision,
+    refresh,
+    account,
+    address,
+    signer,
+    roles,
+    rolesLoading,
+    rolesError,
+    sponsorRealm,
+    href,
+    openWallet,
+    openPolicy,
+    openProgram: () => setOverlay({ type: 'program', key: programKey }),
+    openProgramPicker: () => setOverlay({ type: 'select' }),
+    openPeriod: () => setOverlay({ type: 'period', key: programKey }),
+    openRefund: () => setOverlay({ type: 'refund', key: programKey }),
+    inspect: (hash) => setOverlay({ type: 'proof', hash }),
+    openItem: (item) => router.push(href(pathname, { lane: item.lane, item: item.id }), { scroll: false }),
+    requestAction,
+    programActions,
+  }
+
+  const section = pathname.replace(/^\/treasury\/?/, '').split('/')
+  const page = section[0] ?? ''
+  const teamLane = page === 'teams' && section[1] ? decodeURIComponent(section[1]) : undefined
+  const team = teamLane ? teams.find((entry) => entry.lane === teamLane) : undefined
+  const current = (path: string) => (path === '/treasury' ? pathname === '/treasury' : pathname === path)
+  const programName = program?.title || (validId ? `Program #${id}` : 'Treasury')
+  const pageName = team?.title ?? (teamLane ? policyInfo(teamLane).title : PAGES[page] ?? 'Overview')
+
+  useEffect(() => {
+    document.title = playground ? 'Playground · Earmarked' : `${pageName} · ${programName} · Earmarked`
+  }, [pageName, programName, playground])
+
+  const programItems: WorkspaceNavItem[] = [
+    { href: href('/treasury'), label: 'Overview', icon: <Icon name="bank" />, current: current('/treasury'), dock: true },
+    { href: href('/treasury/teams'), label: 'Teams', icon: <Icon name="users" />, current: current('/treasury/teams'), dock: true },
+    { href: href('/treasury/requests'), label: 'Requests', icon: <Icon name="list" />, current: current('/treasury/requests'), dock: true },
+    { href: href('/treasury/check'), label: 'Spending check', short: 'Check', icon: <Icon name="fileCheck" />, current: current('/treasury/check'), dock: true },
+    { href: href('/treasury/transactions'), label: 'Transactions', icon: <Icon name="receipt" />, current: current('/treasury/transactions') },
+    { href: href('/treasury/members'), label: 'Members', icon: <Icon name="shieldKey" />, current: current('/treasury/members') },
+    { href: href('/treasury/settings'), label: 'Settings', icon: <Icon name="settings" />, current: current('/treasury/settings') },
+  ]
+  const sections: WorkspaceNavSection[] = [
+    {
+      id: 'you',
+      items: [{
+        href: href('/treasury/for-me'),
+        label: 'For me',
+        icon: <Icon name="user" />,
+        current: current('/treasury/for-me'),
+        dock: Boolean(signer),
+      }],
+    },
+    { id: 'program', label: 'Program', items: programItems },
+    ...playground ? [] : [{
+      id: 'teams',
+      label: 'Teams',
+      items: teams.map(({ lane, kind, title }) => ({
+        href: href(`/treasury/teams/${encodeURIComponent(lane)}`),
+        label: title,
+        icon: <PolicyTile lane={lane} kind={kind} />,
+        current: teamLane === lane,
+      })),
+      empty: program
+        ? <span className="dash-nav-empty">No teams yet</span>
+        : <span className="dash-nav-empty">{failure ? 'No program loaded' : loading ? 'Reading teams…' : 'Teams load with the program'}</span>,
+    }],
+  ]
+  const resources: WorkspaceNavItem[] = [
+    { href: '/treasury/playground', label: 'Playground', icon: <Icon name="flash" />, current: playground },
+    { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
+    { href: DOCS_URL, label: 'Docs', icon: <Icon name="info" />, external: true },
+  ]
+
+  return (
+    <TreasuryContext.Provider value={state}>
+      <WorkspaceShell
+        sections={sections}
+        resources={resources}
+        homeHref="/"
+        identity={
+          <ShellCard
+            icon={signer ? <Icon name="wallet" /> : <BrandImage brand="adena" size={20} />}
+            title={address ? <span className="mono">{shortenAddress(address)}</span> : 'Adena wallet'}
+            subtitle={signer ? 'Connected · Onyx testnet' : account ? 'Switch to Onyx to sign' : 'Not connected'}
+            onClick={openWallet}
+            aria-haspopup="dialog"
+            aria-label={address ? `Wallet ${address}` : 'Connect Adena wallet'}
+          />
+        }
+        switcher={
+          playground ? undefined : (
+            <ShellCard
+              icon={<Icon name="layers" />}
+              title={programName}
+              subtitle={<span className="mono">#{id} · Treasury v{release}</span>}
+              onClick={() => setOverlay({ type: 'select' })}
+              aria-haspopup="dialog"
+              aria-label={`Switch program. Open: ${programName}`}
+            />
+          )
+        }
+        breadcrumb={playground
+          ? [{ label: 'Resources' }, { label: 'Playground' }]
+          : [
+            { label: programName, href: page === '' ? undefined : href('/treasury') },
+            ...(teamLane ? [{ label: 'Teams', href: href('/treasury/teams') }] : []),
+            ...(page === '' ? [] : [{ label: pageName }]),
+          ]}
+        status={playground ? <Status tone="violet">Local sandbox</Status> : (
+          <>
+            <Status tone="green">Onyx testnet</Status>
+            {workspace && workspace.height !== '0' && (
+              <span className="label-mono dash-block">Block {formatAmount(workspace.height)}</span>
+            )}
+            <button
+              type="button"
+              className="icon-button dash-refresh"
+              aria-label="Refresh program"
+              title="Refresh program"
+              disabled={loading}
+              data-loading={loading || undefined}
+              onClick={refresh}
+            >
+              <Icon name="refresh" size={17} />
+            </button>
+          </>
+        )}
+        actions={
+          <button className="nav-wallet" onClick={openWallet} type="button" aria-haspopup="dialog" data-connected={address ? '' : undefined}>
+            <Icon name="wallet" size={16} />
+            <span className={address ? 'mono' : undefined}>{address ? shortenAddress(address) : 'Connect'}</span>
+          </button>
+        }
+      >
+        {!playground && program && error && (
+          <div className="workspace-stale" role="status">
+            <Icon name="clock" size={17} />
+            <p>
+              Onyx did not answer the last refresh.{' '}
+              {workspace.height !== '0' ? `Showing the program as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
+            </p>
+            <button type="button" className="quiet-link" disabled={loading} onClick={refresh}>
+              {loading ? 'Refreshing…' : 'Refresh now'}
+            </button>
+          </div>
+        )}
+        {!playground && receipts[0] && (
+          <ReceiptCard receipt={receipts[0]} release={release} program={id} onOpen={selectProgram} onInspect={state.inspect} live />
+        )}
+        {!playground && receipts.length > 1 && (
+          <details className="receipt-list">
+            <summary>Recent transaction receipts ({receipts.length - 1})</summary>
+            {receipts.slice(1).map((item, index) => (
+              <ReceiptCard key={item.hash ?? index} receipt={item} release={release} program={id} onOpen={selectProgram} onInspect={state.inspect} />
+            ))}
+          </details>
+        )}
+        {children}
+      </WorkspaceShell>
+      {visibleOverlay?.type === 'select' && (
+        <SelectProgramDialog current={id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
+      )}
+      {visibleOverlay?.type === 'wallet' && (
+        <WalletDialog
+          account={account}
+          onAccount={updateAccount}
+          onClose={() => setOverlay(visibleOverlay.returnToProgram === programKey ? { type: 'program', key: programKey } : undefined)}
+          onReady={(next) => {
+            if (visibleOverlay.after && (!visibleOverlay.address || visibleOverlay.address === next.address)) {
+              setOverlay({ type: 'action', action: visibleOverlay.after, account: next })
+            } else if (visibleOverlay.returnToProgram === programKey) {
+              setOverlay({ type: 'program', key: programKey })
+            } else setOverlay(undefined)
+          }}
+        />
+      )}
+      {visibleOverlay?.type === 'action' && (
+        <ActionDialog action={visibleOverlay.action} account={visibleOverlay.account} onComplete={completeAction} onClose={closeDialog} />
+      )}
+      {visibleOverlay?.type === 'program' && context && (
+        <ProgramDialog
+          {...context}
+          onPolicy={openPolicy}
+          onQuickAddPolicies={canQuickAdd ? quickAddPolicies : undefined}
+          quickAddStatus={quickAddStatus}
+        />
+      )}
+      {visibleOverlay?.type === 'period' && program && <PeriodDialog program={program} onClose={closeDialog} />}
+      {visibleOverlay?.type === 'policy' && context && <PolicyDialog {...context} lane={visibleOverlay.lane} />}
+      {!visibleOverlay && hasItem && context && workspace && (
+        <ItemDialog
+          key={`${programKey}:${itemLane}:${itemId}`}
+          {...context}
+          lane={itemLane}
+          itemId={itemId}
+          height={workspace.height}
+          onWallet={openWallet}
+        />
+      )}
+      {visibleOverlay?.type === 'refund' && context && workspace.refund && (
+        <RefundDialog {...context} refund={workspace.refund} />
+      )}
+      {visibleOverlay?.type === 'proof' && <ProofDrawer hash={visibleOverlay.hash} onClose={closeDialog} />}
+    </TreasuryContext.Provider>
+  )
+}
+
+function ReceiptCard({
+  receipt,
+  release,
+  program,
+  onOpen,
+  onInspect,
+  live,
+}: {
+  receipt: Receipt
+  release: Release
+  program: string
+  onOpen: (release: Release, program: string) => void
+  onInspect: (hash: string) => void
+  live?: boolean
+}) {
+  const created = receipt.method === 'CreateProgram' && receipt.status === 'confirmed' ? receipt.program : undefined
+  return (
+    <div className="receipt" role={live ? 'status' : undefined} data-status={receipt.status}>
+      <span className={`candy-tile candy-${receipt.status === 'confirmed' ? 'green' : receipt.status === 'submitted' ? 'amber' : 'red'} receipt-medallion`}>
+        <Icon name={receipt.status === 'confirmed' ? 'check' : receipt.status === 'submitted' ? 'clock' : 'alert'} />
+      </span>
+      <span>
+        {receipt.status === 'confirmed'
+          ? 'Transaction confirmed.'
+          : receipt.status === 'submitted'
+            ? 'Transaction submitted. Waiting for Onyx confirmation.'
+            : (receipt.error ?? 'Onyx rejected the transaction.')}
+        {receipt.hash && receipt.status !== 'submitted' && (
+          <ProofLink className="quiet-link" hash={receipt.hash} onInspect={onInspect}>
+            Inspect transaction receipt <Icon name="receipt" size={14} />
+          </ProofLink>
+        )}
+        {receipt.hash && receipt.status === 'submitted' && (
+          <a className="quiet-link" href={transactionLink(receipt.hash)} target="_blank" rel="noreferrer">
+            View transaction <Icon name="external" size={14} />
+          </a>
+        )}
+      </span>
+      {created && (receipt.release !== release || created !== program) && (
+        <button type="button" className="button button-outline button-small" onClick={() => onOpen(receipt.release, created)}>
+          Open program #{created}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Shown in place of a program page when no program can be read. */
+export function ProgramUnavailable() {
+  const { failure, id, release, error, refresh, openProgramPicker, loading } = useTreasury()
+  if (!failure) return null
+  if (failure === 'unavailable') {
+    return (
+      <div role="alert" className="problem-state" data-tone="warning">
+        <span className="problem-state-icon"><Icon name="alert" /></span>
+        <div className="problem-state-copy">
+          <p className="problem-state-title">This program can&apos;t be read right now.</p>
+          <p>{error ?? 'Onyx is temporarily unavailable. Try again.'} Nothing on chain changes while this page waits.</p>
+          <div className="problem-state-actions">
+            <button type="button" className="button button-small" disabled={loading} onClick={refresh}>
+              <Icon name="refresh" size={16} /> Retry
+            </button>
+            <Link href="/treasury/playground" className="quiet-link fx-arrow">
+              Try the rules in the playground <Icon name="arrow" size={15} />
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  // A missing default program has no better program to offer; a malformed link always does.
+  const onDemo = failure === 'missing' && id === DEMO.program && release === CURRENT_RELEASE
+  return (
+    <div role="alert" className="problem-state" data-tone="info">
+      <span className="problem-state-icon"><Icon name={failure === 'missing' ? 'search' : 'info'} /></span>
+      <div className="problem-state-copy">
+        <p className="problem-state-title">
+          {failure === 'missing' ? `There is no program #${id} on Treasury v${release}.` : "This link doesn't name a program."}
+        </p>
+        <p>
+          {failure === 'missing'
+            ? 'Onyx has no record of it. Check the number in the link, or pick a program from the directory.'
+            : 'Enter a valid program ID and treasury version, or pick a program from the directory.'}
+        </p>
+        <div className="problem-state-actions">
+          <button type="button" className="button button-small" aria-haspopup="dialog" onClick={openProgramPicker}>
+            <Icon name="layers" size={16} /> Pick a program
+          </button>
+          {!onDemo && (
+            <Link href="/treasury" className="quiet-link fx-arrow">
+              Open the live program <Icon name="arrow" size={15} />
+            </Link>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

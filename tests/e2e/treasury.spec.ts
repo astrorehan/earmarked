@@ -76,7 +76,7 @@ type WalletCall = {
 }
 type MockItem = { reservation: Reservation; evidence: string; votes: string[] }
 
-async function treasuryFixture(page: Page, options: { stallFirstRead?: boolean } = {}) {
+async function treasuryFixture(page: Page, options: { stallReads?: boolean } = {}) {
   const archived = programState('1', '1')
   const program = programState('2', '7')
   const items: Record<Lane, MockItem[]> = { maintenance: [], reimbursements: [] }
@@ -85,7 +85,8 @@ async function treasuryFixture(page: Page, options: { stallFirstRead?: boolean }
   let allowConfirmation = false
   let allowSigning = true
   let nonceProof: string | undefined
-  let stalledReads = options.stallFirstRead ? 2 : 0
+  // Every read stalls until the test lets Onyx answer, however many reads the page starts while it waits.
+  let stalling = options.stallReads ?? false
 
   await page.exposeFunction('demoSign', (call: WalletCall) => {
     if (!allowSigning)
@@ -205,8 +206,7 @@ async function treasuryFixture(page: Page, options: { stallFirstRead?: boolean }
   )
 
   await page.route('**/api/treasury?*', async (route) => {
-    if (stalledReads > 0) {
-      stalledReads--
+    if (stalling) {
       await new Promise((resolve) => setTimeout(resolve, TREASURY_READ_TIMEOUT_MS + 1_000))
       await route.abort().catch(() => undefined)
       return
@@ -307,24 +307,32 @@ async function treasuryFixture(page: Page, options: { stallFirstRead?: boolean }
       allowSigning = enabled
     },
     proof: () => nonceProof,
+    answer: () => {
+      stalling = false
+    },
   }
 }
 
 test('a stalled treasury read stops loading and can be retried', async ({ page }) => {
-  await treasuryFixture(page, { stallFirstRead: true })
+  const fixture = await treasuryFixture(page, { stallReads: true })
   await page.goto('/treasury?program=7&release=2')
-  const balancePanel = page.getByRole('region', { name: 'Program balance' })
-  await expect(balancePanel.getByRole('alert')).toContainText('Onyx is temporarily unavailable. Try again.', {
+  const main = page.getByRole('main')
+  await expect(main.getByRole('alert')).toContainText('Onyx is temporarily unavailable. Try again.', {
     timeout: TREASURY_READ_TIMEOUT_MS + 3_000,
   })
-  await expect(balancePanel.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
-  await balancePanel.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect(page.getByRole('button', { name: /Program #7 · v2/ })).toBeVisible()
-  await expect(balancePanel.getByRole('alert')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+  fixture.answer()
+  await main.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(main.getByRole('region', { name: 'Program balance' })).toBeVisible()
+  await expect(main.getByRole('alert')).toHaveCount(0)
 })
 
+function workspaceLink(page: Page, name: string) {
+  return page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name, exact: true })
+}
+
 async function connect(page: Page) {
-  await page.getByRole('button', { name: 'Connect Adena wallet' }).click()
+  await page.getByRole('button', { name: 'Connect Adena wallet', exact: true }).click()
   await page.getByRole('button', { name: 'Connect Adena', exact: true }).click()
   await page.getByRole('button', { name: 'Switch to Onyx', exact: true }).click()
 }
@@ -385,11 +393,8 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await sign(page)
 
   await changeWallet(page, wallet.clerk)
-  await page.getByRole('button', { name: 'Submit expense', exact: true }).click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Submit expense', exact: true })
-    .click()
+  await workspaceLink(page, 'Reimbursements').click()
+  await page.getByRole('button', { name: 'New expense', exact: true }).click()
   await page.getByLabel('Unused item ID').fill('1')
   await page.getByLabel('Recipient address').fill(wallet.payee)
   await page.getByLabel('Amount (ugnot)').fill('300000')
@@ -431,11 +436,8 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await sign(page)
 
   await changeWallet(page, wallet.coordinator)
-  await page.getByRole('button', { name: 'Submit milestone', exact: true }).click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Submit milestone', exact: true })
-    .click()
+  await workspaceLink(page, 'Maintenance').click()
+  await page.getByRole('button', { name: 'New milestone', exact: true }).click()
   await page.getByLabel('Unused item ID').fill('1')
   await page.getByLabel('Recipient address').fill(wallet.payee)
   await page.getByLabel('Amount (ugnot)').fill('600000')
@@ -462,19 +464,17 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await page.getByRole('button', { name: /Milestone #1/ }).click()
   await page.getByRole('button', { name: 'Withdraw payment', exact: true }).click()
   await sign(page)
-  await page
-    .getByRole('group', { name: 'Spending policy' })
-    .getByRole('button', { name: 'Reimbursements' })
-    .click()
+  await workspaceLink(page, 'Reimbursements').click()
   await page.getByRole('button', { name: /Expense #1/ }).click()
   await page.getByRole('button', { name: 'Withdraw payment', exact: true }).click()
   await sign(page)
 
   await changeWallet(page, wallet.sponsor)
-  await page.getByRole('button', { name: 'Program settings' }).click()
+  await workspaceLink(page, 'Settings').click()
+  await page.getByRole('button', { name: 'Manage program' }).click()
   await page.getByRole('button', { name: 'Close issuance' }).click()
   await sign(page)
-  await page.getByRole('button', { name: 'Program settings' }).click()
+  await page.getByRole('button', { name: 'Manage program' }).click()
   await page.getByRole('button', { name: 'Finalize program' }).click()
   await sign(page)
   await page.getByRole('button', { name: 'Withdraw refund', exact: true }).click()
@@ -505,7 +505,9 @@ test('a visitor can read transaction history and period usage on a phone', async
   await treasuryFixture(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/treasury?program=1&release=1')
-  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('dialog', { name: 'Workspace navigation' }).getByRole('link', { name: 'Transactions' }).click()
+  await expect(page).toHaveURL('/treasury/transactions?program=1&release=1')
   await expect(page.getByText('Program opened and funded')).toBeVisible()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download page CSV' }).click()

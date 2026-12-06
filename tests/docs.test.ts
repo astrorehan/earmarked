@@ -38,9 +38,18 @@ const linkTargets = (text: string) =>
 
 /** Ids the page itself gives to its regions, which a docs link may also point at. */
 const PAGE_IDS = new Set(['reader', 'request-explorer', ...CHAPTERS.map((chapter) => `part-${chapter.id}`)])
-const ROUTES = new Set(['/', ...readdirSync(new URL('../app', import.meta.url), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && entry.name !== 'api')
-  .map((entry) => `/${entry.name}`)])
+// Every static page route under app/, nested ones included (/treasury/playground), without API routes.
+function pageRoutes(url: URL, path = ''): string[] {
+  return readdirSync(url, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== 'api' && !entry.name.startsWith('['))
+    .flatMap((entry) => {
+      const route = `${path}/${entry.name}`
+      const directory = new URL(`${entry.name}/`, url)
+      const routes = pageRoutes(directory, route)
+      return readdirSync(directory).includes('page.tsx') ? [route, ...routes] : routes
+    })
+}
+const ROUTES = new Set(['/', ...pageRoutes(new URL('../app/', import.meta.url))])
 
 test('section ids are unique, URL-safe and never collide with the page’s own ids', () => {
   const ids = SECTIONS.map((section) => section.id)

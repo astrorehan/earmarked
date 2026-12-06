@@ -21,8 +21,10 @@ import { ItemStatus } from './details'
 import { useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
 
+const statusOrder: Record<Reservation['status'], number> = { reserved: 0, approved: 1, rejected: 2, expired: 3, canceled: 4 }
+
 const filterLabels: Record<ItemFilter, string> = {
-  all: 'All reservations',
+  all: 'All requests',
   pending: 'Awaiting decision',
   review: 'Awaiting my decision',
   expiring: 'Ready to expire',
@@ -38,6 +40,7 @@ export function Activity({
   address,
   policy,
   initialLane,
+  lockLane = false,
   onItem,
   onRefund,
   onPolicy,
@@ -47,6 +50,8 @@ export function Activity({
   address?: string
   policy: ProgramRoles
   initialLane?: PolicyLane
+  /** Show one team's reservations only, without the team tabs. */
+  lockLane?: boolean
   onItem: (item: Reservation) => void
   onRefund: () => void
   onPolicy: (lane: PolicyLane) => void
@@ -59,6 +64,8 @@ export function Activity({
   })
   const laneKeys = lanes.map(({ lane }) => lane).join('\u0000')
   const [selectedLane, setLane] = useState<PolicyLane | undefined>(initialLane)
+  // Without a team picked, the page opens on the latest requests of every team together.
+  const [allTeams, setAllTeams] = useState(!lockLane && !initialLane)
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [pages, setPages] = useState([0])
   const [retry, setRetry] = useState(0)
@@ -80,11 +87,12 @@ export function Activity({
   )
   const records = fromWorkspace && lane ? activity[lane] : page.data
   const next = records?.next
+  // A team page names its own submit action in the page header, so a locked lane only offers its review shortcut.
   const availableRoles = lanes.flatMap((entry) => {
-    if (!address) return []
+    if (!address || (lockLane && entry.lane !== lane)) return []
     const roles = policy[entry.lane]
     if (address === roles?.submitter && program.status === 'active')
-      return [{ ...entry, review: false }]
+      return lockLane ? [] : [{ ...entry, review: false }]
     if ((roles?.guardians ?? roles?.reviewers)?.includes(address) && program.activeReservations !== '0')
       return [{ ...entry, review: true }]
     return []
@@ -93,23 +101,64 @@ export function Activity({
   useEffect(() => {
     if (!initialLane || !lanes.some((entry) => entry.lane === initialLane)) return
     setLane(initialLane)
+    setAllTeams(false)
     setFilter('all')
     setPages([0])
   }, [initialLane, laneKeys])
 
   function select(nextLane: PolicyLane, nextFilter: ItemFilter) {
+    setAllTeams(false)
     setLane(nextLane)
     setFilter(nextFilter)
     setPages([0])
   }
 
-  if (!selected) return <EmptyState icon="layers" title="Add a spending policy to start recording reservations." />
-  const { kind, info } = selected
+  if (!selected) return <EmptyState icon="layers" title="Add a spending team to start recording requests." />
+  const { info } = selected
+  const merged = allTeams
+    ? lanes
+      .flatMap((entry) => (activity[entry.lane]?.items ?? []).map((item) => ({ item, entry })))
+      .sort((a, b) =>
+        statusOrder[a.item.status] - statusOrder[b.item.status] ||
+        Number(a.item.paid) - Number(b.item.paid) ||
+        Number(BigInt(b.item.id) - BigInt(a.item.id)))
+    : []
+  const moreInTeams = allTeams && lanes.some((entry) => activity[entry.lane]?.next != null)
+  const showRefund = allTeams || constraint === 'all' ||
+    (constraint === 'claimable' && !refund?.paid) ||
+    (constraint === 'paid' && refund?.paid) ||
+    (constraint === 'mine' && address === refund?.recipient && !refund?.paid)
+  const row = (item: Reservation, entry: (typeof lanes)[number], withTeam: boolean) => (
+    <button
+      type="button"
+      className="activity-row"
+      key={`${entry.lane}:${item.id}`}
+      aria-haspopup="dialog"
+      onClick={() => onItem(item)}
+    >
+      <PolicyTile lane={entry.lane} kind={entry.kind} />
+      <span className="activity-info">
+        <strong>
+          {entry.info.item} <span className="mono">#{item.id}</span>
+        </strong>
+        <small>
+          {withTeam ? `${entry.info.title} · ` : ''}Period <span className="mono">{item.period}</span>
+          {address === item.recipient ? ' · Your payment' : ''}
+        </small>
+        {item.memo && <small className="reservation-memo">{item.memo}</small>}
+      </span>
+      <span className="activity-state">
+        <ItemStatus item={item} />
+      </span>
+      <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
+      <Icon name="arrow" size={17} className="activity-arrow" />
+    </button>
+  )
 
   return (
     <div className="activity-panel">
       {address &&
-        (availableRoles.length > 0 || (address === refund?.recipient && !refund.paid)) && (
+        (availableRoles.length > 0 || (!lockLane && address === refund?.recipient && !refund.paid)) && (
           <div className="task-shortcuts">
             <span className="label-mono">Your actions</span>
             {availableRoles.map(({ lane: key, kind, info, review }) => (
@@ -124,7 +173,7 @@ export function Activity({
                   : review ? `Review ${info.title.toLowerCase()}` : `Submit ${info.item.toLowerCase()}`}
               </button>
             ))}
-            {address === refund?.recipient && !refund.paid && (
+            {!lockLane && address === refund?.recipient && !refund.paid && (
               <button
                 type="button"
                 className="button button-small button-outline"
@@ -135,21 +184,26 @@ export function Activity({
             )}
           </div>
         )}
-      {program.pruned ? <EmptyState icon="receipt" title="Reservation records were pruned." /> : <>
+      {program.pruned ? <EmptyState icon="receipt" title="Request records were pruned."><p>The final ledger stays on Onyx, and Transactions still lists every payout.</p></EmptyState> : <>
       <div className="activity-controls">
-        <div className="activity-tabs policy-tabs" role="group" aria-label="Spending policy">
+        {!lockLane && <div className="activity-tabs policy-tabs" role="group" aria-label="Team">
+          {lanes.length > 1 && (
+            <button type="button" aria-pressed={allTeams} onClick={() => { setAllTeams(true); setFilter('all'); setPages([0]) }}>
+              All teams
+            </button>
+          )}
           {lanes.map(({ lane: key, info }) => (
             <button
               type="button"
-              aria-pressed={lane === key}
+              aria-pressed={!allTeams && lane === key}
               key={key}
               onClick={() => select(key, constraint)}
             >
               {info.title}
             </button>
           ))}
-        </div>
-        <label className="filter-field">
+        </div>}
+        {!allTeams && <label className="filter-field">
           <span>Filter</span>
           <select
             value={constraint}
@@ -165,8 +219,21 @@ export function Activity({
                 </option>
               ))}
           </select>
-        </label>
+        </label>}
       </div>
+      {allTeams ? (
+        <div className="activity-list">
+          {merged.map(({ item, entry }) => row(item, entry, true))}
+          {merged.length === 0 && (
+            <EmptyState icon="layers" title="No requests yet.">
+              <p>Requests appear here once a team reserves funds.</p>
+            </EmptyState>
+          )}
+          {moreInTeams && (
+            <p className="activity-more muted">Showing the latest page of each team. Pick a team to filter or see older requests.</p>
+          )}
+        </div>
+      ) : <>
       {page.error && (
         <p className="form-error" role="alert">
           {page.error}{' '}
@@ -181,42 +248,20 @@ export function Activity({
         </p>
       )}
       <div className="activity-list" aria-busy={page.loading}>
-        {records?.items.map((item) => (
-          <button
-            type="button"
-            className="activity-row"
-            key={`${lane}:${item.id}`}
-            aria-haspopup="dialog"
-            onClick={() => onItem(item)}
-          >
-            <PolicyTile lane={selected.lane} kind={kind} />
-            <span className="activity-info">
-              <strong>
-                {info.item} <span className="mono">#{item.id}</span>
-              </strong>
-              <small>
-                Period <span className="mono">{item.period}</span>
-                {address === item.recipient ? ' · Your payment' : ''}
-              </small>
-              {item.memo && <small className="reservation-memo">{item.memo}</small>}
-            </span>
-            <span className="activity-state">
-              <ItemStatus item={item} />
-            </span>
-            <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
-            <Icon name="arrow" size={17} className="activity-arrow" />
-          </button>
-        ))}
+        {records?.items.map((item) => row(item, selected, false))}
         {page.loading && !records && <Skeleton label="Reading reservations…" />}
-        {records?.items.length === 0 && (
-          <EmptyState icon="layers" title="No matching reservations on this page.">
-            {constraint !== 'all' || offset > 0 ? (
-              <button type="button" className="quiet-link" onClick={() => select(selected.lane, 'all')}>Show all reservations</button>
-            ) : (
+        {records?.items.length === 0 && (constraint !== 'all' || offset > 0 ? (
+          <EmptyState icon="layers" title="No requests match this filter.">
+            <button type="button" className="quiet-link" onClick={() => select(selected.lane, 'all')}>Show all requests</button>
+          </EmptyState>
+        ) : (
+          <EmptyState icon="layers" title="No requests yet.">
+            <p>{info.title} requests appear here once the team reserves funds.</p>
+            {!lockLane && (
               <button type="button" className="quiet-link" onClick={() => onPolicy(selected.lane)}>View {info.title} policy <Icon name="arrow" size={15} /></button>
             )}
           </EmptyState>
-        )}
+        ))}
       </div>
       {(offset > 0 || next != null) && (
         <div className="pagination">
@@ -242,11 +287,8 @@ export function Activity({
         </div>
       )}
       </>}
-      {refund &&
-        (constraint === 'all' ||
-          (constraint === 'claimable' && !refund.paid) ||
-          (constraint === 'paid' && refund.paid) ||
-          (constraint === 'mine' && address === refund.recipient && !refund.paid)) && (
+      </>}
+      {refund && !lockLane && showRefund && (
           <button
             type="button"
             className="activity-row activity-refund"

@@ -33,6 +33,7 @@ import {
   explorerPath,
   findPolicy,
   formatAmount,
+  formatBlocksDuration,
   hasDynamicLanes,
   knownPolicyKind,
   MAX_POLICIES,
@@ -572,8 +573,13 @@ export function ItemDialog({
           ...(height !== '0' && item.status === 'reserved' && !item.canExpire
             ? [
                 {
-                  label: 'Blocks remaining',
-                  value: <Amount value={(blocksLeft > 0n ? blocksLeft : 0n).toString()} />,
+                  label: 'Time remaining',
+                  value: (
+                    <>
+                      {formatBlocksDuration((blocksLeft > 0n ? blocksLeft : 0n).toString())} ·{' '}
+                      <Amount value={(blocksLeft > 0n ? blocksLeft : 0n).toString()} /> blocks
+                    </>
+                  ),
                 },
               ]
             : []),

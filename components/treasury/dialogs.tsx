@@ -118,16 +118,16 @@ export function SelectProgramDialog({
           ))}
         </select>
       </label>
-      <div className="activity-tabs" role="group" aria-label="Program list">
-        <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>
-          All programs
-        </button>
-        {address && (
+      {address && (
+        <div className="activity-tabs" role="group" aria-label="Program list">
+          <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>
+            All programs
+          </button>
           <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>
             My wallet
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {listing.loading && <Skeleton label="Reading programs…" />}
       {listing.error && (
         <p className="form-error" role="alert">
@@ -148,6 +148,7 @@ export function SelectProgramDialog({
               type="button"
               key={program.id}
               className="directory-row"
+              aria-current={selected === release && program.id === current ? 'true' : undefined}
               onClick={() => onSelect(selected, program.id)}
             >
               <span>
@@ -167,6 +168,7 @@ export function SelectProgramDialog({
                   {STATUS_LABELS[program.status]}
                 </Status>
                 {program.pruned && <Status>Pruned</Status>}
+                {selected === release && program.id === current && <Status tone="green">Open now</Status>}
                 <CoinAmount
                   value={program.status === 'closed' ? program.balance.paid : program.balance.available}
                   unit={programAssetUnit(program)}
@@ -257,7 +259,7 @@ export function SelectProgramDialog({
       </form>
       <div className="showcase-shortcuts">
         <button
-          className="button"
+          className="button button-outline"
           type="button"
           aria-labelledby={`${demoShortcutId}-name`}
           aria-describedby={`${demoShortcutId}-details`}

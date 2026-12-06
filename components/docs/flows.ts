@@ -44,7 +44,7 @@ export type Flow = {
 
 const receipts = (txs: RecordedTx[]): FlowLink[] => txs.map((tx) => ({ text: tx.block, href: transactionLink(tx.hash) }))
 
-const SANDBOX: FlowLink = { text: 'Try it in the sandbox', href: '/treasury?mode=sandbox' }
+const SANDBOX: FlowLink = { text: 'Try it in the sandbox', href: '/treasury/playground' }
 
 const maintenance: Flow = {
   id: 'maintenance',

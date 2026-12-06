@@ -195,6 +195,12 @@
   color: var(--muted-foreground);
 }
 
+@media (max-width: 767px) {
+  .address-line .icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
 @media (max-width: 600px) {
   .dialog {
     width: calc(100% - 1rem);

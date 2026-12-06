@@ -23,8 +23,8 @@ export const LIVE_FREE_BALANCE = (BigInt(LIVE_PROGRAM.balance.available) - EMERG
 export const LIVE_PROGRAM_URL = programURL(LIVE_PROGRAM.release, LIVE_PROGRAM.id)
 
 export function liveSpendingCheckURL(amount: string, lane: Lane) {
-  const params = new URLSearchParams({ amount, checkLane: lane })
-  return `${LIVE_PROGRAM_URL}&${params}#live-spending-check`
+  const params = new URLSearchParams({ program: LIVE_PROGRAM.id, release: LIVE_PROGRAM.release, amount, checkLane: lane })
+  return `/treasury/check?${params}`
 }
 
 export const LIVE_SPENDING_CHECK_URL = liveSpendingCheckURL('200000', 'reimbursements')

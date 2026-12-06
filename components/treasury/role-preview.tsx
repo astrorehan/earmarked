@@ -14,7 +14,7 @@ const labels = {
   reviewer2: 'Reviewer 2',
   reviewer3: 'Reviewer 3',
   clerk: 'Clerk',
-  finance: 'Finance Officer',
+  finance: 'Finance officer',
   proposer: 'Proposer',
   guardian1: 'Guardian 1',
   guardian2: 'Guardian 2',
@@ -35,7 +35,7 @@ type PreviewAction = {
   destination?: ActionDestination
 }
 
-export function RolePreview({ workspace, roles, loading, error, connectedAddress, onProgram, onRefund }: {
+export function RolePreview({ workspace, roles, loading, error, connectedAddress, onProgram, onRefund, itemHref: requestHref }: {
   workspace: Workspace
   roles: ProgramRoles
   loading: boolean
@@ -43,6 +43,8 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   connectedAddress?: string
   onProgram?: () => void
   onRefund?: () => void
+  /** Where a request link goes. Defaults to the program overview with the request open. */
+  itemHref?: (item: Reservation) => string
 }) {
   const [role, setRole] = useState<Role>('observer')
   const [recipient, setRecipient] = useState('')
@@ -109,11 +111,12 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const v4TopUp = active && program.release === '4'
   const topUpSigner = sponsor || (v4TopUp && hasSigner)
   const laneHref = (lane: string | undefined) => lane
-    ? `${programURL(program.release, program.id)}&lane=${encodeURIComponent(lane)}#activity`
+    ? `/treasury/teams/${encodeURIComponent(lane)}?${new URLSearchParams({ program: program.id, release: program.release })}`
     : undefined
   const itemHref = (item: Reservation | undefined) => item
-    ? programURL(program.release, program.id, item)
+    ? requestHref?.(item) ?? programURL(program.release, program.id, item)
     : undefined
+  const openTeam = (lane: string | undefined, kind: PolicyKind) => `Open ${lane ? policyInfo(lane, kind).title : ''} team`
   const laneDestination = (lane: string | undefined, label: string): ActionDestination | undefined => {
     const href = laneHref(lane)
     return href ? { href, label } : undefined
@@ -152,7 +155,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(maintenanceLane),
       assigned: submitsMilestone,
       ready: submitsMilestone && canIssue,
-      destination: laneDestination(maintenanceLane, 'Open Maintenance lane'),
+      destination: laneDestination(maintenanceLane, openTeam(maintenanceLane, 'maintenance')),
       reason: !submitsMilestone ? 'Only the coordinator can submit milestones.'
         : canIssue ? 'Available funds and both Maintenance caps must cover the hold.' : 'Issuance is closed to new milestones.',
     },
@@ -161,7 +164,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(maintenanceLane),
       assigned: reviewer,
       ready: reviewer && reviewReady,
-      destination: itemDestination(reviewItem, maintenanceLane, reviewItem ? `Open Milestone #${reviewItem.id}` : 'Open Maintenance lane'),
+      destination: itemDestination(reviewItem, maintenanceLane, reviewItem ? `Open Milestone #${reviewItem.id}` : openTeam(maintenanceLane, 'maintenance')),
       reason: !reviewer ? 'Only the assigned reviewers can vote on milestones.'
         : ownMilestone && !reviewReady ? 'Self-review blocked. A recipient cannot vote on their own milestone.'
           : reviewReady ? 'Each eligible reviewer gets one vote before the deadline.' : 'No pending milestones in the loaded reservations.',
@@ -171,7 +174,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(reimbursementLane),
       assigned: submitsExpense,
       ready: submitsExpense && canIssue,
-      destination: laneDestination(reimbursementLane, 'Open Reimbursements lane'),
+      destination: laneDestination(reimbursementLane, openTeam(reimbursementLane, 'reimbursements')),
       reason: !submitsExpense ? 'Only the clerk can submit expenses.'
         : canIssue ? 'The finance officer cannot be an expense recipient.' : 'Issuance is closed to new expenses.',
     },
@@ -180,7 +183,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(reimbursementLane),
       assigned: finance,
       ready: finance && decideReady,
-      destination: itemDestination(decideItem, reimbursementLane, decideItem ? `Open Expense #${decideItem.id}` : 'Open Reimbursements lane'),
+      destination: itemDestination(decideItem, reimbursementLane, decideItem ? `Open Expense #${decideItem.id}` : openTeam(reimbursementLane, 'reimbursements')),
       reason: !finance ? 'Only the finance officer can decide expenses.'
         : decideReady ? 'The finance officer cannot be an expense recipient.' : 'No pending expenses in the loaded reservations.',
     },
@@ -189,7 +192,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(optimisticLane),
       assigned: proposer,
       ready: proposer && canIssue,
-      destination: laneDestination(optimisticLane, 'Open proposals lane'),
+      destination: laneDestination(optimisticLane, openTeam(optimisticLane, 'optimistic')),
       reason: !proposer ? 'Only the assigned proposer can submit proposals.'
         : canIssue ? 'The reservation must outlast the challenge window.' : 'Issuance is closed to new proposals.',
     },
@@ -198,7 +201,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       visible: Boolean(optimisticLane),
       assigned: guardian,
       ready: guardian && challengeReady,
-      destination: itemDestination(challengeItem, optimisticLane, challengeItem ? `Open Proposal #${challengeItem.id}` : 'Open proposals lane'),
+      destination: itemDestination(challengeItem, optimisticLane, challengeItem ? `Open Proposal #${challengeItem.id}` : openTeam(optimisticLane, 'optimistic')),
       reason: !guardian ? 'Either guardian can veto a proposal during its challenge window.'
         : challengeReady ? 'Open a pending proposal to check its challenge window.' : 'No pending proposals in the loaded reservations.',
     },
@@ -240,6 +243,8 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       ? 'Issuance is closed. Nothing new can be reserved, but pending holds can still be decided or expired before the program is finalized.'
       : undefined
   const visibleActions = actions.filter((action) => action.visible !== false)
+  // The rules above name the first team of each kind. Others of the same kind follow them with their own members.
+  const sameRules = policiesByKind.filter(({ kind, policy }) => kind !== 'custom' && policyLane(kind) !== policy.lane)
   const readyCount = visibleActions.filter(({ ready }) => ready).length
   const guardrailCount = visibleActions.length - readyCount
   const assignedRoles = Object.entries(labels)
@@ -255,13 +260,13 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   return (
     <section className="dashboard-panel role-preview" aria-labelledby="role-preview-title">
       <div className="dashboard-heading">
-        <h2 id="role-preview-title">Read-only role preview</h2>
-        {!connectedAddress && <Link className="quiet-link" href="/treasury?mode=sandbox">Try the roles in Sandbox <Icon name="arrow" size={15} /></Link>}
+        <h2 id="role-preview-title">Permissions by role</h2>
+        {!connectedAddress && <Link className="quiet-link" href="/treasury/playground">Try the roles in the playground <Icon name="arrow" size={15} /></Link>}
       </div>
       <div className="role-preview-controls">
         {!connectedAddress && (
           <label className="form-field">
-            <span>Preview as Role</span>
+            <span>Preview as role</span>
             <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
               {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
                 <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
@@ -310,12 +315,23 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
             <div>
               <strong>{title}</strong>{assigned && <span className="role-chip">{connectedAddress ? 'Assigned' : 'Assigned role'}</span>}
               <p>{reason}</p>
-              {destination?.href && <Link className="quiet-link role-action-link" href={destination.href}>{destination.label} <Icon name="arrow" size={14} /></Link>}
+              {destination?.href && <Link className="quiet-link role-action-link" href={destination.href} scroll={false}>{destination.label} <Icon name="arrow" size={14} /></Link>}
               {destination?.onClick && <button type="button" className="quiet-link role-action-link" onClick={destination.onClick}>{destination.label} <Icon name="arrow" size={14} /></button>}
             </div>
           </li>
         ))}
       </ul>
+      {sameRules.length > 0 && (
+        <p className="role-guardrail muted">
+          {sameRules.map(({ kind, policy }, index) => (
+            <span key={policy.lane}>
+              {index > 0 && ' '}
+              <Link className="quiet-link" href={laneHref(policy.lane) ?? '#'}>{policyInfo(policy.lane, kind).title}</Link> follows the{' '}
+              {policyInfo(policyLane(kind) ?? policy.lane, kind).title} rules with its own members.
+            </span>
+          ))}
+        </p>
+      )}
       {!connectedAddress && finance && !decideReady && <p className="role-guardrail muted">Finance officer cannot be an expense recipient.</p>}
       {!connectedAddress && reviewer && (!ownMilestone || reviewReady) && (
         <p className="role-guardrail muted">Self-review blocked. A recipient cannot vote on their own milestone.</p>

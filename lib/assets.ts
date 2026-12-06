@@ -1,4 +1,4 @@
-import { formatAmount, type Program } from './budget'
+import { formatAmount, formatGnot, type Program } from './budget'
 
 export function isBankDenom(value: string) {
   return /^[a-z/][a-z0-9_.:/-]{2,273}$/.test(value)
@@ -22,6 +22,19 @@ export function programAssetUnit(program: Pick<Program, 'release' | 'asset'>) {
 
 export function formatAssetAmount(value: string, unit: string) {
   return `${formatAmount(value)} ${unit}`
+}
+
+/** The number people read for an amount: GNOT for ugnot, the asset's own units otherwise. */
+export function formatReadableNumber(value: string, unit: string) {
+  return unit === 'ugnot' ? formatGnot(value).replace(/ GNOT$/, '') : formatAmount(value)
+}
+
+export function readableUnit(unit: string) {
+  return unit === 'ugnot' ? 'GNOT' : unit
+}
+
+export function formatReadableAmount(value: string, unit: string) {
+  return `${formatReadableNumber(value, unit)} ${readableUnit(unit)}`
 }
 
 export function formatProgramAmount(value: string, program: Pick<Program, 'release' | 'asset'>) {

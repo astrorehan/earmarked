@@ -82,7 +82,7 @@ export function TryIt() {
         <Link href="/treasury" className="button button-large button-pill fx-shine fx-arrow docs-try-primary">
           Open the treasury <Icon name="arrow" />
         </Link>
-        <Link href="/treasury?mode=sandbox" className="button button-large button-pill button-outline pill-fx">
+        <Link href="/treasury/playground" className="button button-large button-pill button-outline pill-fx">
           Try the sandbox
         </Link>
         <a href={REPO_URL} className="button button-large button-pill docs-try-ghost fx-external" target="_blank" rel="noreferrer">

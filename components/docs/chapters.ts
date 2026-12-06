@@ -49,14 +49,15 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. The default is [v3 Program #1](${programURL('3', '1')}), the live showcase: one fund, three lanes and a protected reserve floor.`,
+            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. The default is [v3 Program #1](${programURL('3', '1')}), the live showcase: one fund, three lanes and a protected reserve floor. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
           },
           {
             kind: 'list',
             items: [
-              '**The ledger** splits every ugnot the program holds into Available, Reserved, Claimable and Paid. The reserve floor is the part of Available that ordinary lanes cannot touch.',
-              '**The lanes** show each policy with its caps, its roles and how much of this period’s budget it has used.',
-              '**The activity** lists every reservation with its status, and each transaction opens as a decoded receipt next to the raw one on Onyx.',
+              '**Overview** splits every ugnot the program holds into Available, Reserved, Claimable and Paid, lists what is waiting for a vote, a decision or a withdrawal, and shows a card per team with what it can still commit this period. The reserve floor is the part of Available that ordinary teams cannot touch.',
+              '**Teams** gives each team its own page: its period budget and caps, who submits and who decides, and its requests.',
+              '**Requests** lists every reservation across teams with its status. **Transactions** lists every signed call, and each one opens as a decoded receipt next to the raw one on Onyx.',
+              '**Members** names every role holder and previews what each role can sign. **For me** collects what a connected wallet can act on.',
             ],
           },
           {
@@ -76,8 +77,8 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'steps',
             items: [
-              'In a workspace, open **Spending check**, pick a lane and type an amount. The answer is read from Onyx at the current block.',
-              '**Copy this check** copies a link with the lane and the amount. Whoever opens it sees the same question.',
+              'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from Onyx at the current block.',
+              '**Copy this check** copies a link with the team and the amount. Whoever opens it sees the same question.',
               `Without the app, the realm answers too: [\`treasury/v4:1/check/reimbursements/150000\`](${LIVE_CHECKS.reimbursements}) renders the verdict in gnoweb.`,
             ],
           },
@@ -158,7 +159,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [sandbox](/treasury?mode=sandbox) runs all three approval workflows in your browser, with no wallet and nothing sent to Onyx. Switch between the sponsor, coordinator, three reviewers, clerk, finance officer, proposer, two guardians, a recipient and an observer, or play a scripted scenario:',
+            text: 'The [sandbox](/treasury/playground) runs all three approval workflows in your browser, with no wallet and nothing sent to Onyx. Switch between the sponsor, coordinator, three reviewers, clerk, finance officer, proposer, two guardians, a recipient and an observer, or play a scripted scenario:',
           },
           {
             kind: 'list',

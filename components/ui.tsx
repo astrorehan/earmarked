@@ -3,22 +3,31 @@ import {
   ArrowRight01Icon,
   ArrowUpRight01Icon,
   BankIcon,
+  BookOpen01Icon,
   Cancel01Icon,
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   ChevronDownIcon,
+  ChevronRightIcon,
   Clock01Icon,
   CodeIcon,
   Coins01Icon,
   Copy01Icon,
+  DashboardSquare01Icon,
   FileValidationIcon,
   FlashIcon,
+  FlaskConicalIcon,
   Globe02Icon,
+  Home01Icon,
+  InboxIcon,
   InformationCircleIcon,
   Layers01Icon,
   LeftToRightListBulletIcon,
   LockKeyIcon,
+  Menu01Icon,
   Moon02Icon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PlusSignIcon,
   ReceiptDollarIcon,
   RefreshIcon,
@@ -28,6 +37,7 @@ import {
   ShieldKeyIcon,
   Sun01Icon,
   Tick02Icon,
+  UnfoldMoreIcon,
   UserIcon,
   UserMultiple02Icon,
   Wallet01Icon,
@@ -41,22 +51,32 @@ const icons = {
   arrow: ArrowRight01Icon,
   badgeCheck: CheckmarkBadge01Icon,
   bank: BankIcon,
+  book: BookOpen01Icon,
   check: CheckmarkCircle02Icon,
   chevron: ChevronDownIcon,
+  chevronRight: ChevronRightIcon,
+  chevronUpDown: UnfoldMoreIcon,
   clock: Clock01Icon,
   close: Cancel01Icon,
   code: CodeIcon,
   coins: Coins01Icon,
   copy: Copy01Icon,
+  dashboard: DashboardSquare01Icon,
   external: ArrowUpRight01Icon,
   fileCheck: FileValidationIcon,
   flash: FlashIcon,
+  flask: FlaskConicalIcon,
   globe: Globe02Icon,
+  home: Home01Icon,
+  inbox: InboxIcon,
   info: InformationCircleIcon,
   layers: Layers01Icon,
   list: LeftToRightListBulletIcon,
   lock: LockKeyIcon,
+  menu: Menu01Icon,
   moon: Moon02Icon,
+  panelClose: PanelLeftCloseIcon,
+  panelOpen: PanelLeftOpenIcon,
   plus: PlusSignIcon,
   receipt: ReceiptDollarIcon,
   refresh: RefreshIcon,
@@ -95,11 +115,52 @@ export function Icon({
   )
 }
 
+const STANDARD_POLICY_LANES = new Set(['maintenance', 'reimbursements', 'optimistic', 'emergency', 'custom'])
+
+const KIND_TILE_ICONS: Record<PolicyKind, IconName> = {
+  maintenance: 'layers',
+  reimbursements: 'receipt',
+  optimistic: 'flash',
+  custom: 'shield',
+}
+
+const KNOWN_LANE_TILES: Record<string, { color: string; icon: IconName }> = {
+  security: { color: 'teal', icon: 'shieldKey' },
+  grants: { color: 'indigo', icon: 'coins' },
+  events: { color: 'rose', icon: 'globe' },
+  ops: { color: 'slate', icon: 'settings' },
+  operations: { color: 'slate', icon: 'settings' },
+}
+
+const FALLBACK_TILE_COLORS = ['teal', 'indigo', 'rose', 'slate', 'ink'] as const
+const FALLBACK_TILE_ICONS: readonly IconName[] = ['shield', 'coins', 'globe', 'flask', 'code', 'settings']
+
+function hashPolicyLane(name: string) {
+  let hash = 2166136261
+  for (let i = 0; i < name.length; i++) {
+    hash ^= name.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+/** The tile colour and icon for a team: the kind's look for standard lanes, a stable distinct one otherwise. */
+export function policyTile(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? lane : 'custom'): { color: string; icon: IconName } {
+  const normalized = lane.trim().toLowerCase()
+  if (STANDARD_POLICY_LANES.has(normalized)) return { color: policyInfo(lane, kind).color, icon: KIND_TILE_ICONS[kind] }
+  if (Object.hasOwn(KNOWN_LANE_TILES, normalized)) return KNOWN_LANE_TILES[normalized]
+  const hash = hashPolicyLane(normalized)
+  return {
+    color: FALLBACK_TILE_COLORS[hash % FALLBACK_TILE_COLORS.length],
+    icon: FALLBACK_TILE_ICONS[hash % FALLBACK_TILE_ICONS.length],
+  }
+}
+
 export function PolicyTile({ lane, kind = isLane(lane) ? lane : 'custom' }: { lane: PolicyLane; kind?: PolicyKind }) {
-  const icon = { maintenance: 'layers', reimbursements: 'receipt', optimistic: 'flash', custom: 'shield' } as const
+  const { color, icon } = policyTile(lane, kind)
   return (
-    <span className={`candy-tile candy-${policyInfo(lane, kind).color}`}>
-      <Icon name={icon[kind]} />
+    <span className={`candy-tile candy-${color}`}>
+      <Icon name={icon} />
     </span>
   )
 }
