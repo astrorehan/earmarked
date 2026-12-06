@@ -113,38 +113,75 @@ html {
   scroll-padding-top: 6rem;
 }
 
+/*
+ * Scrollbars float over the content as a green pill and take no room (components/overlay-scrollbars.tsx).
+ * The native bars are hidden only once that script is known to run, and stay native in forced colors.
+ */
 @media (forced-colors: none) {
-  :is(html, dialog) {
-    --scrollbar-thumb: color-mix(in srgb, var(--primary) 68%, transparent);
+  html[data-overlay-scrollbars],
+  html[data-overlay-scrollbars] * {
+    scrollbar-width: none;
   }
 
-  @supports not selector(::-webkit-scrollbar) {
-    :is(html, dialog) {
-      scrollbar-color: var(--scrollbar-thumb) transparent;
-      scrollbar-width: thin;
-    }
+  html[data-overlay-scrollbars] ::-webkit-scrollbar,
+  html[data-overlay-scrollbars]::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
+}
 
-  :is(html, dialog)::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-    background: transparent;
+.os-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.os-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--page) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 180ms var(--ease),
+    width 120ms var(--ease),
+    height 120ms var(--ease),
+    background-color 120ms var(--ease);
+  touch-action: none;
+}
+
+.os-thumb[data-visible] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.os-thumb:hover,
+.os-thumb[data-dragging] {
+  background: var(--primary);
+}
+
+html[data-scrollbar-dragging],
+html[data-scrollbar-dragging] * {
+  user-select: none;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-thumb {
+    transition: none;
   }
+}
 
-  :is(html, dialog)::-webkit-scrollbar-track,
-  :is(html, dialog)::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-
-  :is(html, dialog)::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    background-clip: padding-box;
-    border: 2px solid transparent;
-    border-radius: 999px;
-  }
-
-  :is(html, dialog)::-webkit-scrollbar-thumb:hover {
-    background-color: var(--primary);
+@media print {
+  .os-layer {
+    display: none;
   }
 }
 

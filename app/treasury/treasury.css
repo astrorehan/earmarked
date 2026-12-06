@@ -1348,7 +1348,7 @@
   max-height: 24rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-inline-end: 0.45rem;
+  padding-inline-end: 0.85rem;
 }
 .sandbox-event[data-blocked]::before {
   background: var(--warning);
