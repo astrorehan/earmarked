@@ -15,7 +15,7 @@ import {
 import { sampleSandboxDigest, SANDBOX_PROGRAM_ID } from './sandbox-scenarios'
 import type { SpendCheck } from './spending'
 
-export type PayeeId = 'cloudhost' | 'wulan' | 'netops'
+export type PayeeId = 'cloudhost' | 'sophie' | 'netops'
 
 export type CastMember = {
   role: SandboxRole
@@ -26,15 +26,15 @@ export type CastMember = {
 }
 
 export const STORY_CAST: Record<SandboxRole, CastMember> = {
-  sponsor: { role: 'sponsor', name: 'Nadia', title: 'Treasurer', shortRole: 'Treasurer', team: 'fund' },
-  coordinator: { role: 'coordinator', name: 'Budi', title: 'Maintenance lead', shortRole: 'Requester', team: 'maintenance' },
-  reviewer1: { role: 'reviewer1', name: 'Siti', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
-  reviewer2: { role: 'reviewer2', name: 'Arif', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
-  reviewer3: { role: 'reviewer3', name: 'Wulan', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
-  clerk: { role: 'clerk', name: 'Dina', title: 'Files expenses', shortRole: 'Requester', team: 'reimbursements' },
-  finance: { role: 'finance', name: 'Raka', title: 'Finance approver', shortRole: 'Finance', team: 'reimbursements' },
-  proposer: { role: 'proposer', name: 'Tari', title: 'Emergency requester', shortRole: 'Requester', team: 'optimistic' },
-  guardian: { role: 'guardian', name: 'Hendra', title: 'Guardian', shortRole: 'Guardian', team: 'optimistic' },
+  sponsor: { role: 'sponsor', name: 'Claire', title: 'Treasurer', shortRole: 'Treasurer', team: 'fund' },
+  coordinator: { role: 'coordinator', name: 'Marcus', title: 'Maintenance lead', shortRole: 'Requester', team: 'maintenance' },
+  reviewer1: { role: 'reviewer1', name: 'Elena', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
+  reviewer2: { role: 'reviewer2', name: 'Lukas', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
+  reviewer3: { role: 'reviewer3', name: 'Sophie', title: 'Approver', shortRole: 'Approver', team: 'maintenance' },
+  clerk: { role: 'clerk', name: 'Hannah', title: 'Files expenses', shortRole: 'Requester', team: 'reimbursements' },
+  finance: { role: 'finance', name: 'Oliver', title: 'Finance approver', shortRole: 'Finance', team: 'reimbursements' },
+  proposer: { role: 'proposer', name: 'Emma', title: 'Emergency requester', shortRole: 'Requester', team: 'optimistic' },
+  guardian: { role: 'guardian', name: 'Henrik', title: 'Guardian', shortRole: 'Guardian', team: 'optimistic' },
   guardian2: { role: 'guardian2', name: 'Darma', title: 'Second guardian', shortRole: 'Guardian 2', team: 'optimistic' },
   observer: { role: 'observer', name: 'Maya', title: 'Viewer', shortRole: 'Viewer', team: 'fund' },
   recipient: { role: 'recipient', name: 'CloudHost', title: 'Payee', shortRole: 'Payee', team: 'payee' },
@@ -42,7 +42,7 @@ export const STORY_CAST: Record<SandboxRole, CastMember> = {
 
 export const STORY_PAYEES: Record<PayeeId, { id: PayeeId; name: string; role: string; team: SandboxLane }> = {
   cloudhost: { id: 'cloudhost', name: 'CloudHost', role: 'Hosting vendor', team: 'reimbursements' },
-  wulan: { id: 'wulan', name: 'Wulan', role: 'Audit milestone', team: 'maintenance' },
+  sophie: { id: 'sophie', name: 'Sophie', role: 'Audit milestone', team: 'maintenance' },
   netops: { id: 'netops', name: 'NetOps', role: 'Outage recovery', team: 'optimistic' },
 }
 
@@ -185,15 +185,15 @@ export function initialStoryStep(): StoryStep {
     actor: 'sponsor',
     actorName: STORY_CAST.sponsor.name,
     amount: 1_000_000n,
-    caption: 'Nadia opens the shared fund with 1.00 GNOT, locking 0.10 GNOT as the emergency reserve while three team budgets light up.',
-    logTitle: 'Nadia opened the shared fund',
+    caption: 'Claire opens the shared fund with 1.00 GNOT, locking 0.10 GNOT as the emergency reserve while three team budgets light up.',
+    logTitle: 'Claire opened the shared fund',
     logDetail: '1.00 GNOT deposited · 0.10 GNOT locked as the emergency reserve.',
     ruleBadge: 'Shared fund & limits',
     ruleNote: 'All three teams draw from one 1.00 GNOT pot. Ordinary teams cannot touch the 0.10 GNOT emergency reserve.',
     motion: { type: 'fund-open' },
     state,
     ledger: sandboxLedger(state),
-    paidByPayee: { cloudhost: 0n, wulan: 0n, netops: 0n },
+    paidByPayee: { cloudhost: 0n, sophie: 0n, netops: 0n },
     blockedCount: 0,
     vetoCount: 0,
   }
@@ -207,7 +207,7 @@ export async function buildStory(): Promise<StoryData> {
   const digest = globalThis.crypto?.subtle ? await sampleSandboxDigest() : FALLBACK_DIGEST
   const steps: StoryStep[] = []
   let state = createSandbox()
-  const paidByPayee: Record<PayeeId, bigint> = { cloudhost: 0n, wulan: 0n, netops: 0n }
+  const paidByPayee: Record<PayeeId, bigint> = { cloudhost: 0n, sophie: 0n, netops: 0n }
   let blockedCount = 0
   let vetoCount = 0
   let cursorMs = 0
@@ -230,7 +230,7 @@ export async function buildStory(): Promise<StoryData> {
     cursorMs += input.durationMs
   }
 
-  // Scene 1: Nadia opens the fund
+  // Scene 1: Claire opens the fund
   pushStep({
     sceneIndex: 0,
     durationMs: 4200,
@@ -238,15 +238,15 @@ export async function buildStory(): Promise<StoryData> {
     actor: 'sponsor',
     actorName: STORY_CAST.sponsor.name,
     amount: 1_000_000n,
-    caption: 'Nadia opens the shared fund with 1.00 GNOT, locking 0.10 GNOT as the emergency reserve while three team budgets light up.',
-    logTitle: 'Nadia opened the shared fund',
+    caption: 'Claire opens the shared fund with 1.00 GNOT, locking 0.10 GNOT as the emergency reserve while three team budgets light up.',
+    logTitle: 'Claire opened the shared fund',
     logDetail: '1.00 GNOT deposited · 0.10 GNOT locked as the emergency reserve.',
     ruleBadge: 'Shared fund & limits',
     ruleNote: 'Maintenance (0.80/period), Reimbursements (0.50/period), and Emergency (0.40/period) share one pot, with per-request limits of 0.60, 0.30, and 0.25 GNOT.',
     motion: { type: 'fund-open' },
   })
 
-  // Scene 2: Dina files 0.30 GNOT hosting bill → Raka approves → CloudHost collects
+  // Scene 2: Hannah files 0.30 GNOT hosting bill → Oliver approves → CloudHost collects
   const expense1Id = state.nextId.reimbursements
   const expense1Commitment = await commitmentFor('reimbursements', expense1Id, digest)
   state = stepSandbox(state, 'clerk', {
@@ -267,8 +267,8 @@ export async function buildStory(): Promise<StoryData> {
     lane: 'reimbursements',
     payeeId: 'cloudhost',
     amount: 300_000n,
-    caption: 'Dina files a 0.30 GNOT hosting bill for CloudHost, setting the money aside while it waits for finance approval.',
-    logTitle: 'Dina filed a hosting bill for CloudHost',
+    caption: 'Hannah files a 0.30 GNOT hosting bill for CloudHost, setting the money aside while it waits for finance approval.',
+    logTitle: 'Hannah filed a hosting bill for CloudHost',
     logDetail: '0.30 GNOT set aside from Reimbursements with a receipt fingerprint.',
     ruleBadge: 'Set aside on request',
     ruleNote: 'Money locks the moment a request is filed, so no other team can accidentally spend the same funds.',
@@ -291,8 +291,8 @@ export async function buildStory(): Promise<StoryData> {
     lane: 'reimbursements',
     payeeId: 'cloudhost',
     amount: 300_000n,
-    caption: 'Raka checks the receipt fingerprint and approves the expense, moving 0.30 GNOT to ready to collect.',
-    logTitle: 'Raka approved the hosting bill',
+    caption: 'Oliver checks the receipt fingerprint and approves the expense, moving 0.30 GNOT to ready to collect.',
+    logTitle: 'Oliver approved the hosting bill',
     logDetail: 'Receipt fingerprint matched · 0.30 GNOT is now ready to collect.',
     ruleBadge: 'Finance approval',
     ruleNote: 'Expenses need one finance approver (who can never be the payee) and a matching receipt fingerprint.',
@@ -322,7 +322,7 @@ export async function buildStory(): Promise<StoryData> {
     motion: { type: 'coin', from: 'reimbursements', to: 'cloudhost', tone: 'emerald', amount: 300_000n },
   })
 
-  // Scene 3: Budi asks 0.50 GNOT for Wulan → Wulan self-vote refused → Siti & Arif approve (2 of 3) → Wulan collects
+  // Scene 3: Marcus asks 0.50 GNOT for Sophie → Sophie self-vote refused → Elena & Lukas approve (2 of 3) → Sophie collects
   const milestone1Id = state.nextId.maintenance
   const milestone1Commitment = await commitmentFor('maintenance', milestone1Id, digest)
   state = stepSandbox(state, 'coordinator', {
@@ -332,7 +332,7 @@ export async function buildStory(): Promise<StoryData> {
     amount: 500_000n,
     hold: 20,
     commitment: milestone1Commitment,
-    memo: 'Q4 security audit milestone for Wulan',
+    memo: 'Q4 security audit milestone for Sophie',
   })
   pushStep({
     sceneIndex: 2,
@@ -341,10 +341,10 @@ export async function buildStory(): Promise<StoryData> {
     actor: 'coordinator',
     actorName: STORY_CAST.coordinator.name,
     lane: 'maintenance',
-    payeeId: 'wulan',
+    payeeId: 'sophie',
     amount: 500_000n,
-    caption: 'Budi requests 0.50 GNOT for Wulan’s audit milestone, setting aside half the fund while Maintenance approvers review it.',
-    logTitle: 'Budi requested an audit milestone for Wulan',
+    caption: 'Marcus requests 0.50 GNOT for Wulan’s audit milestone, setting aside half the fund while Maintenance approvers review it.',
+    logTitle: 'Marcus requested an audit milestone for Sophie',
     logDetail: '0.50 GNOT set aside · waiting for 2 of 3 approvals.',
     ruleBadge: '2 of 3 approvals',
     ruleNote: 'Maintenance milestones require two matching approver votes before funds unlock.',
@@ -367,13 +367,13 @@ export async function buildStory(): Promise<StoryData> {
     actor: 'reviewer3',
     actorName: STORY_CAST.reviewer3.name,
     lane: 'maintenance',
-    payeeId: 'wulan',
+    payeeId: 'sophie',
     amount: 500_000n,
-    caption: 'Wulan tries to approve her own milestone, and the rule blocks it immediately — no payee can approve their own payment.',
+    caption: 'Sophie tries to approve her own milestone, and the rule blocks it immediately — no payee can approve their own payment.',
     logTitle: 'Wulan’s self-approval was blocked',
     logDetail: selfVoteAttempt.error ?? 'A payee cannot approve their own milestone.',
     ruleBadge: 'Self-approval blocked',
-    ruleNote: 'Conflict-of-interest check: because Wulan is the payee, her approver seat is locked on this request.',
+    ruleNote: 'Conflict-of-interest check: because Sophie is the payee, her approver seat is locked on this request.',
     refused: true,
     refusalReason: selfVoteAttempt.error ?? 'A payee cannot approve their own milestone.',
     motion: { type: 'shake', target: 'maintenance', role: 'reviewer3', reason: 'Payees cannot approve their own payment' },
@@ -393,13 +393,13 @@ export async function buildStory(): Promise<StoryData> {
     actor: 'reviewer1',
     actorName: STORY_CAST.reviewer1.name,
     lane: 'maintenance',
-    payeeId: 'wulan',
+    payeeId: 'sophie',
     amount: 500_000n,
-    caption: 'Siti verifies the audit report and records the first approval (1 of 2 needed).',
-    logTitle: 'Siti approved the audit milestone (1 of 2)',
+    caption: 'Elena verifies the audit report and records the first approval (1 of 2 needed).',
+    logTitle: 'Elena approved the audit milestone (1 of 2)',
     logDetail: 'One more independent approval needed to release 0.50 GNOT.',
     ruleBadge: '1 of 2 approvals',
-    ruleNote: 'Siti is an eligible approver. One more vote from Arif will complete the 2-of-3 requirement.',
+    ruleNote: 'Elena is an eligible approver. One more vote from Lukas will complete the 2-of-3 requirement.',
     motion: { type: 'approve', role: 'reviewer1', lane: 'maintenance', progress: '1 of 2 approvals' },
   })
 
@@ -417,10 +417,10 @@ export async function buildStory(): Promise<StoryData> {
     actor: 'reviewer2',
     actorName: STORY_CAST.reviewer2.name,
     lane: 'maintenance',
-    payeeId: 'wulan',
+    payeeId: 'sophie',
     amount: 500_000n,
-    caption: 'Arif adds the second approval, reaching 2 of 3 approvals and unlocking 0.50 GNOT for Wulan.',
-    logTitle: 'Arif completed 2 of 3 approvals',
+    caption: 'Lukas adds the second approval, reaching 2 of 3 approvals and unlocking 0.50 GNOT for Sophie.',
+    logTitle: 'Lukas completed 2 of 3 approvals',
     logDetail: '0.50 GNOT moved from waiting for approval to ready to collect.',
     ruleBadge: '2 of 3 met',
     ruleNote: 'Two independent approvers agreed on the same receipt fingerprint, unlocking the payout.',
@@ -432,25 +432,25 @@ export async function buildStory(): Promise<StoryData> {
     lane: 'maintenance',
     id: milestone1Id,
   })
-  paidByPayee.wulan += 500_000n
+  paidByPayee.sophie += 500_000n
   pushStep({
     sceneIndex: 2,
     durationMs: 2200,
     kind: 'collect',
     actor: 'reviewer3',
-    actorName: STORY_PAYEES.wulan.name,
+    actorName: STORY_PAYEES.sophie.name,
     lane: 'maintenance',
-    payeeId: 'wulan',
+    payeeId: 'sophie',
     amount: 500_000n,
-    caption: 'Wulan collects 0.50 GNOT. Only 0.10 GNOT is free now, sitting right above the 0.10 GNOT emergency reserve.',
-    logTitle: 'Wulan collected 0.50 GNOT',
+    caption: 'Sophie collects 0.50 GNOT. Only 0.10 GNOT is free now, sitting right above the 0.10 GNOT emergency reserve.',
+    logTitle: 'Sophie collected 0.50 GNOT',
     logDetail: '0.80 GNOT paid so far · 0.10 GNOT free + 0.10 GNOT emergency reserve left.',
     ruleBadge: 'Payee collects',
     ruleNote: 'Total paid is now 0.80 GNOT. The remaining 0.20 GNOT is split evenly between free funds and the protected reserve.',
-    motion: { type: 'coin', from: 'maintenance', to: 'wulan', tone: 'emerald', amount: 500_000n },
+    motion: { type: 'coin', from: 'maintenance', to: 'sophie', tone: 'emerald', amount: 500_000n },
   })
 
-  // Scene 4: Dina tries a 0.20 GNOT expense → blocked by emergency reserve
+  // Scene 4: Hannah tries a 0.20 GNOT expense → blocked by emergency reserve
   const expense2Id = state.nextId.reimbursements
   const expense2Commitment = await commitmentFor('reimbursements', expense2Id, digest)
   const reserveSpendCheck = checkSandboxSpend(state, 'reimbursements', 200_000n)
@@ -473,7 +473,7 @@ export async function buildStory(): Promise<StoryData> {
     actorName: STORY_CAST.clerk.name,
     lane: 'reimbursements',
     amount: 200_000n,
-    caption: 'Dina tries a 0.20 GNOT expense, but the emergency reserve shield stops it — only 0.10 GNOT is free for ordinary teams.',
+    caption: 'Hannah tries a 0.20 GNOT expense, but the emergency reserve shield stops it — only 0.10 GNOT is free for ordinary teams.',
     logTitle: 'Dina’s 0.20 GNOT expense was blocked',
     logDetail: 'Emergency reserve protected · only 0.10 GNOT is free above the 0.10 GNOT cushion.',
     ruleBadge: 'Emergency reserve held',
@@ -484,7 +484,7 @@ export async function buildStory(): Promise<StoryData> {
     motion: { type: 'shake', target: 'reserve', role: 'clerk', reason: 'Emergency reserve protected (only 0.10 GNOT free)' },
   })
 
-  // Scene 5: Outage — Tari asks 0.125 GNOT → Hendra blocks duplicate → Tari refiles → review window passes → finalized → NetOps collects
+  // Scene 5: Outage — Emma asks 0.125 GNOT → Henrik blocks duplicate → Emma refiles → review window passes → finalized → NetOps collects
   const emergency1Id = state.nextId.optimistic
   const emergency1Commitment = await commitmentFor('optimistic', emergency1Id, digest)
   state = stepSandbox(state, 'proposer', {
@@ -505,8 +505,8 @@ export async function buildStory(): Promise<StoryData> {
     lane: 'optimistic',
     payeeId: 'netops',
     amount: 125_000n,
-    caption: 'Outage hits! Tari files a 0.125 GNOT emergency request — the Emergency team is allowed to draw on the protected reserve.',
-    logTitle: 'Tari filed an emergency request using the reserve',
+    caption: 'Outage hits! Emma files a 0.125 GNOT emergency request — the Emergency team is allowed to draw on the protected reserve.',
+    logTitle: 'Emma filed an emergency request using the reserve',
     logDetail: '0.125 GNOT set aside (0.025 GNOT drawn from emergency reserve) · review window opened.',
     ruleBadge: 'Reserve unlocked',
     ruleNote: 'Unlike ordinary teams, Emergency can draw into the 0.10 GNOT cushion when urgent incidents happen.',
@@ -528,8 +528,8 @@ export async function buildStory(): Promise<StoryData> {
     actorName: STORY_CAST.guardian.name,
     lane: 'optimistic',
     amount: 125_000n,
-    caption: 'Hendra spots a duplicate invoice during the review window and blocks it, returning all 0.125 GNOT straight back to the fund.',
-    logTitle: 'Hendra blocked the duplicate emergency request',
+    caption: 'Henrik spots a duplicate invoice during the review window and blocks it, returning all 0.125 GNOT straight back to the fund.',
+    logTitle: 'Henrik blocked the duplicate emergency request',
     logDetail: 'Guardian block during review window · 0.125 GNOT returned to the fund.',
     ruleBadge: 'Guardian block',
     ruleNote: 'During the short review window, any guardian can stop a bad or duplicate emergency request and restore the full balance.',
@@ -556,8 +556,8 @@ export async function buildStory(): Promise<StoryData> {
     lane: 'optimistic',
     payeeId: 'netops',
     amount: 125_000n,
-    caption: 'Tari files the clean 0.125 GNOT recovery request, starting a fresh review window for guardians to inspect.',
-    logTitle: 'Tari filed the verified outage recovery request',
+    caption: 'Emma files the clean 0.125 GNOT recovery request, starting a fresh review window for guardians to inspect.',
+    logTitle: 'Emma filed the verified outage recovery request',
     logDetail: '0.125 GNOT set aside from the emergency reserve · review window started.',
     ruleBadge: 'Fresh review window',
     ruleNote: 'Because Hendra’s block returned the full amount and period room, the clean request fits immediately.',

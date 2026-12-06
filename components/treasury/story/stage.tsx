@@ -244,7 +244,7 @@ export function StoryStage({
   const reimbursementItem = items.find((entry) => entry.lane === 'reimbursements')
   const emergencyItem = items.filter((entry) => entry.lane === 'optimistic').at(-1)
 
-  const payeeOrder: PayeeId[] = ['wulan', 'cloudhost', 'netops']
+  const payeeOrder: PayeeId[] = ['sophie', 'cloudhost', 'netops']
 
   return (
     <section
@@ -283,10 +283,10 @@ export function StoryStage({
         <div>
           <div className="story-vault-head">
             <div className="story-treasurer">
-              <Avatar address={STORY_CAST.sponsor.name} size={34} label="Nadia, Treasurer" />
+              <Avatar address={STORY_CAST.sponsor.name} size={34} label="Claire, Treasurer" />
               <div className="story-treasurer-meta">
                 <strong>Shared fund</strong>
-                <small>Nadia · Treasurer</small>
+                <small>Claire · Treasurer</small>
               </div>
             </div>
             <div className="story-vault-figures">
@@ -438,7 +438,7 @@ export function StoryStage({
           ) : maintenanceItem?.status === 'approved' ? (
             <div className="story-desk-status" data-tone="approved">
               <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
-              <span>{maintenanceItem.paid ? '0.50 GNOT paid to Wulan' : '0.50 GNOT ready for Wulan'}</span>
+              <span>{maintenanceItem.paid ? '0.50 GNOT paid to Sophie' : '0.50 GNOT ready for Sophie'}</span>
             </div>
           ) : null}
         </article>
@@ -569,7 +569,7 @@ export function StoryStage({
           {step.kind === 'veto' ? (
             <div className="story-desk-status" data-tone="blocked">
               <HugeiconsIcon icon={Shield01Icon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
-              <span>Hendra blocked duplicate · 0.125 GNOT returned.</span>
+              <span>Henrik blocked duplicate · 0.125 GNOT returned.</span>
             </div>
           ) : step.kind === 'window' || (emergencyItem?.status === 'reserved') ? (
             <div
