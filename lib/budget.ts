@@ -3,7 +3,7 @@ export const RPC_URL = 'https://rpc.onyx.testnets.gno.land'
 export const EXPLORER_URL = 'https://onyx.testnets.gno.land'
 export const ADENA_URL = 'https://www.adena.app/'
 export const FAUCET_URL = 'https://faucet.gno.land/'
-export const REPO_URL = 'https://github.com/astrorehan/shared-budget'
+export const REPO_URL = 'https://github.com/astrorehan/earmarked'
 export const SITE_URL = 'https://earmarked.space'
 export const DOCS_HOST = 'docs.earmarked.space'
 export const DOCS_URL = `https://${DOCS_HOST}`
@@ -496,9 +496,9 @@ export function isOfficialFund(release: Release, id: string) {
   return OFFICIAL_FUNDS.has(`${release}:${id}`)
 }
 
-/** The two release 5 showcases: Fund #2 still takes requests, Fund #1 ran its whole life and settled. */
+/** The two release 5 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse before judging. */
 export const SHOWCASES = {
-  live: { release: '5', program: '2' },
+  live: { release: '5', program: '3' },
   settled: { release: '5', program: '1' },
 } as const satisfies Record<string, { release: Release; program: string }>
 

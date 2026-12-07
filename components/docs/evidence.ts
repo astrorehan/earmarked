@@ -214,6 +214,17 @@ export const RECORDED = {
     { block: '1,670,690', hash: 'c0c36141b1318c3833a1e6a3b129f212840146ef7ec2e2363314a1d6b797bcfd' },
   ],
   v5AgentOpen: { block: '1,670,721', hash: '608ee251abe40e7e6f7f26f86b31bbba20ca31caca35cbb7f008697807ee7b2d' },
+  // Release 5 Program C (Fund #3): Program B's story again with 900,000-block holds, live through judging.
+  v5LiveAgentSettled: [
+    { block: '1,685,650', hash: 'ea5c0811d0212b01abf27d8991a75f1a77b056e2211fe19cbffdf12a2f6dae0e' },
+    { block: '1,685,682', hash: '09f6a90ce67e559ae261e5767150b9d6c0be574a39edb18145d7f6d61f0942c0' },
+    { block: '1,685,683', hash: 'a3cff10a9aeaa4efa3ec99fe566a95f7c500610ddef6b98b69da2d89329d2641' },
+  ],
+  v5LiveAgentVetoed: [
+    { block: '1,685,652', hash: '719821772f0d5ce6523b0f257bc10785a33db5cf21ab454d6afbad9b6936c23c' },
+    { block: '1,685,653', hash: '001256c564af37fdaa9de77f614bbde54b3f7e4920d2547b59c2decd8416e8e0' },
+  ],
+  v5LiveAgentOpen: { block: '1,685,684', hash: '05524fc3822992163a1c350ca4aa407c1ac2ca910bff3e532e0cc2bc989d0d63' },
 } satisfies Record<string, RecordedTx | RecordedTx[]>
 
 /** Read-only spending checks rendered by the v4 Treasury realm itself, at `:program/check/<lane>/<amount>`. */
@@ -222,13 +233,13 @@ export const LIVE_CHECKS = {
   emergency: explorerPath(V4.treasury, '1/check/emergency/150000'),
 }
 
-/** Read-only spending checks rendered by the live v5 Treasury realm on Program B (Fund #2). */
+/** Read-only spending checks rendered by the live v5 Treasury realm on Program C (Fund #3). */
 export const LIVE_CHECKS_V5 = {
-  earmarkedElsewhere: explorerPath(V5.treasury, '2/check/maintenance/300000'),
-  reserveFloor: explorerPath(V5.treasury, '2/check/maintenance/150000'),
-  reimbursementsPass: explorerPath(V5.treasury, '2/check/reimbursements/300000'),
-  emergencyPass: explorerPath(V5.treasury, '2/check/emergency/150000'),
-  agentItemCap: explorerPath(V5.treasury, '2/check/agent/80000'),
+  earmarkedElsewhere: explorerPath(V5.treasury, '3/check/maintenance/300000'),
+  reserveFloor: explorerPath(V5.treasury, '3/check/maintenance/150000'),
+  reimbursementsPass: explorerPath(V5.treasury, '3/check/reimbursements/300000'),
+  emergencyPass: explorerPath(V5.treasury, '3/check/emergency/150000'),
+  agentItemCap: explorerPath(V5.treasury, '3/check/agent/80000'),
 }
 
 export const LEDGERS = {
@@ -241,6 +252,8 @@ export const LEDGERS = {
   v5Program1: explorerPath(V5.treasury, '1'),
   v5Program2: explorerPath(V5.treasury, '2'),
   v5Program2Agent: explorerPath(V5.optimistic, '2/agent'),
+  v5Program3: explorerPath(V5.treasury, '3'),
+  v5Program3Agent: explorerPath(V5.optimistic, '3/agent'),
 }
 
 export const NETWORK = { chain: CHAIN_ID, rpc: `${RPC_URL}:443`, explorer: EXPLORER_URL }

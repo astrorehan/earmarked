@@ -4,7 +4,7 @@ Earmarked is a multi-policy treasury protocol for Gno.land. One Treasury realm (
 
 Release 5 is live on Onyx (`onyx-1`, deployed 7 December 2026 between blocks 1,670,512 and 1,670,597) under deployer and namespace `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`. Earlier releases (v1–v4) remain live on Onyx under `gno.land/{p,r}/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/...`. [Onyx deployments and evidence](ONYX.md)
 
-<!-- TODO(release-5-commit): pin the release 5 snapshot SHA after the release commit -->
+The deployed release 5 files are pinned to commit [`10b6968`](https://github.com/astrorehan/earmarked/tree/10b6968f163b8ab71c4b3b2bb07610c9202da6fe), the last commit that changed `contracts/` or `examples/`.
 
 - **Source verification:** `node scripts/verify-release-hashes.mjs` verifies all 13 release 5 `.gno` source files in the current checkout against the live Onyx deployment (`vm/qfile`, LF-normalized SHA-256; `gnomod.toml` differs only because the chain rewrites it). See [Release 5 source verification](ONYX.md#release-5-source-verification-lf-sha-256).
 

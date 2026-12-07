@@ -91,8 +91,8 @@ Keepers run the permissionless upkeep a fund needs. They matter more in release 
 Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`):
 
 ```bash
-npm run keeper -- --fund 2
-npm run keeper -- --fund 2 --fund 3 --release 5 --broadcast --watch 60
+npm run keeper -- --fund 3
+npm run keeper -- --fund 3 --fund 2 --release 5 --broadcast --watch 60
 ```
 
 It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve escalation deadlocks, execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
@@ -156,13 +156,13 @@ All `prepare_*` tools are non-destructive and never sign or broadcast. Before pr
 
 ## Example prompts
 
-In release 5 on Onyx, **Fund #2** is the live active showcase (Program B) and **Fund #1** is the settled showcase (Program A).
+In release 5 on Onyx, **Fund #3** is the live active showcase (Program C) and **Fund #1** is the settled showcase (Program A). Fund #2 (Program B) ran the same story first; its holds lapse around 13 December 2026.
 
-1. **Affordability check:** "Can the `reimbursements` team in Fund #2 afford 300,000 ugnot right now? If not, tell me the largest amount that fits and why."
-2. **Authority and to-do check:** "What can `g1...` do in Fund #2 on release 5 right now, and what actions are waiting on it?"
-3. **Prepare a spend with a decision record:** "Check if `agent` in Fund #2 (release 5) can spend 40,000 ugnot to `g1...` for the Q2 CI runner bill. If allowed, create a decision record digest with `prepare_evidence`, prepare the request, and give me the Adena sign link."
-4. **Receipt check before voting:** "Verify this base64 receipt and nonce against Fund #2, team `maintenance`, item #1. Tell me whether the SHA-256 commitment matches before preparing my approval."
-5. **Keeper round:** "Run a keeper round on Fund #2 (release 5) and give me sign links for every expired hold, ready settle, deadlock, or elapsed timelock."
+1. **Affordability check:** "Can the `reimbursements` team in Fund #3 afford 300,000 ugnot right now? If not, tell me the largest amount that fits and why."
+2. **Authority and to-do check:** "What can `g1...` do in Fund #3 on release 5 right now, and what actions are waiting on it?"
+3. **Prepare a spend with a decision record:** "Check if `agent` in Fund #3 (release 5) can spend 40,000 ugnot to `g1...` for the Q2 CI runner bill. If allowed, create a decision record digest with `prepare_evidence`, prepare the request, and give me the Adena sign link."
+4. **Receipt check before voting:** "Verify this base64 receipt and nonce against Fund #3, team `maintenance`, item #1. Tell me whether the SHA-256 commitment matches before preparing my approval."
+5. **Keeper round:** "Run a keeper round on Fund #3 (release 5) and give me sign links for every expired hold, ready settle, deadlock, or elapsed timelock."
 6. **Fund audit:** "Audit Fund #1 on release 5. Verify payouts on-chain and flag any split requests, repeated recipients, or end-of-period clusters for human review."
 
 ## Safety model

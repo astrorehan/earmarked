@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const v3Commit = "689b283921a6b97e5ecd91707ed7fa0cb568e794";
 const v4Commit = "7e8e96a4e430602140463dcac8311dc4d2efa899";
+const v5Commit = "10b6968f163b8ab71c4b3b2bb07610c9202da6fe";
 
 const v3Manifest = [
   ["contracts/budget/budget.gno", "5324a9c158b297c86da2bdec61235ffdc4f6ee881ef04554f0506fffa699c054"],
@@ -84,6 +85,7 @@ function verifySnapshot(commit, manifest) {
 }
 
 const failures = verifySnapshot(v3Commit, v3Manifest) + verifySnapshot(v4Commit, v4Manifest) +
+  verifySnapshot(v5Commit, v5Manifest) +
   verifyManifest("v5 checkout", v5Manifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
 
 if (failures > 0) {
@@ -92,5 +94,6 @@ if (failures > 0) {
 } else {
   console.log(`Verified ${v3Manifest.length} v3 files from ${v3Commit}.`);
   console.log(`Verified ${v4Manifest.length} v4 files from ${v4Commit}.`);
+  console.log(`Verified ${v5Manifest.length} v5 files from ${v5Commit}.`);
   console.log(`Verified ${v5Manifest.length} v5 files in the current checkout against the Onyx deployment.`);
 }

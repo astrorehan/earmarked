@@ -1571,19 +1571,18 @@ class ShowcaseRunner:
         self.evidence.save()
         return digest
 
-    def run_agent_lane(self, id_b: int) -> None:
+    def run_agent_lane(self, id_b: int, tag: str = "program_b", hold: str = "150000") -> None:
         """An AI agent with its own key spends from the "agent" earmark like a company card.
 
         The chain enforces the caps, a guardian can veto inside the challenge window, and any
         account can settle a proposal after the window ends.
         """
         sid = str(id_b)
-        hold = "150000"
 
         # a. A proposal inside every limit. A keeper settles it after the window; the payee withdraws.
         settled_memo = "Onyx RPC credits for the treasury monitor"
         settled_proof = self.agent_decision(
-            step_id="program_b.agent.propose_1",
+            step_id=f"{tag}.agent.propose_1",
             program_id=id_b,
             item=1,
             recipient_role="payee2",
@@ -1592,8 +1591,8 @@ class ShowcaseRunner:
             reason="Monthly RPC credits keep the fund monitor online. CheckSpend allows it and it is under the item cap.",
         )
         propose_1 = self.run_tx(
-            step_id="program_b.agent.propose_1",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.propose_1",
+            program_tag=tag,
             module="optimistic",
             func="Propose",
             role="agent",
@@ -1602,14 +1601,14 @@ class ShowcaseRunner:
 
         # b. An agent that ignores its own check (or is compromised) is still stopped by the chain.
         self.run_expected_sim_error(
-            step_id="program_b.agent.sim_over_item_cap",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.sim_over_item_cap",
+            program_tag=tag,
             module="optimistic",
             func="Propose",
             role="agent",
             call_args=[
                 sid, AGENT_LANE, self.addrs["payee1"], "80000", hold,
-                proof_digest("program_b", "agent-overspend", 0), "Laptop for the agent operator",
+                proof_digest(tag, "agent-overspend", 0), "Laptop for the agent operator",
             ],
             expected_error="item cap exceeded",
         )
@@ -1617,7 +1616,7 @@ class ShowcaseRunner:
         # c. A proposal that a guardian vetoes inside the challenge window.
         vetoed_memo = "Vendor prepayment, invoice to follow"
         vetoed_proof = self.agent_decision(
-            step_id="program_b.agent.propose_2",
+            step_id=f"{tag}.agent.propose_2",
             program_id=id_b,
             item=2,
             recipient_role="payee1",
@@ -1626,16 +1625,16 @@ class ShowcaseRunner:
             reason="The vendor asked for prepayment. CheckSpend allows it, but there is no invoice yet.",
         )
         self.run_tx(
-            step_id="program_b.agent.propose_2",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.propose_2",
+            program_tag=tag,
             module="optimistic",
             func="Propose",
             role="agent",
             call_args=[sid, AGENT_LANE, self.addrs["payee1"], "45000", hold, vetoed_proof, vetoed_memo],
         )
         self.run_tx(
-            step_id="program_b.agent.veto_2_guardian1",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.veto_2_guardian1",
+            program_tag=tag,
             module="optimistic",
             func="Veto",
             role="guardian1",
@@ -1643,23 +1642,23 @@ class ShowcaseRunner:
         )
 
         # d. After proposal 1's window ends, a keeper settles it and the payee withdraws.
-        if self.evidence.find_completed_step("program_b.agent.settle_1_keeper", self.paths["optimistic"]) is None:
+        if self.evidence.find_completed_step(f"{tag}.agent.settle_1_keeper", self.paths["optimistic"]) is None:
             height = propose_1.get("block_height")
             if height:
                 self.client.wait_for_block(int(height) + AGENT_CHALLENGE_BLOCKS + 1)
             elif self.client.dry_run:
                 print(f"  [wait]      poll RPC /status latest_block_height >= <propose height + {AGENT_CHALLENGE_BLOCKS + 1}>")
         self.run_tx(
-            step_id="program_b.agent.settle_1_keeper",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.settle_1_keeper",
+            program_tag=tag,
             module="optimistic",
             func="Settle",
             role="keeper",
             call_args=[sid, AGENT_LANE, "1"],
         )
         self.run_tx(
-            step_id="program_b.agent.withdraw_1_payee2",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.withdraw_1_payee2",
+            program_tag=tag,
             module="treasury",
             func="Withdraw",
             role="payee2",
@@ -1669,7 +1668,7 @@ class ShowcaseRunner:
         # e. A proposal left open. Once its window ends, settling it is a duty any keeper can pick up.
         open_memo = "Testnet faucet refill for the builder workshop"
         open_proof = self.agent_decision(
-            step_id="program_b.agent.propose_3",
+            step_id=f"{tag}.agent.propose_3",
             program_id=id_b,
             item=3,
             recipient_role="payee1",
@@ -1678,8 +1677,8 @@ class ShowcaseRunner:
             reason="The workshop faucet is empty. CheckSpend allows it and the period still has room.",
         )
         self.run_tx(
-            step_id="program_b.agent.propose_3",
-            program_tag="program_b",
+            step_id=f"{tag}.agent.propose_3",
+            program_tag=tag,
             module="optimistic",
             func="Propose",
             role="agent",
@@ -2108,7 +2107,14 @@ class ShowcaseRunner:
             raise OnyxError(f"Program A final assertions failed:\n{msg}")
         print(f"[verify] Program A: ALL {len(checks)} assertions PASSED!")
 
-    def run_program_b(self, id_a: int) -> int:
+    def run_program_b(
+        self,
+        id_a: int,
+        tag: str = "program_b",
+        schedule: tuple[str, str, str] = ("200000", "800000", "200000"),
+        hold: str = "150000",
+        title: str = "Gno Ecosystem Q1 Earmarked Grant",
+    ) -> int:
         print("\n============================================================")
         print("Program B: Live ACTIVE Showcase for Judges")
         print("============================================================")
@@ -2116,27 +2122,27 @@ class ShowcaseRunner:
 
         # 1. CreateProgram with long horizon (~18+ days on Onyx)
         create_entry = self.run_tx(
-            step_id="program_b.create",
-            program_tag="program_b",
+            step_id=f"{tag}.create",
+            program_tag=tag,
             module="treasury",
             func="CreateProgram",
             role="sponsor",
             call_args=[
-                "Gno Ecosystem Q1 Earmarked Grant",
+                title,
                 "",         # asset -> ugnot
                 "100000",   # reserveFloor
-                "200000",   # periodBlocks
-                "800000",   # issueBlocks
-                "200000",   # maxHold
+                schedule[0],  # periodBlocks
+                schedule[1],  # issueBlocks
+                schedule[2],  # maxHold
                 "10",       # govDelay
             ],
         )
-        id_b = self.resolve_program_id("program_b", create_entry, dry_default=id_a + 1)
-        self.evidence.data["programs"]["program_b"] = {
-            **self.evidence.data["programs"].get("program_b", {}),
+        id_b = self.resolve_program_id(tag, create_entry, dry_default=id_a + 1)
+        self.evidence.data["programs"][tag] = {
+            **self.evidence.data["programs"].get(tag, {}),
             "id": id_b,
             "pkgpath": self.paths["treasury"],
-            "title": "Gno Ecosystem Q1 Earmarked Grant",
+            "title": title,
             "status_goal": "active",
         }
         self.evidence.save()
@@ -2151,8 +2157,8 @@ class ShowcaseRunner:
             (AGENT_LANE, "optimistic", str(AGENT_PERIOD_CAP), str(AGENT_ITEM_CAP), "false"),
         ):
             self.run_tx(
-                step_id=f"program_b.add_policy.{lane}",
-                program_tag="program_b",
+                step_id=f"{tag}.add_policy.{lane}",
+                program_tag=tag,
                 module="treasury",
                 func="AddPolicy",
                 role="sponsor",
@@ -2161,24 +2167,24 @@ class ShowcaseRunner:
 
         # 3. Configure all 4 policy realms
         self.run_tx(
-            step_id="program_b.configure.maintenance",
-            program_tag="program_b",
+            step_id=f"{tag}.configure.maintenance",
+            program_tag=tag,
             module="maintenance",
             func="Configure",
             role="sponsor",
             call_args=[sid, "maintenance", self.addrs["coordinator"], reviewers_csv, "2"],
         )
         self.run_tx(
-            step_id="program_b.configure.reimbursements",
-            program_tag="program_b",
+            step_id=f"{tag}.configure.reimbursements",
+            program_tag=tag,
             module="reimbursements",
             func="Configure",
             role="sponsor",
             call_args=[sid, "reimbursements", self.addrs["clerk"], self.addrs["finance"]],
         )
         self.run_tx(
-            step_id="program_b.configure.operations",
-            program_tag="program_b",
+            step_id=f"{tag}.configure.operations",
+            program_tag=tag,
             module="escalation",
             func="Configure",
             role="sponsor",
@@ -2189,8 +2195,8 @@ class ShowcaseRunner:
             ],
         )
         self.run_tx(
-            step_id="program_b.configure.emergency",
-            program_tag="program_b",
+            step_id=f"{tag}.configure.emergency",
+            program_tag=tag,
             module="optimistic",
             func="Configure",
             role="sponsor",
@@ -2200,8 +2206,8 @@ class ShowcaseRunner:
             ],
         )
         self.run_tx(
-            step_id="program_b.configure.agent",
-            program_tag="program_b",
+            step_id=f"{tag}.configure.agent",
+            program_tag=tag,
             module="optimistic",
             func="Configure",
             role="sponsor",
@@ -2214,8 +2220,8 @@ class ShowcaseRunner:
 
         # 4. General funding (800,000) + earmarks for reimbursements (400,000) and the agent (150,000)
         self.run_tx(
-            step_id="program_b.open",
-            program_tag="program_b",
+            step_id=f"{tag}.open",
+            program_tag=tag,
             module="treasury",
             func="Open",
             role="sponsor",
@@ -2223,8 +2229,8 @@ class ShowcaseRunner:
             send="800000ugnot",
         )
         self.run_tx(
-            step_id="program_b.fund_earmark_reimbursements",
-            program_tag="program_b",
+            step_id=f"{tag}.fund_earmark_reimbursements",
+            program_tag=tag,
             module="treasury",
             func="Fund",
             role="donor",
@@ -2232,8 +2238,8 @@ class ShowcaseRunner:
             send="400000ugnot",
         )
         self.run_tx(
-            step_id="program_b.fund_earmark_agent",
-            program_tag="program_b",
+            step_id=f"{tag}.fund_earmark_agent",
+            program_tag=tag,
             module="treasury",
             func="Fund",
             role="donor",
@@ -2247,83 +2253,83 @@ class ShowcaseRunner:
         #    - operations (escalation): 120,000 (Tier 3, from general), finance officer voted, awaiting 2 reviewers
         #    - emergency (optimistic): 180,000 (from general), in 50,000-block challenge window
         #    Resulting free funds: general=200,000 (100k free + 100k floor), reimbursements earmark=250,000
-        b_maint_proof = proof_digest("program_b", "maintenance", 1)
+        b_maint_proof = proof_digest(tag, "maintenance", 1)
         b_maint_ev = evidence_commitment(id_b, "maintenance", 1, b_maint_proof)
         self.run_tx(
-            step_id="program_b.maintenance.submit_1",
-            program_tag="program_b",
+            step_id=f"{tag}.maintenance.submit_1",
+            program_tag=tag,
             module="maintenance",
             func="SubmitMilestone",
             role="coordinator",
             call_args=[
                 sid, "maintenance", self.addrs["payee1"],
-                "300000", "150000", b_maint_proof, "Validator telemetry and audit",
+                "300000", hold, b_maint_proof, "Validator telemetry and audit",
             ],
         )
         self.run_tx(
-            step_id="program_b.maintenance.vote_1_reviewer1",
-            program_tag="program_b",
+            step_id=f"{tag}.maintenance.vote_1_reviewer1",
+            program_tag=tag,
             module="maintenance",
             func="Vote",
             role="reviewer1",
             call_args=[sid, "maintenance", "1", b_maint_ev, "true"],
         )
 
-        b_reimb_proof = proof_digest("program_b", "reimbursements", 1)
+        b_reimb_proof = proof_digest(tag, "reimbursements", 1)
         self.run_tx(
-            step_id="program_b.reimbursements.submit_1",
-            program_tag="program_b",
+            step_id=f"{tag}.reimbursements.submit_1",
+            program_tag=tag,
             module="reimbursements",
             func="SubmitExpense",
             role="clerk",
             call_args=[
                 sid, "reimbursements", self.addrs["payee1"],
-                "150000", "150000", b_reimb_proof, "Onyx RPC and indexer hosting",
+                "150000", hold, b_reimb_proof, "Onyx RPC and indexer hosting",
             ],
         )
 
-        b_ops_proof = proof_digest("program_b", "operations", 1)
+        b_ops_proof = proof_digest(tag, "operations", 1)
         b_ops_ev = evidence_commitment(id_b, "operations", 1, b_ops_proof)
         self.run_tx(
-            step_id="program_b.operations.submit_1",
-            program_tag="program_b",
+            step_id=f"{tag}.operations.submit_1",
+            program_tag=tag,
             module="escalation",
             func="Submit",
             role="requester",
             call_args=[
                 sid, "operations", self.addrs["payee2"],
-                "120000", "150000", b_ops_proof, "Core infra vendor retainer",
+                "120000", hold, b_ops_proof, "Core infra vendor retainer",
             ],
         )
         self.run_tx(
-            step_id="program_b.operations.review_1_finance",
-            program_tag="program_b",
+            step_id=f"{tag}.operations.review_1_finance",
+            program_tag=tag,
             module="escalation",
             func="Review",
             role="finance",
             call_args=[sid, "operations", "1", b_ops_ev, "true"],
         )
 
-        b_emerg_proof = proof_digest("program_b", "emergency", 1)
+        b_emerg_proof = proof_digest(tag, "emergency", 1)
         self.run_tx(
-            step_id="program_b.emergency.propose_1",
-            program_tag="program_b",
+            step_id=f"{tag}.emergency.propose_1",
+            program_tag=tag,
             module="optimistic",
             func="Propose",
             role="proposer",
             call_args=[
                 sid, "emergency", self.addrs["payee1"],
-                "180000", "150000", b_emerg_proof, "Hotfix incident response reserve",
+                "180000", hold, b_emerg_proof, "Hotfix incident response reserve",
             ],
         )
 
         # 6. The AI agent lane: settled, refused, vetoed and open proposals
-        self.run_agent_lane(id_b)
+        self.run_agent_lane(id_b, tag, hold)
 
-        self.verify_program_b(id_b)
+        self.verify_program_b(id_b, tag)
         return id_b
 
-    def verify_program_b(self, id_b: int) -> None:
+    def verify_program_b(self, id_b: int, tag: str = "program_b") -> None:
         treasury = self.paths["treasury"]
         if self.client.dry_run:
             print(f"\n[verify] Program B read-only checks:")
@@ -2378,7 +2384,7 @@ class ShowcaseRunner:
             ("ProgramB.CheckSpend(emerg, 150k) == Allowed", chk_emerg["Allowed"] is True, chk_emerg["Allowed"], True),
         ]
         failures = [c for c in checks if not c[1]]
-        self.evidence.data["assertions"]["program_b"] = {
+        self.evidence.data["assertions"][tag] = {
             "passed": len(failures) == 0,
             "checks": [
                 {"name": name, "ok": ok, "actual": actual, "expected": expected}
@@ -2397,8 +2403,40 @@ class ShowcaseRunner:
         self.evidence.save()
         if failures:
             msg = "\n".join(f"  FAIL {n}: actual={a!r}, expected={e!r}" for n, _, a, e in failures)
-            raise OnyxError(f"Program B live assertions failed:\n{msg}")
-        print(f"[verify] Program B: ALL {len(checks)} live assertions PASSED!")
+            raise OnyxError(f"{tag} live assertions failed:\n{msg}")
+        print(f"[verify] {tag}: ALL {len(checks)} live assertions PASSED!")
+
+    def live_urls(self, id_b: int) -> dict[str, str]:
+        g = self.client.gnoweb
+        t = self.paths["treasury"]
+        m = self.paths["maintenance"]
+        r = self.paths["reimbursements"]
+        e = self.paths["escalation"]
+        o = self.paths["optimistic"]
+        donor = self.addrs["donor"]
+        sponsor = self.addrs["sponsor"]
+        return {
+            "program": gnoweb_url(g, t, f"{id_b}"),
+            "donor_receipt_donor": gnoweb_url(g, t, f"{id_b}/donor/{donor}"),
+            "donor_receipt_sponsor": gnoweb_url(g, t, f"{id_b}/donor/{sponsor}"),
+            "earmark_reimbursements": gnoweb_url(g, t, f"{id_b}/earmark/reimbursements"),
+            "earmark_general": gnoweb_url(g, t, f"{id_b}/earmark/general"),
+            "check_maintenance_earmarked_elsewhere": gnoweb_url(g, t, f"{id_b}/check/maintenance/300000"),
+            "check_maintenance_reserve_floor": gnoweb_url(g, t, f"{id_b}/check/maintenance/150000"),
+            "check_reimbursements_pass": gnoweb_url(g, t, f"{id_b}/check/reimbursements/300000"),
+            "check_emergency_floor_breach_pass": gnoweb_url(g, t, f"{id_b}/check/emergency/150000"),
+            "maintenance_pending_item": gnoweb_url(g, m, f"{id_b}/maintenance/1"),
+            "reimbursements_pending_item": gnoweb_url(g, r, f"{id_b}/reimbursements/1"),
+            "operations_lane": gnoweb_url(g, e, f"{id_b}/operations"),
+            "operations_pending_item": gnoweb_url(g, e, f"{id_b}/operations/1"),
+            "emergency_pending_item": gnoweb_url(g, o, f"{id_b}/emergency/1"),
+            "agent_lane": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}"),
+            "agent_settled_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/1"),
+            "agent_vetoed_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/2"),
+            "agent_open_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/3"),
+            "earmark_agent": gnoweb_url(g, t, f"{id_b}/earmark/{AGENT_LANE}"),
+            "check_agent_item_cap": gnoweb_url(g, t, f"{id_b}/check/{AGENT_LANE}/80000"),
+        }
 
     def build_urls(self, id_a: int, id_b: int) -> dict[str, Any]:
         g = self.client.gnoweb
@@ -2422,28 +2460,7 @@ class ShowcaseRunner:
                 "operations_tier2_item": gnoweb_url(g, e, f"{id_a}/operations/1"),
                 "operations_tier3_item": gnoweb_url(g, e, f"{id_a}/operations/2"),
             },
-            "program_b": {
-                "program": gnoweb_url(g, t, f"{id_b}"),
-                "donor_receipt_donor": gnoweb_url(g, t, f"{id_b}/donor/{donor}"),
-                "donor_receipt_sponsor": gnoweb_url(g, t, f"{id_b}/donor/{sponsor}"),
-                "earmark_reimbursements": gnoweb_url(g, t, f"{id_b}/earmark/reimbursements"),
-                "earmark_general": gnoweb_url(g, t, f"{id_b}/earmark/general"),
-                "check_maintenance_earmarked_elsewhere": gnoweb_url(g, t, f"{id_b}/check/maintenance/300000"),
-                "check_maintenance_reserve_floor": gnoweb_url(g, t, f"{id_b}/check/maintenance/150000"),
-                "check_reimbursements_pass": gnoweb_url(g, t, f"{id_b}/check/reimbursements/300000"),
-                "check_emergency_floor_breach_pass": gnoweb_url(g, t, f"{id_b}/check/emergency/150000"),
-                "maintenance_pending_item": gnoweb_url(g, m, f"{id_b}/maintenance/1"),
-                "reimbursements_pending_item": gnoweb_url(g, r, f"{id_b}/reimbursements/1"),
-                "operations_lane": gnoweb_url(g, e, f"{id_b}/operations"),
-                "operations_pending_item": gnoweb_url(g, e, f"{id_b}/operations/1"),
-                "emergency_pending_item": gnoweb_url(g, o, f"{id_b}/emergency/1"),
-                "agent_lane": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}"),
-                "agent_settled_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/1"),
-                "agent_vetoed_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/2"),
-                "agent_open_item": gnoweb_url(g, o, f"{id_b}/{AGENT_LANE}/3"),
-                "earmark_agent": gnoweb_url(g, t, f"{id_b}/earmark/{AGENT_LANE}"),
-                "check_agent_item_cap": gnoweb_url(g, t, f"{id_b}/check/{AGENT_LANE}/80000"),
-            },
+            "program_b": self.live_urls(id_b),
         }
 
 
@@ -2511,6 +2528,50 @@ def cmd_showcase(client: OnyxClient, args: argparse.Namespace) -> int:
 
     if not client.dry_run:
         print(f"\nEvidence written to {evidence_path}")
+    return 0
+
+
+def cmd_live_showcase(client: OnyxClient, args: argparse.Namespace) -> int:
+    """Runs one more copy of the live Program B story under a new evidence tag.
+
+    Program B's pending requests lapse after its hold window, so a fresh copy with longer
+    schedules keeps a live fund in front of judges without touching the deployed packages.
+    """
+    paths = load_package_paths(include_examples=False)
+    existing_keys = client.list_keys()
+    addrs: dict[str, str] = {}
+    for spec in SHOWCASE_ACCOUNTS:
+        if spec.key not in existing_keys and not client.dry_run:
+            raise OnyxError(f"Missing showcase key {spec.key} (run `accounts` first)")
+        addrs[spec.role] = existing_keys.get(spec.key, f"<addr:{spec.key}>")
+    if not client.dry_run:
+        for name in ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation"):
+            meta = client.query_pkg_meta(paths[name])
+            if str(meta.get("status", "")).lower() != "live":
+                raise OnyxError(f"Package {name} ({paths[name]}) is not live")
+    if int(args.hold_blocks) > int(args.max_hold):
+        raise OnyxError("--hold-blocks must not exceed --max-hold")
+    evidence = EvidenceStore(
+        Path(args.evidence),
+        rpc=client.rpc,
+        chain_id=client.chain_id,
+        gnoweb=client.gnoweb,
+        dry_run=client.dry_run,
+    )
+    id_a = int(evidence.data.get("programs", {}).get("program_a", {}).get("id") or 1)
+    runner = ShowcaseRunner(client, evidence, paths, addrs)
+    program_id = runner.run_program_b(
+        id_a,
+        tag=args.tag,
+        schedule=(str(args.period_blocks), str(args.issue_blocks), str(args.max_hold)),
+        hold=str(args.hold_blocks),
+        title=args.title,
+    )
+    evidence.data.setdefault("urls", {})[args.tag] = runner.live_urls(program_id)
+    evidence.save()
+    print(f"\n[{args.tag}] Fund #{program_id}")
+    for k, v in evidence.data["urls"][args.tag].items():
+        print(f"  {k:<38} {v}")
     return 0
 
 
@@ -2663,6 +2724,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_show = sub.add_parser("showcase", parents=[sub_common], help="Run release 5 showcase Programs A & B and record docs/evidence/release-5.json")
     p_show.add_argument("--reset-evidence", action="store_true", help="Ignore/delete existing evidence JSON and start fresh")
 
+    p_live = sub.add_parser("live-showcase", parents=[sub_common], help="Run another copy of the live Program B story with longer schedules")
+    p_live.add_argument("--tag", default="program_c", help="Evidence tag for the new program (default: program_c)")
+    p_live.add_argument("--title", default="Gno Ecosystem Q1 Earmarked Grant")
+    p_live.add_argument("--period-blocks", type=int, default=1_000_000)
+    p_live.add_argument("--issue-blocks", type=int, default=3_000_000)
+    p_live.add_argument("--max-hold", type=int, default=1_000_000)
+    p_live.add_argument("--hold-blocks", type=int, default=900_000, help="Hold for each pending request (default: 900,000 blocks)")
+
     p_stat = sub.add_parser("status", parents=[sub_common], help="Show account balances, package statuses, and evidence summary")
     p_stat.add_argument("--default-gnot", type=float, default=5.0)
     p_stat.add_argument("--high-gnot", type=float, default=10.0)
@@ -2694,6 +2763,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_deploy(client, args)
         if args.command == "showcase":
             return cmd_showcase(client, args)
+        if args.command == "live-showcase":
+            return cmd_live_showcase(client, args)
         if args.command == "status":
             return cmd_status(client, args)
         parser.error(f"Unknown command: {args.command}")

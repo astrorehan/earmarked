@@ -51,7 +51,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. Start with the live release 5 [Fund #2](${programURL('5', '2')}), which shows per-team earmark buckets and donor receipts. Older programs such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
+            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. Start with the live release 5 [Fund #3](${programURL('5', '3')}), which shows per-team earmark buckets and donor receipts. Older programs such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
           },
           {
             kind: 'list',
@@ -64,7 +64,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'note',
-            text: `The workspace link carries the program and the release, for example [\`program=2&release=5\`](${programURL('5', '2')}) for the live release 5 showcase (Program B), [\`program=1&release=5\`](${programURL('5', '1')}) for the settled release 5 showcase (Program A), or [\`program=1&release=4\`](${programURL('4', '1')}) for the v4 suite.`,
+            text: `The workspace link carries the program and the release, for example [\`program=3&release=5\`](${programURL('5', '3')}) for the live release 5 showcase (Program C), [\`program=1&release=5\`](${programURL('5', '1')}) for the settled release 5 showcase (Program A), or [\`program=1&release=4\`](${programURL('4', '1')}) for the v4 suite.`,
           },
         ],
       },
@@ -81,7 +81,7 @@ export const CHAPTERS: Chapter[] = [
             items: [
               'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from Onyx at the current block.',
               '**Copy this check** copies a link with the team and the amount. Whoever opens it sees the same question.',
-              `Without the app, the realm answers too: [\`treasury/v5:2/check/maintenance/300000\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Release 5 also returns \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the v4 route [\`treasury/v4:1/check/reimbursements/150000\`](${LIVE_CHECKS.reimbursements}) still works.`,
+              `Without the app, the realm answers too: [\`treasury/v5:3/check/maintenance/300000\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Release 5 also returns \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the v4 route [\`treasury/v4:1/check/reimbursements/150000\`](${LIVE_CHECKS.reimbursements}) still works.`,
             ],
           },
           {
@@ -721,7 +721,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'With the local stdio server, an AI agent can hold its own `gnokey` key as a bounded proposer on an optimistic team. In the live release 5 showcase (`scripts/onyx_release5.py`, `run_agent_lane` and `agent_decision`), Program B (Fund #2) includes an `agent` team running `optimistic/v5` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (`guardian1` and `guardian2`).',
+            text: 'With the local stdio server, an AI agent can hold its own `gnokey` key as a bounded proposer on an optimistic team. In the live release 5 showcase (`scripts/onyx_release5.py`, `run_agent_lane` and `agent_decision`), Program C (Fund #3) includes an `agent` team running `optimistic/v5` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (`guardian1` and `guardian2`).',
           },
           {
             kind: 'p',
@@ -814,13 +814,17 @@ export const CHAPTERS: Chapter[] = [
               ],
               [
                 `[v5 Program #2 · Program B](${LEDGERS.v5Program2}) ([workspace](${programURL('5', '2')}))`,
-                `Live active (15 assertions passed). Holds four human policy lanes (\`maintenance\`, \`reimbursements\`, \`operations\`, priority \`emergency\`) plus the [\`agent\`](${LEDGERS.v5Program2Agent}) team (150,000 earmark backed at 73%, 110,000 of 150,000; 50,000 item cap; 30-block guardian window): item 1 settled by a keeper and withdrawn (${RECORDED.v5AgentSettled.map(txLink).join(', ')}), item 2 vetoed by guardian1 (${txLink(RECORDED.v5AgentVetoed[1])}), item 3 open for keepers (${txLink(RECORDED.v5AgentOpen)}), and an 80,000 simulation refused with \`item cap exceeded\`.`,
+                `Recorded first (15 assertions passed), with 150,000-block holds that lapse around block 1,820,700, about 13 December 2026. It holds four human policy lanes (\`maintenance\`, \`reimbursements\`, \`operations\`, priority \`emergency\`) plus the [\`agent\`](${LEDGERS.v5Program2Agent}) team (150,000 earmark backed at 73%, 110,000 of 150,000; 50,000 item cap; 30-block guardian window): item 1 settled by a keeper and withdrawn (${RECORDED.v5AgentSettled.map(txLink).join(', ')}), item 2 vetoed by guardian1 (${txLink(RECORDED.v5AgentVetoed[1])}), item 3 open for keepers (${txLink(RECORDED.v5AgentOpen)}), and an 80,000 simulation refused with \`item cap exceeded\`.`,
+              ],
+              [
+                `[v5 Program #3 · Program C](${LEDGERS.v5Program3}) ([workspace](${programURL('5', '3')}))`,
+                `Live active, the fund to try (15 assertions passed). The same story as Program B with 900,000-block holds. Holds four human policy lanes (\`maintenance\`, \`reimbursements\`, \`operations\`, priority \`emergency\`) plus the [\`agent\`](${LEDGERS.v5Program3Agent}) team (150,000 earmark backed at 73%, 110,000 of 150,000; 50,000 item cap; 30-block guardian window): item 1 settled by a keeper and withdrawn (${RECORDED.v5LiveAgentSettled.map(txLink).join(', ')}), item 2 vetoed by guardian1 (${txLink(RECORDED.v5LiveAgentVetoed[1])}), item 3 open for keepers (${txLink(RECORDED.v5LiveAgentOpen)}), and an 80,000 simulation refused with \`item cap exceeded\`.`,
               ],
             ],
           },
           {
             kind: 'p',
-            text: `Live release 5 \`CheckSpend\` routes on Program B (Fund #2): [Maintenance 300k](${LIVE_CHECKS_V5.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V5.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V5.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V5.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V5.agentItemCap}) (\`item_cap\`, max 50,000).`,
+            text: `Live release 5 \`CheckSpend\` routes on Program C (Fund #3): [Maintenance 300k](${LIVE_CHECKS_V5.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V5.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V5.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V5.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V5.agentItemCap}) (\`item_cap\`, max 50,000).`,
           },
           {
             kind: 'table',
@@ -902,12 +906,12 @@ export const CHAPTERS: Chapter[] = [
               `TREASURY_V5=${V5.treasury}`,
               `TREASURY_V4=${V4.treasury}`,
               '',
-              '# Live release 5 queries (Program B is fund 2; Program A is fund 1)',
-              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2" vm/qrender',
-              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2/check/agent/80000" vm/qrender',
-              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2/earmark/agent" vm/qrender',
-              'gnokey query -remote "$RPC" -data "$TREASURY_V5.CheckSpend(2, \\"agent\\", 80000)" vm/qeval',
-              'gnokey query -remote "$RPC" -data "$TREASURY_V5.GetBucket(2, \\"agent\\")" vm/qeval',
+              '# Live release 5 queries (Program C is fund 3; Program A is fund 1)',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:3" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:3/check/agent/80000" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:3/earmark/agent" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5.CheckSpend(3, \\"agent\\", 80000)" vm/qeval',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5.GetBucket(3, \\"agent\\")" vm/qeval',
               'gnokey query -remote "$RPC" -data "$TREASURY_V5.GetProgram(1).Status" vm/qeval',
               '',
               '# Historical live v4 queries',
@@ -919,7 +923,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: `The source lives at [astrorehan/shared-budget](${REPO_URL}). [\`docs/ONYX.md\`](${repoFile('docs/ONYX.md')}) lists every deployment and recorded transaction.`,
+            text: `The source lives at [astrorehan/earmarked](${REPO_URL}). [\`docs/ONYX.md\`](${repoFile('docs/ONYX.md')}) lists every deployment and recorded transaction.`,
           },
         ],
       },

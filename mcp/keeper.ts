@@ -5,9 +5,9 @@
 // prints sign links (no key), simulates them with a local gnokey key, or
 // broadcasts them with --broadcast. The key never leaves this machine.
 //
-//   npm run keeper -- --fund 2
-//   npm run keeper -- --fund 2 --fund 3 --broadcast
-//   npm run keeper -- --fund 2 --broadcast --watch 60
+//   npm run keeper -- --fund 3
+//   npm run keeper -- --fund 3 --fund 2 --broadcast
+//   npm run keeper -- --fund 3 --broadcast --watch 60
 //
 // Environment (only needed to simulate or broadcast):
 //   EARMARKED_AGENT_KEY            gnokey key name, for example earmarked-keeper

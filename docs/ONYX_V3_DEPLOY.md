@@ -1,6 +1,6 @@
 # Historical v3 deployment on Onyx (`onyx-1`)
 
-This runbook describes the v3 showcase. Its package paths correspond to the pinned v3 source. [v3 source snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [Current Onyx evidence](ONYX.md) · [Public release verification](release-verification.md)
+This runbook describes the v3 showcase. Its package paths correspond to the pinned v3 source. [v3 source snapshot](https://github.com/astrorehan/earmarked/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [Current Onyx evidence](ONYX.md) · [Public release verification](release-verification.md)
 
 > Deploy packages in **strict dependency order** and wait until `vm/qpkgmeta_json` reports `"status": "live"` before broadcasting dependent realms.
 

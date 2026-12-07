@@ -112,7 +112,7 @@ test('every recorded transaction matches its block in docs/ONYX.md', () => {
     assert.ok(onyx.includes(`[${block}](${transactionLink(hash)})`), `${block} ${hash}`)
   }
   for (const url of Object.values(LIVE_CHECKS)) assert.match(url, /treasury\/v4:1\/check\/[a-z]+\/150000$/)
-  for (const url of Object.values(LIVE_CHECKS_V5)) assert.match(url, /treasury\/v5:2\/check\/[a-z]+\/[0-9]+$/)
+  for (const url of Object.values(LIVE_CHECKS_V5)) assert.match(url, /treasury\/v5:3\/check\/[a-z]+\/[0-9]+$/)
 })
 
 test('search keeps sections holding every word, case- and apostrophe-insensitive', () => {
