@@ -1,4 +1,4 @@
-import { formatGnot, isPositiveInt64, parseGnotToUgnot, type Policy, type Program, type SpendCheckResult, type SpendConstraint } from './budget'
+import { formatGnot, isExitWindowOpen, isPositiveInt64, parseGnotToUgnot, programPolicies, type Policy, type Program, type SpendCheckResult, type SpendConstraint } from './budget'
 
 export const EMERGENCY_RESERVE = 100_000n
 
@@ -7,6 +7,10 @@ export const SPEND_LIMITS = {
   period_cap: { label: 'Period budget left', error: 'period cap exceeded' },
   shared_balance: { label: 'Shared funds left', error: 'shared balance exceeded' },
   reserve_floor: { label: 'After reserve floor', error: 'reserve floor protected' },
+  earmarked_elsewhere: { label: 'Available for this team', error: 'funds are earmarked for another lane' },
+  lane_frozen: { label: 'Team status', error: 'lane is frozen' },
+  lane_retired: { label: 'Team status', error: 'lane is retired' },
+  exit_window: { label: 'Team status', error: 'lane is in its exit window' },
 } as const
 
 export type SpendLimitCopy = Record<SpendConstraint, { label: string; error: string }>
@@ -16,6 +20,10 @@ export const PLAIN_SPEND_LIMITS: SpendLimitCopy = {
   period_cap: { label: 'Budget per period', error: 'Exceeds this team’s budget per period.' },
   shared_balance: { label: 'Shared fund left', error: 'Not enough funds left in the shared fund.' },
   reserve_floor: { label: 'After emergency reserve', error: 'Emergency reserve is protected for ordinary teams.' },
+  earmarked_elsewhere: { label: 'Available for this team', error: 'The fund has the money, but it is earmarked for other teams.' },
+  lane_frozen: { label: 'Team status', error: 'This team is frozen and cannot take new requests right now.' },
+  lane_retired: { label: 'Team status', error: 'This team is retired and no longer accepts new requests.' },
+  exit_window: { label: 'Team status', error: 'This team is paused while a limit change is queued. New requests wait until someone applies the change or the treasurer cancels it. Earmark donors can take their share back meanwhile.' },
 }
 
 /** Formats a ugnot amount as plain GNOT input text with no commas or unit suffix. */
@@ -84,9 +92,84 @@ export function evaluateSpend({
   }
 }
 
-export type SpendCheck = ReturnType<typeof evaluateSpend>
+export type SpendCheck = ReturnType<typeof evaluateSpend> & {
+  earmarkRoom?: bigint
+  generalRoom?: bigint
+  elsewhereEarmarked?: bigint
+}
 
-export function evaluatePolicySpend(program: Program, policy: Policy, amount: bigint) {
+export function evaluatePolicySpend(program: Program, policy: Policy, amount: bigint): SpendCheck {
+  if (program.release === '5') {
+    const itemCap = BigInt(policy.itemCap)
+    const periodCap = BigInt(policy.periodCap)
+    const used = BigInt(policy.used)
+    const periodRoom = periodCap > used ? periodCap - used : 0n
+    const earmarkRoom = BigInt(policy.earmark?.balance.available ?? '0')
+    const generalAvailable = BigInt(program.general?.balance.available ?? program.balance.available)
+    const reserveFloor = BigInt(program.reserveFloor ?? '0')
+    const generalRoom = policy.canBreachFloor
+      ? generalAvailable
+      : generalAvailable > reserveFloor ? generalAvailable - reserveFloor : 0n
+    const elsewhereEarmarked = programPolicies(program)
+      .filter((entry) => entry.lane !== policy.lane)
+      .reduce((sum, entry) => sum + BigInt(entry.earmark?.balance.available ?? '0'), 0n)
+    const poolRoom = earmarkRoom + generalRoom
+    const rawAvailable = earmarkRoom + generalAvailable
+
+    const exitWindow = isExitWindowOpen(policy, program.status)
+    if (policy.retired || policy.frozen || exitWindow) {
+      const constraint: Limit = policy.retired
+        ? 'lane_retired'
+        : policy.frozen
+          ? 'lane_frozen'
+          : 'exit_window'
+      return {
+        limits: [
+          { key: 'item_cap', room: itemCap },
+          { key: 'period_cap', room: periodRoom },
+          { key: constraint, room: 0n },
+        ],
+        allowed: false,
+        maxAllowed: 0n,
+        shortfall: amount,
+        highlight: constraint,
+        bindingConstraint: constraint,
+        earmarkRoom,
+        generalRoom,
+        elsewhereEarmarked,
+      }
+    }
+
+    const protectedPool = reserveFloor > 0n && !policy.canBreachFloor
+    const poolKey: Limit = protectedPool ? 'reserve_floor' : elsewhereEarmarked > 0n ? 'earmarked_elsewhere' : 'shared_balance'
+    const limits: { key: Limit; room: bigint }[] = [
+      { key: 'item_cap', room: itemCap },
+      { key: 'period_cap', room: periodRoom },
+      ...(protectedPool ? [{ key: (elsewhereEarmarked > 0n ? 'earmarked_elsewhere' : 'shared_balance') as Limit, room: rawAvailable }] : []),
+      { key: poolKey, room: poolRoom },
+    ]
+    const maxAllowed = [itemCap, periodRoom, poolRoom].reduce((low, val) => val < low ? val : low)
+    let binding: Limit | null = null
+    if (amount > maxAllowed) {
+      if (maxAllowed === itemCap) binding = 'item_cap'
+      else if (maxAllowed === periodRoom) binding = 'period_cap'
+      else if (amount <= rawAvailable) binding = 'reserve_floor'
+      else if (amount - rawAvailable <= elsewhereEarmarked) binding = 'earmarked_elsewhere'
+      else binding = 'shared_balance'
+    }
+    const tightest = limits.reduce((lowest, limit) => limit.room < lowest.room ? limit : lowest)
+    return {
+      limits,
+      allowed: amount > 0n && binding === null,
+      maxAllowed,
+      shortfall: amount > maxAllowed ? amount - maxAllowed : 0n,
+      highlight: binding ?? tightest.key,
+      bindingConstraint: binding,
+      earmarkRoom,
+      generalRoom,
+      elsewhereEarmarked,
+    }
+  }
   return evaluateSpend({
     amount,
     available: BigInt(program.balance.available),
@@ -100,12 +183,39 @@ export function evaluatePolicySpend(program: Program, policy: Policy, amount: bi
 
 export function onChainSpendView(result: SpendCheckResult, protectedPool: boolean, available?: string): SpendCheck {
   const bindingConstraint = result.bindingConstraint || null
-  const pool = protectedPool || bindingConstraint === 'reserve_floor' ? 'reserve_floor' : 'shared_balance'
+  const earmarkFields = result.earmarkRoom !== undefined && result.generalRoom !== undefined
+    ? {
+        earmarkRoom: BigInt(result.earmarkRoom),
+        generalRoom: BigInt(result.generalRoom),
+        elsewhereEarmarked: BigInt(result.elsewhereEarmarked ?? '0'),
+      }
+    : {}
+  if (bindingConstraint === 'lane_frozen' || bindingConstraint === 'lane_retired' || bindingConstraint === 'exit_window') {
+    return {
+      limits: [
+        { key: 'item_cap', room: BigInt(result.itemRoom) },
+        { key: 'period_cap', room: BigInt(result.periodRoom) },
+        { key: bindingConstraint, room: 0n },
+      ],
+      allowed: false,
+      maxAllowed: BigInt(result.maxAllowed),
+      shortfall: BigInt(result.shortfall),
+      highlight: bindingConstraint,
+      bindingConstraint,
+      ...earmarkFields,
+    }
+  }
+  const pool: Limit = protectedPool || bindingConstraint === 'reserve_floor'
+    ? 'reserve_floor'
+    : bindingConstraint === 'earmarked_elsewhere'
+      ? 'earmarked_elsewhere'
+      : 'shared_balance'
+  const preFloorKey: Limit = bindingConstraint === 'earmarked_elsewhere' ? 'earmarked_elsewhere' : 'shared_balance'
   const limits: SpendCheck['limits'] = [
     { key: 'item_cap', room: BigInt(result.itemRoom) },
     { key: 'period_cap', room: BigInt(result.periodRoom) },
     ...(protectedPool && available !== undefined
-      ? [{ key: 'shared_balance' as const, room: BigInt(available) }]
+      ? [{ key: preFloorKey, room: BigInt(available) }]
       : []),
     { key: pool, room: BigInt(result.poolRoom) },
   ]
@@ -117,5 +227,6 @@ export function onChainSpendView(result: SpendCheckResult, protectedPool: boolea
     shortfall: BigInt(result.shortfall),
     highlight: bindingConstraint ?? tightest.key,
     bindingConstraint,
+    ...earmarkFields,
   }
 }

@@ -2,7 +2,7 @@
 // route to each one: which realm every call runs on, who makes it, and the Onyx transactions that recorded it.
 // Inline text uses the same Markdown subset as the reader (`code`, **bold**). Function names follow contracts/.
 import { DEMO, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
-import { LIVE_CHECKS, RECORDED, type RecordedTx } from './evidence'
+import { LIVE_CHECKS, LIVE_CHECKS_V5, RECORDED, type RecordedTx } from './evidence'
 
 /** Where a call runs. `policies` stands for each policy realm of the program in turn. */
 export type Realm = 'treasury' | 'maintenance' | 'reimbursements' | 'optimistic' | 'budget' | 'policies'
@@ -77,7 +77,7 @@ const maintenance: Flow = {
       tone: 'ok',
       tags: [{ text: '2 of 3 reviewers', tone: 'accent' }, { text: 'Evidence checked on every vote' }, { text: 'Recipient’s seat cannot vote' }],
       steps: [
-        { actor: 'Coordinator', text: 'calls `SubmitMilestone` with the recipient, amount, hold length and proof digest. The policy realm reserves the amount through `treasury.Reserve`, which checks all four limits.' },
+        { actor: 'Coordinator', text: 'calls `SubmitMilestone` with the recipient, amount, hold length and proof digest. The policy realm reserves the amount through `treasury.Reserve`, which checks the team’s spending limits and status.' },
         { actor: 'Reviewers', text: 'each call `Vote` with the evidence commitment. When approvals reach the quorum, the realm calls `treasury.Approve` and the hold becomes a claim.' },
         { actor: 'Recipient', text: 'calls `treasury.Withdraw` and receives the amount in one transfer.' },
       ],
@@ -155,12 +155,13 @@ const reimbursements: Flow = {
   practice: SANDBOX,
   roles: [
     { id: 'clerk', label: 'Clerk', sub: 'submits · cancels before a decision' },
-    { id: 'finance', label: 'Finance officer', sub: 'decides once · never the recipient' },
+    { id: 'finance', label: 'Finance officer', sub: 'decides full or partial · never recipient or clerk' },
     { id: 'recipient', label: 'Recipient', sub: 'withdraws the claim' },
     { id: 'anyone', label: 'Anyone', sub: 'expires overdue holds' },
   ],
   outcomes: [
     { id: 'paid', label: 'Officer approves', sub: 'Recipient withdraws' },
+    { id: 'partial', label: 'Officer approves less', sub: 'Difference returns at once (v5)' },
     { id: 'rejected', label: 'Officer rejects', sub: 'Funds return to the pool' },
     { id: 'canceled', label: 'Clerk cancels', sub: 'Before any decision' },
     { id: 'expired', label: 'No decision in time', sub: 'Anyone expires the hold', warn: true },
@@ -188,6 +189,26 @@ const reimbursements: Flow = {
         label: 'v3 Program #1',
         links: receipts([RECORDED.liveExpenseHold, RECORDED.liveExpenseApprove, RECORDED.liveExpenseWithdraw]),
       },
+    },
+    partial: {
+      from: { party: 'signer', text: 'Clerk files an expense' },
+      to: { party: 'recipient', text: 'Partial claim paid, rest released' },
+      hops: [
+        { realm: 'reimbursements', label: 'SubmitExpense()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'reimbursements', label: 'DecidePartial()' },
+        { realm: 'treasury', label: 'Withdraw()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Mandatory note', tone: 'accent' }, { text: 'Earmark spent first' }, { text: 'Period budget drops at once' }],
+      steps: [
+        { actor: 'Clerk', text: 'files an expense with `SubmitExpense`; `treasury.Reserve` draws from the lane’s earmark bucket first and then general.' },
+        { actor: 'Finance officer', text: 'calls `DecidePartial` with a smaller amount and a mandatory reason. The realm calls `treasury.ApprovePartial`, returning the difference to its originating bucket and period budget immediately.' },
+        { actor: 'Recipient', text: 'withdraws the approved amount with `treasury.Withdraw`.' },
+      ],
+      note: 'Release 5 records both `Requested` and the approved `Amount` alongside the officer’s note. Recorded on Onyx: v5 Program #1 approved 200,000 of a 250,000 ugnot expense and returned 50,000 ugnot to the reimbursements earmark.',
+      actors: ['clerk', 'finance', 'recipient'],
+      evidence: { label: 'v5 Program #1', links: receipts(RECORDED.v5DecidePartial) },
     },
     rejected: {
       from: { party: 'signer', text: 'Clerk files an expense' },
@@ -329,6 +350,125 @@ const emergency: Flow = {
   },
 }
 
+const agent: Flow = {
+  id: 'agent',
+  title: 'AI agent',
+  realm: 'optimistic',
+  spec: 'mcp-agent-actor',
+  practice: { text: 'Connect your AI', href: '/ai' },
+  roles: [
+    { id: 'agent', label: 'AI agent', sub: 'own gnokey key · local MCP server' },
+    { id: 'guardians', label: 'Two guardians', sub: 'either can veto in the 30-block window' },
+    { id: 'keeper', label: 'Keeper (anyone)', sub: 'settles via MCP or npm run keeper' },
+    { id: 'payee', label: 'Payee', sub: 'withdraws the approved claim' },
+  ],
+  outcomes: [
+    { id: 'settled', label: 'No veto', sub: 'Keeper settles, payee withdraws' },
+    { id: 'vetoed', label: 'A guardian vetoes', sub: 'Hold returns to the earmark', warn: true },
+    { id: 'refused', label: 'Over the item cap', sub: 'Refused, nothing reserved', warn: true },
+  ],
+  routes: {
+    settled: {
+      from: { party: 'signer', text: 'Agent checks and proposes a spend' },
+      to: { party: 'recipient', text: 'Payee withdraws the payout' },
+      hops: [
+        { realm: 'optimistic', label: 'Propose()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'optimistic', label: 'Settle()' },
+        { realm: 'treasury', label: 'Withdraw()' },
+      ],
+      tone: 'ok',
+      tags: [
+        { text: '150,000 earmark · 50,000 item cap', tone: 'accent' },
+        { text: '30-block window' },
+        { text: 'Decision record hashed' },
+      ],
+      steps: [
+        {
+          actor: 'AI agent',
+          text: 'calls `CheckSpend` on team `agent` (150,000 ugnot earmark and period cap, 50,000 ugnot item cap). It writes a JSON decision record (`earmarked-agent-decision/v1`), hashes it with a 32-byte random nonce (`SHA-256(nonce || bytes)`), and submits `Propose` with that digest through the local MCP server. `treasury.Reserve` holds the amount from the earmark.',
+        },
+        {
+          actor: 'Guardians',
+          text: 'review the proposal during the 30-block challenge window and can check the record with the MCP tool `verify_evidence`. Neither vetoes.',
+        },
+        {
+          actor: 'Keeper',
+          text: 'calls `Settle` after the window ends through MCP or `npm run keeper`. The realm calls `treasury.Approve`, and the payee withdraws with `treasury.Withdraw`.',
+        },
+      ],
+      note: `Recorded on Onyx: v5 Program #2 settled a 40,000 ugnot proposal through a separate keeper, paid payee2, and left a 30,000 ugnot proposal open in block [${RECORDED.v5AgentOpen.block}](${transactionLink(RECORDED.v5AgentOpen.hash)}) for any keeper to settle.`,
+      actors: ['agent', 'guardians', 'keeper', 'payee'],
+      evidence: { label: 'v5 Program #2', links: receipts(RECORDED.v5AgentSettled) },
+    },
+    vetoed: {
+      from: { party: 'signer', text: 'Agent proposes a spend' },
+      to: { party: 'pool', text: 'Vetoed, earmark restored' },
+      hops: [
+        { realm: 'optimistic', label: 'Propose()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'optimistic', label: 'Veto()' },
+        { realm: 'treasury', label: 'Reject()' },
+      ],
+      tone: 'warn',
+      tags: [
+        { text: 'Either guardian', tone: 'warn' },
+        { text: 'Reason recorded on-chain' },
+        { text: 'Back to agent earmark' },
+      ],
+      steps: [
+        {
+          actor: 'AI agent',
+          text: 'checks limits, hashes its decision record (`earmarked-agent-decision/v1`), and calls `Propose`. `treasury.Reserve` holds the amount from the `agent` earmark and opens the 30-block window.',
+        },
+        {
+          actor: 'Guardians',
+          text: 'either one calls `Veto` inside the window with a reason such as "No invoice yet. Resubmit with the invoice." The realm calls `treasury.Reject`.',
+        },
+        {
+          actor: 'Treasury',
+          text: 'releases the hold back to the `agent` earmark and restores the team period budget.',
+        },
+      ],
+      note: 'A veto stops a valid-looking spend that fails human review. Recorded on Onyx: guardian1 vetoed v5 Program #2 agent proposal #2 (45,000 ugnot) with "No invoice yet. Resubmit with the invoice."',
+      actors: ['agent', 'guardians'],
+      evidence: { label: 'v5 Program #2', links: receipts(RECORDED.v5AgentVetoed) },
+    },
+    refused: {
+      from: { party: 'signer', text: 'Agent asks for more than 50,000' },
+      to: { party: 'blocked', text: 'Blocked · item cap exceeded' },
+      hops: [
+        { realm: 'treasury', label: 'CheckSpend()' },
+        { realm: 'budget', label: 'EvaluateSpend()' },
+        { realm: 'optimistic', label: 'Propose() refused' },
+      ],
+      tone: 'warn',
+      tags: [
+        { text: 'item cap exceeded', tone: 'warn' },
+        { text: '50,000 ugnot max' },
+        { text: 'Nothing reserved' },
+      ],
+      steps: [
+        {
+          actor: 'AI agent',
+          text: 'calls `CheckSpend` on team `agent` for an amount over the 50,000 ugnot item cap, such as 80,000 ugnot.',
+        },
+        {
+          actor: 'Treasury',
+          text: 'evaluates the request through `budget.EvaluateSpend` and reports `item_cap` as the binding limit.',
+        },
+        {
+          actor: 'Chain',
+          text: 'refuses `Propose` inside `treasury.Reserve` with `item cap exceeded` if a buggy or compromised agent skips the check. Nothing is reserved.',
+        },
+      ],
+      note: 'The chain enforces every cap even when the agent ignores its own check. In v5 Program #2, a simulated 80,000 ugnot proposal failed at block 1,670,687 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
+      actors: ['agent'],
+      evidence: { label: 'v5 Program #2', links: [{ text: 'Agent · 80,000', href: LIVE_CHECKS_V5.agentItemCap }] },
+    },
+  },
+}
+
 const check: Flow = {
   id: 'check',
   title: 'Spending check',
@@ -338,12 +478,13 @@ const check: Flow = {
   roles: [
     { id: 'anyone', label: 'Anyone', sub: 'asks · no wallet, no gas' },
     { id: 'treasury', label: 'Treasury realm', sub: 'CheckSpend view · gnoweb route' },
-    { id: 'budget', label: 'Budget package', sub: 'EvaluateSpend · four limits' },
+    { id: 'budget', label: 'Budget package', sub: 'EvaluateSpend · caps, floor, earmarks' },
     { id: 'policy', label: 'Policy realms', sub: 'the same limits inside Reserve' },
   ],
   outcomes: [
     { id: 'allowed', label: 'It fits', sub: 'Emergency · 150,000 ugnot' },
     { id: 'floor', label: 'Reserve floor binds', sub: 'Reimbursements · 150,000', warn: true },
+    { id: 'earmarked', label: 'Earmarked elsewhere', sub: 'Other lane holds the money (v5)', warn: true },
     { id: 'shared', label: 'Shared balance binds', sub: 'Recorded v2 check · 200,000', warn: true },
   ],
   routes: {
@@ -377,6 +518,21 @@ const check: Flow = {
       actors: ['anyone', 'treasury', 'budget', 'policy'],
       evidence: { label: 'v4 Program #1', links: [{ text: 'Reimbursements · 150,000', href: LIVE_CHECKS.reimbursements }] },
     },
+    earmarked: {
+      from: { party: 'anyone', text: 'Anyone asks before signing' },
+      to: { party: 'blocked', text: 'Blocked · earmarked elsewhere' },
+      hops: [{ realm: 'treasury', label: 'CheckSpend()' }, { realm: 'budget', label: 'EvaluateSpend()' }],
+      tone: 'warn',
+      tags: [{ text: 'earmarked_elsewhere', tone: 'warn' }, { text: 'Earmarks stay isolated' }, { text: 'Floor protects general only' }],
+      steps: [
+        { actor: 'Anyone', text: 'checks an amount on a lane whose own earmark plus usable general room cannot cover it, while another lane holds free earmarked funds.' },
+        { actor: 'Treasury', text: 'passes the lane’s `EarmarkRoom`, `GeneralRoom` and `ElsewhereEarmarked` to `budget.EvaluateSpend`.' },
+        { actor: 'Budget', text: 'reports `earmarked_elsewhere`, and `Reserve` refuses the same request with `funds are earmarked for another lane`.' },
+      ],
+      note: 'Money exists in the program, but donors restricted it to another lane. Live on Onyx: v5 Program #2 blocks 300,000 ugnot on Maintenance with `earmarked_elsewhere` while 330,000 ugnot sits in other earmarks.',
+      actors: ['anyone', 'treasury', 'budget', 'policy'],
+      evidence: { label: 'v5 Program #2', links: [{ text: 'Maintenance · 300,000', href: LIVE_CHECKS_V5.earmarkedElsewhere }] },
+    },
     shared: {
       from: { party: 'anyone', text: 'Anyone asks before signing' },
       to: { party: 'blocked', text: 'Blocked · shared balance' },
@@ -400,19 +556,40 @@ const closing: Flow = {
   title: 'Close & refund',
   realm: 'treasury',
   spec: 'withdraw-close-refund',
-  practice: { text: 'Open settled v3 Program #2', href: programURL('3', '2') },
+  practice: { text: 'Open settled v5 Program #1', href: programURL('5', '1') },
   roles: [
     { id: 'sponsor', label: 'Sponsor', sub: 'closes issuance · prunes' },
     { id: 'anyone', label: 'Anyone', sub: 'finalizes once no hold is active' },
+    { id: 'donors', label: 'Donors', sub: 'redeem pro-rata per bucket (v5)' },
     { id: 'recipients', label: 'Recipients', sub: 'withdraw, even after the close' },
     { id: 'policies', label: 'Policy realms', sub: 'prune their own records' },
   ],
   outcomes: [
-    { id: 'refund', label: 'Unspent funds', sub: 'Refunded to the sponsor' },
+    { id: 'redeem', label: 'Pro-rata redeem (v5)', sub: 'Every donor claims their share' },
+    { id: 'refund', label: 'Sponsor refund (v1–v4)', sub: 'Historical refund/0 claim' },
     { id: 'claims', label: 'Approved claims', sub: 'Stay payable after the close' },
     { id: 'prune', label: 'Settled records', sub: 'Pruned for the storage deposit' },
   ],
   routes: {
+    redeem: {
+      from: { party: 'sponsor', text: 'Sponsor ends issuance' },
+      to: { party: 'recipient', text: 'Each donor redeems pro rata' },
+      hops: [
+        { realm: 'treasury', label: 'CloseIssuance()' },
+        { realm: 'treasury', label: 'FinalizeClose()' },
+        { realm: 'treasury', label: 'Redeem()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: '128-bit MulDiv', tone: 'accent' }, { text: 'Exact remainder for last donor' }, { text: 'Also works on retire / exit window' }],
+      steps: [
+        { actor: 'Sponsor', text: 'calls `CloseIssuance`, or lets the issuance window end.' },
+        { actor: 'Anyone', text: 'calls `FinalizeClose` once no hold is active. Every bucket snapshots `refundPool` and `refundLive`.' },
+        { actor: 'Donors', text: 'each call `treasury.Redeem(programID, earmark)` (`""` for general or a lane name) to collect `MulDiv(c, refundPool, refundLive)`. Earmark donors can also redeem early when a lane retires or while a cap change is queued (from queue until executed or canceled, with no open holds).' },
+      ],
+      note: 'Release 5 replaces `refund/0` with per-bucket `Redeem`. Recorded on Onyx: v5 Program #1 closed and paid 100,000 ugnot to the reimbursements donor and 440,000 ugnot to the sponsor from general.',
+      actors: ['sponsor', 'anyone', 'donors'],
+      evidence: { label: 'v5 Program #1', links: receipts(RECORDED.v5Redeem) },
+    },
     refund: {
       from: { party: 'sponsor', text: 'Sponsor ends issuance' },
       to: { party: 'sponsor', text: 'Sponsor withdraws the rest' },
@@ -460,7 +637,7 @@ const closing: Flow = {
         { realm: 'policies', label: 'PruneClosed()' },
       ],
       tone: 'ok',
-      tags: [{ text: 'Claimable is zero', tone: 'accent' }, { text: 'Totals stay readable' }, { text: 'Sponsor only' }],
+      tags: [{ text: 'Unpaid claims are zero', tone: 'accent' }, { text: 'Totals stay readable' }, { text: 'Sponsor only' }],
       steps: [
         { actor: 'Anyone', text: 'finalizes the program once no hold is active.' },
         { actor: 'Sponsor', text: 'once every claim is paid, calls `PruneClosed` on the treasury. Settled records are deleted and their storage deposit comes back.' },
@@ -473,4 +650,4 @@ const closing: Flow = {
   },
 }
 
-export const FLOWS: Flow[] = [maintenance, reimbursements, emergency, check, closing]
+export const FLOWS: Flow[] = [maintenance, reimbursements, emergency, agent, check, closing]

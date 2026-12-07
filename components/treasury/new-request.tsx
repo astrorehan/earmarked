@@ -4,7 +4,7 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { findPolicy, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
+import { findPolicy, isExitWindowOpen, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Dialog } from './dialog'
 import type { Team } from './workspace'
@@ -33,13 +33,19 @@ export function requestOptions(
     const max = policy ? evaluatePolicySpend(program, policy, 0n).maxAllowed : 0n
     const closed = !policy?.registered
       ? 'Needs setting up first'
-      : team.kind === 'custom'
-        ? 'Takes requests through its own rules on Onyx'
-        : !details
-          ? loading ? 'Reading who asks…' : 'Who asks could not be read'
-          : max === 0n
-            ? 'Nothing left to ask for this period'
-            : undefined
+      : policy.retired
+        ? 'This team is retired'
+        : policy.frozen
+          ? 'This team is frozen'
+          : program.release === '5' && isExitWindowOpen(policy, program.status)
+            ? 'This team is paused while a limit change is queued'
+            : team.kind === 'custom'
+              ? 'Takes requests through its own rules on Onyx'
+              : !details
+                ? loading ? 'Reading who asks…' : 'Who asks could not be read'
+                : max === 0n
+                  ? 'Nothing left to ask for this period'
+                  : undefined
     return { team, details, max, yours: Boolean(signer && details?.submitter === signer), closed }
   })
 }
@@ -62,6 +68,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
 }) {
   const unit = programAssetUnit(program)
   const ready = readyOptions(options)
+  const isRequester = options.some((option) => option.yours)
   return (
     <Dialog title="New request" onClose={onClose}>
       <p className="request-intro muted">
@@ -85,7 +92,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
                   </>
                 )}
               </span>
-              {details && (
+              {details?.submitter && (
                 <span className="request-team-who">
                   <Avatar address={details.submitter} size={22} />
                   {yours
@@ -118,7 +125,9 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
         </div>
       ) : ready.length === 0 && (
         <p className="request-connect muted">
-          This wallet is not a requester in this fund. Ask the person shown for the team, or switch to their wallet.
+          {isRequester
+            ? 'None of your teams can take requests right now.'
+            : 'This wallet is not a requester in this fund. Ask the person shown for the team, or switch to their wallet.'}
         </p>
       )}
     </Dialog>

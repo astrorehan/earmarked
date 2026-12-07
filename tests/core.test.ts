@@ -152,9 +152,9 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 }
 
 test('treasury releases keep explicit archive links and the settled showcase uses v2', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4'])
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '4')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '5')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
   assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')
@@ -441,9 +441,9 @@ test('the expense storage estimate is available before signing on the measured O
     onClose: () => {},
   }))
   assert.match(markup, /0\.6–0\.8 GNOT/)
-  assert.match(markup, /575,800 ugnot/)
+  assert.match(markup, /0\.5758 GNOT/)
   assert.ok(markup.includes(transactionLink(estimate.sampleTx)))
-  assert.ok(markup.indexOf('575,800 ugnot') < markup.indexOf('Review in Adena'))
+  assert.ok(markup.indexOf('0.5758 GNOT') < markup.indexOf('Review in Adena'))
 })
 
 test('v3 Veto, Settle, Cancel, vote, reserve floor update, and PruneClosed target the proper realms', () => {

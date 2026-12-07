@@ -1,4 +1,4 @@
-import { formatAssetAmount } from '@/lib/assets'
+import { formatAssetAmount, formatReadableAmount } from '@/lib/assets'
 import {
   AMOUNT_STATES,
   formatAmount,
@@ -38,20 +38,37 @@ export function CoinAmount({ value, unit = 'ugnot', className = '' }: { value: s
 
 const amountStates = Object.keys(AMOUNT_STATES) as (keyof typeof AMOUNT_STATES)[]
 
-export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { balance: Ledger; reserveFloor?: string; unit?: string }) {
+export function ledgerAllocations(balance: Ledger, reserveFloor?: string, generalAvailable?: string) {
   const floor = BigInt(reserveFloor ?? '0')
   const available = BigInt(balance.available)
-  const funded = Number(balance.funded)
+  const general = generalAvailable !== undefined ? BigInt(generalAvailable) : available
+  const floorBase = general < available ? general : available
   const allocations: { state: string; label: string; value: string }[] = amountStates.map((state) => ({
     state, label: AMOUNT_STATES[state].label, value: balance[state],
   }))
   if (floor > 0n) {
-    const protectedAmount = available < floor ? available : floor
+    const protectedAmount = floorBase < floor ? floorBase : floor
     allocations.splice(0, 1,
       { state: 'available', label: 'Free to spend', value: String(available - protectedAmount) },
       { state: 'reserve-floor', label: 'Emergency reserve', value: String(protectedAmount) },
     )
   }
+  return { allocations, floor, floorBase }
+}
+
+export function LedgerOverview({
+  balance,
+  reserveFloor,
+  generalAvailable,
+  unit = 'ugnot',
+}: {
+  balance: Ledger
+  reserveFloor?: string
+  generalAvailable?: string
+  unit?: string
+}) {
+  const { allocations, floor, floorBase } = ledgerAllocations(balance, reserveFloor, generalAvailable)
+  const funded = Number(balance.funded)
 
   return (
     <div className="ledger">
@@ -86,9 +103,9 @@ export function LedgerOverview({ balance, reserveFloor, unit = 'ugnot' }: { bala
             </div>
           ))}
         </dl>
-        {floor > available && (
+        {floor > floorBase && (
           <p className="ledger-floor-target muted">
-            Emergency reserve target {unit === 'ugnot' ? formatGnot(String(floor)) : formatAssetAmount(String(floor), unit)}
+            Emergency reserve target {formatReadableAmount(String(floor), unit)}
           </p>
         )}
       </div>

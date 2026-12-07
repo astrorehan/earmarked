@@ -1,0 +1,411 @@
+/* ==========================================================================
+   Earmarked · Connect your AI (/ai)
+   ========================================================================== */
+
+.ai-page {
+  overflow-x: clip;
+  padding-top: clamp(2.25rem, 5vw, 4rem);
+  padding-bottom: clamp(4.5rem, 8vw, 6.5rem);
+}
+
+.ai-container {
+  display: grid;
+  width: min(calc(100% - 2rem), 64rem);
+  margin-inline: auto;
+  gap: clamp(2rem, 4vw, 3.25rem);
+}
+
+@media (min-width: 40rem) {
+  .ai-container {
+    width: min(calc(100% - 3rem), 64rem);
+  }
+}
+
+/* ---------- Hero ---------- */
+
+.ai-hero {
+  display: grid;
+  gap: 1rem;
+  max-width: 48rem;
+}
+
+.ai-eyebrow {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: var(--shadow-card);
+}
+
+.ai-title {
+  font-size: clamp(2.15rem, 1.5rem + 3vw, 3.6rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+
+.ai-intro {
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* ---------- Server URL banner ---------- */
+
+.ai-endpoint {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+  padding: clamp(1rem, 2.5vw, 1.35rem);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+}
+
+.ai-endpoint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.ai-endpoint-url {
+  min-width: 0;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: clamp(0.84rem, 0.78rem + 0.3vw, 0.96rem);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Sections ---------- */
+
+.ai-section {
+  display: grid;
+  min-width: 0;
+  gap: 1.15rem;
+}
+
+.ai-section-head {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.ai-section-head h2 {
+  font-size: clamp(1.35rem, 1.15rem + 0.9vw, 1.85rem);
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+
+.ai-section-head p {
+  color: var(--muted-foreground);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+/* ---------- Copy button ---------- */
+
+.ai-copy-btn {
+  display: inline-flex;
+  flex: none;
+  min-height: 2.1rem;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.ai-copy-btn:hover {
+  border-color: var(--input-border);
+  background: var(--muted);
+}
+
+.ai-copy-btn[data-copied='true'] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  color: var(--success);
+}
+
+/* ---------- Client cards ---------- */
+
+.ai-clients {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 52rem) {
+  .ai-clients {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ai-client-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.85rem;
+  padding: clamp(1.05rem, 2.2vw, 1.4rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+}
+
+.ai-client-card[data-span='full'] {
+  grid-column: 1 / -1;
+}
+
+.ai-client-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
+.ai-client-head h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.ai-client-badge {
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+}
+
+.ai-client-steps {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.ai-snippet {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.ai-snippet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  padding: 0.45rem 0.65rem 0.45rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-snippet-code {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  overflow-x: auto;
+  max-width: 100%;
+  color: var(--foreground);
+  font: 0.8rem/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-client-footer {
+  margin-top: auto;
+  padding-top: 0.15rem;
+}
+
+.ai-help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--primary);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.ai-help-link:hover {
+  opacity: 0.82;
+}
+
+/* ---------- Example prompts ---------- */
+
+.ai-prompts {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.ai-prompt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  min-width: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ai-prompt-body {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 15rem;
+  gap: 0.2rem;
+}
+
+.ai-prompt-text {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Capabilities ---------- */
+
+.ai-cap-groups {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 52rem) {
+  .ai-cap-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ai-cap-card {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 0.75rem;
+  padding: clamp(1.05rem, 2.2vw, 1.35rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+}
+
+.ai-cap-card h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.ai-cap-summary {
+  color: var(--muted-foreground);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.ai-cap-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-cap-list li {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.ai-cap-list li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ai-cap-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.ai-cap-desc {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+/* ---------- Safety ---------- */
+
+.ai-safety {
+  display: grid;
+  gap: 0.9rem;
+  padding: clamp(1.15rem, 2.5vw, 1.6rem);
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--brand-tint);
+}
+
+.ai-safety-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ai-safety-head svg {
+  color: var(--primary);
+}
+
+.ai-safety-head h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.ai-safety-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-safety-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.ai-safety-list svg {
+  margin-top: 0.22rem;
+  color: var(--primary);
+}
+
+.ai-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}

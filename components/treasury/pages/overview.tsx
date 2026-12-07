@@ -4,9 +4,10 @@ import Link from 'next/link'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { explorerPath, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { explorerPath, policyApprovers, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
 import { planTotals } from '@/lib/plan'
 import { programAttention } from '../attention'
+import { DonorReceiptPanel, EarmarksPanel } from '../earmarks'
 import { MoneyFlow, type FlowStep } from '../flow'
 import { usePlan } from '../plan-store'
 import { EmptyState } from '../states'
@@ -51,7 +52,7 @@ function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, pla
     },
     {
       key: 'approve', icon: 'checklist', title: 'Approve', who: "Each team's own rule decides, not one admin",
-      people: details.flatMap((entry) => entry.guardians ?? entry.reviewers),
+      people: details.flatMap((entry) => policyApprovers(entry)),
       metric: <span><strong>{waiting}</strong> waiting for approval</span>,
       href: href('/treasury/teams'), linkLabel: 'Team rules',
     },
@@ -65,7 +66,7 @@ function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, pla
 }
 
 export function OverviewPage() {
-  const { program, teams, roles, signer, href, programActions, programKey, workspace } = useTreasury()
+  const { program, teams, roles, signer, href, programActions, programKey, workspace, revision, requestAction } = useTreasury()
   const active = program?.status === 'active'
   const plan = usePlan(programKey, workspace, teams, roles)
   const request = useNewRequest()
@@ -114,7 +115,12 @@ export function OverviewPage() {
                     View on Onyx <Icon name="external" size={15} />
                   </a>
                 </PanelHeading>
-                <LedgerOverview balance={workspace.program.balance} reserveFloor={workspace.program.reserveFloor} unit={unit} />
+                <LedgerOverview
+                  balance={workspace.program.balance}
+                  reserveFloor={workspace.program.reserveFloor}
+                  generalAvailable={workspace.program.release === '5' ? workspace.program.general?.balance.available : undefined}
+                  unit={unit}
+                />
               </section>
               <section className="dashboard-panel dash-attention" aria-labelledby="attention-title">
                 <PanelHeading id="attention-title" title="Needs attention">
@@ -142,6 +148,21 @@ export function OverviewPage() {
               </section>
             </div>
 
+            <EarmarksPanel workspace={workspace} teams={teams} signer={signer} href={href} onAction={requestAction} />
+
+            {workspace.program.release === '5' && signer && (
+              <DonorReceiptPanel
+                program={workspace.program}
+                teams={teams}
+                donorAddress={signer}
+                signer={signer}
+                revision={revision}
+                onAction={requestAction}
+                title="Your contributions"
+                compact
+              />
+            )}
+
             <section className="dash-section" aria-labelledby="teams-title">
               <div className="dash-section-head">
                 <h2 id="teams-title">Teams</h2>
@@ -166,7 +187,7 @@ export function OverviewPage() {
                 rows={requests.slice(0, 6)}
                 unit={unit}
                 empty={
-                  <EmptyState icon="layers" title={workspace.program.pruned ? 'Request records were pruned.' : 'No requests yet.'}>
+                  <EmptyState icon="layers" title={workspace.program.pruned ? 'Old request records were cleared.' : 'No requests yet.'}>
                     <p>{workspace.program.pruned
                       ? 'The final ledger is kept on Onyx. Transactions still lists every payout.'
                       : 'Requests appear here once a team asks for money.'}</p>

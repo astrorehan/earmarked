@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { Sandbox } from '../sandbox'
 import { TreasuryStory } from '../story/treasury-story'
+import { type StoryEdition } from '@/lib/story'
 import '../story/story.css'
 
 type PlaygroundTab = 'story' | 'sandbox'
@@ -16,6 +17,9 @@ export function PlaygroundPage() {
   const params = useSearchParams()
   const initialTab: PlaygroundTab =
     params.get('mode') === 'sandbox' || params.get('tab') === 'free-play' ? 'sandbox' : 'story'
+  const storyParam = params.get('story')
+  const initialEdition: StoryEdition =
+    storyParam === 'release5' || storyParam === 'earmarks' || storyParam === 'r5' ? 'release5' : 'core'
   const [tab, setTab] = useState<PlaygroundTab>(initialTab)
 
   function openFreePlay() {
@@ -39,7 +43,7 @@ export function PlaygroundPage() {
       title={tab === 'story' ? 'Watch a treasury run' : 'Free play'}
       description={
         tab === 'story'
-          ? 'Watch one 1.00 GNOT shared fund handle hosting bills, a 2-of-3 audit milestone, a blocked overspend, and an outage — no wallet needed and nothing sent to Onyx.'
+          ? 'Watch a shared fund run through donor earmarks, partial approvals, anti-splitting escalation, team freezes, emergency reserves and an AI agent with hard limits. No wallet needed, and nothing is sent to Onyx.'
           : 'Switch between team roles to file requests, verify receipt fingerprints, approve, block, or collect payouts. Everything runs locally in your browser with no wallet needed.'
       }
       actions={
@@ -77,7 +81,7 @@ export function PlaygroundPage() {
     >
       {tab === 'story' ? (
         <div role="tabpanel" id="panel-story" aria-labelledby="tab-story">
-          <TreasuryStory onTryYourself={openFreePlay} />
+          <TreasuryStory initialEdition={initialEdition} onTryYourself={openFreePlay} />
         </div>
       ) : (
         <div role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox">

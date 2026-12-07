@@ -124,19 +124,23 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       ? 'This fund no longer takes requests.'
       : undefined
   // A closed lane fits no amount, so the binding limit is not the reason. Say what the meters still show instead.
-  const description = closed
+    const frozenOrRetired = check?.bindingConstraint === 'lane_frozen' || check?.bindingConstraint === 'lane_retired' ||
+      check?.bindingConstraint === 'exit_window'
+    const description = closed
     ? !policy?.registered
-      ? 'This team takes requests once the sponsor sets up its policy.'
+      ? 'This team takes requests once the treasurer finishes setting it up.'
       : 'No amount can be reserved now. The meters show where each limit stands.'
     : chainLimit && check
-      ? (
-        <>
-          {spendLimitSentence(chainLimit)} Largest amount within the limits is{' '}
-          {inGnot
-            ? <span title={formatAssetAmount(check.maxAllowed.toString(), unit)}>{formatGnot(check.maxAllowed.toString())}</span>
-            : formatAssetAmount(check.maxAllowed.toString(), unit)}.
-        </>
-      )
+      ? frozenOrRetired
+        ? spendLimitSentence(chainLimit)
+        : (
+          <>
+            {spendLimitSentence(chainLimit)} Largest amount within the limits is{' '}
+            {inGnot
+              ? <span title={formatAssetAmount(check.maxAllowed.toString(), unit)}>{formatGnot(check.maxAllowed.toString())}</span>
+              : formatAssetAmount(check.maxAllowed.toString(), unit)}.
+          </>
+        )
       : undefined
   // Amounts worth trying, from the last answer for this lane, so they stay put while the visitor types.
   const basis = onChain

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import {
   DEMO,
   hasDynamicLanes,
+  hasMultiAsset,
   isItemFilter,
   isLane,
   isNonNegativeInt64,
@@ -16,6 +17,9 @@ import {
   checkPolicyAdapter,
   getActivity,
   getDirectory,
+  getDonor,
+  getDonors,
+  getExposure,
   getItemDetails,
   getLatestProgram,
   getPeriodUsage,
@@ -82,7 +86,7 @@ export async function GET(request: NextRequest) {
       }
       return dynamicJson(await getDirectory(release, before))
     }
-    const validLane = hasDynamicLanes(release) ? isPolicyLane(lane) : isLane(lane)
+    const validLane = hasDynamicLanes(release) ? isPolicyLane(lane, release) : isLane(lane)
     if (view === 'adapter') {
       if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
       const path = query.get('path') ?? ''
@@ -94,10 +98,24 @@ export async function GET(request: NextRequest) {
     }
     if (!isPositiveInt64(id)) throw new OnyxError('Enter a valid program ID.', 400)
     if (view === 'token-funding') {
-      if (release !== '4' || !isAddress(address)) {
-        throw new OnyxError('Choose a v4 program and enter a valid wallet address.', 400)
+      if (!hasMultiAsset(release) || !isAddress(address)) {
+        throw new OnyxError('Choose a v4 or v5 program and enter a valid wallet address.', 400)
       }
-      return dynamicJson(await getTokenFunding(id, address))
+      return dynamicJson(await getTokenFunding(id, address, release))
+    }
+    if (view === 'donor') {
+      if (release !== '5' || !isAddress(address)) {
+        throw new OnyxError('Choose a v5 program and enter a valid donor address.', 400)
+      }
+      return dynamicJson(await getDonor(id, address))
+    }
+    if (view === 'donors') {
+      const earmark = query.get('earmark') ?? ''
+      const validEarmark = earmark === '' || isPolicyLane(earmark, '5')
+      if (release !== '5' || !validEarmark || !offsetPattern.test(offset)) {
+        throw new OnyxError('Choose a v5 program, a valid earmark, and an offset.', 400)
+      }
+      return dynamicJson(await getDonors(id, earmark, Number(offset)))
     }
     if (!view) return dynamicJson(await getWorkspace(release, id))
     if (view === 'history') {
@@ -134,6 +152,12 @@ export async function GET(request: NextRequest) {
       return dynamicJson(
         await getActivity(release, id, lane, Number(offset), filter, address),
       )
+    }
+    if (view === 'exposure') {
+      if (release !== '5' || !isAddress(address)) {
+        throw new OnyxError('Choose a v5 escalation team and enter a valid payee address.', 400)
+      }
+      return dynamicJson(await getExposure(id, lane, address))
     }
     if (view === 'policy') return dynamicJson(await getPolicyDetails(release, id, lane))
     if (view === 'item' && isPositiveInt64(item))

@@ -7,12 +7,14 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
+import { acceptSponsorTransfer, policyExplorerSuffix, proposeSponsorTransfer } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
   CURRENT_RELEASE,
   explorerPath,
   formatAmount,
   formatBlocksDuration,
+  hasMultiAsset,
   knownPolicyKind,
   policyInfo,
   programPolicies,
@@ -20,24 +22,27 @@ import {
   shortenAddress,
   STATUS_LABELS,
   type ProgramRoles,
+  type ProgramStatus,
   type WalletPrograms,
   type Workspace,
 } from '@/lib/budget'
 import { Activity } from '../activity'
 import { fundPeople, programAttention, rolesOf } from '../attention'
 import { Address } from '../dialog'
+import { DonorDirectoryPanel, DonorReceiptPanel } from '../earmarks'
 import { HistoryPanel } from '../history'
 import { useTreasuryRead } from '../read'
 import { RolePreview } from '../role-preview'
 import { LiveSpendingCheck } from '../spending-check'
 import { EmptyState, Skeleton } from '../states'
-import { useTreasury, workspacePath, type Team } from '../workspace'
+import { ProgramUnavailable, useTreasury, workspacePath, type Team } from '../workspace'
 import { AttentionList, NewRequestButton, PanelHeading, ProgramActions, ProgramMeta, ProgramPage, useNewRequest } from './common'
 import { TeamMembers } from './teams'
 
 /** How long the fund takes requests, in time. The exact blocks stay in the tooltip. Onyx reports an unset close
  * height as "0". */
-function issuance(start: string, closed: string | undefined, end: string, height: string) {
+function issuance(start: string, closed: string | undefined, end: string, height: string, status?: ProgramStatus) {
+  if (status === 'draft' && end === '0') return <span>Starts when the fund opens</span>
   const closedEarly = closed && closed !== '0'
   const last = closedEarly ? closed : end
   const blocks = last === '0' ? `From block ${formatAmount(start)}` : `Blocks ${formatAmount(start)} to ${formatAmount(last)}`
@@ -149,15 +154,17 @@ export function CheckPage() {
 }
 
 export function SettingsPage() {
-  const { program, sponsorRealm, release, openProgram, openRefund, signer, roles, href } = useTreasury()
+  const { program, sponsorRealm, release, openProgram, openRefund, requestAction, signer, roles, href } = useTreasury()
   const sponsor = Boolean(program && signer === program.sponsor && !sponsorRealm)
   const eyebrow = useProgramEyebrow()
   return (
     <ProgramPage
       eyebrow={eyebrow}
       title="Fund settings"
-      description={release === '4'
-        ? 'The rules this fund was opened with. Changes to them wait out a safety delay before they apply.'
+      description={hasMultiAsset(release) && program?.govDelay && program.govDelay !== '0'
+        ? release === '5'
+          ? 'The rules this fund was opened with. Budget, reserve, new-team and unfreeze changes wait out a safety delay, then anyone can apply them.'
+          : 'The rules this fund was opened with. Budget and reserve changes wait out a safety delay, then anyone can apply them.'
         : 'The rules this fund was opened with.'}
       meta={<ProgramMeta />}
       actions={
@@ -181,9 +188,9 @@ export function SettingsPage() {
                 </a>
               </PanelHeading>
               <dl className="dash-facts dash-facts-list">
-                <div><dt>Address</dt><dd><Address address={current.sponsor} copyLabel="Copy treasurer address" /></dd></div>
+                <div><dt>Address</dt><dd><Address address={current.sponsor} copyLabel="Copy treasurer address" short /></dd></div>
                 {sponsorRealm && <div><dt>Acts through the DAO realm</dt><dd><a className="quiet-link mono" href={explorerPath(sponsorRealm)} target="_blank" rel="noreferrer">{sponsorRealm.replace(/^gno\.land/, '')}</a></dd></div>}
-                {current.pendingSponsor && <div><dt>New treasurer, not yet accepted</dt><dd><Address address={current.pendingSponsor} copyLabel="Copy new treasurer address" /></dd></div>}
+                {current.pendingSponsor && <div><dt>New treasurer, not yet accepted</dt><dd><Address address={current.pendingSponsor} copyLabel="Copy new treasurer address" short /></dd></div>}
                 <div><dt>Status</dt><dd>{STATUS_LABELS[current.status]}{current.pruned ? ' · old records cleared' : ''}</dd></div>
                 {refund && (
                   <div>
@@ -204,6 +211,30 @@ export function SettingsPage() {
                   </div>
                 )}
               </dl>
+              {current.release === '5' && (sponsor || (signer && current.pendingSponsor === signer)) && (
+                <div className="dialog-shortcuts">
+                  {signer && current.pendingSponsor === signer && (
+                    <button
+                      type="button"
+                      className="button button-small"
+                      aria-haspopup="dialog"
+                      onClick={() => requestAction(acceptSponsorTransfer(current))}
+                    >
+                      Accept treasurer role
+                    </button>
+                  )}
+                  {sponsor && (
+                    <button
+                      type="button"
+                      className="button button-outline button-small"
+                      aria-haspopup="dialog"
+                      onClick={() => requestAction(proposeSponsorTransfer(current))}
+                    >
+                      Transfer treasurer role
+                    </button>
+                  )}
+                </div>
+              )}
             </section>
             <section className="dashboard-panel" aria-labelledby="settings-rules">
               <PanelHeading id="settings-rules" title="Money rules" />
@@ -220,7 +251,7 @@ export function SettingsPage() {
                 </div>
                 <div><dt>Each budget period</dt><dd title={`${formatAmount(current.periodBlocks)} blocks`}>{formatBlocksDuration(current.periodBlocks)}</dd></div>
                 <div><dt>Longest wait for a decision</dt><dd title={`${formatAmount(current.maxHoldBlocks)} blocks`}>{formatBlocksDuration(current.maxHoldBlocks)}</dd></div>
-                <div><dt>Takes requests</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight, workspace.height)}</dd></div>
+                <div><dt>Takes requests</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight, workspace.height, current.status)}</dd></div>
                 {current.govDelay !== undefined && <div><dt>Safety delay on changes</dt><dd title={`${formatAmount(current.govDelay)} blocks`}>{current.govDelay === '0' ? 'None' : formatBlocksDuration(current.govDelay)}</dd></div>}
               </dl>
             </section>
@@ -238,8 +269,10 @@ export function SettingsPage() {
                         <span className="mono">{formatReadableAmount(policy.periodCap, unit)}</span> per period
                         {policy.canBreachFloor ? ' · may use the emergency reserve' : ''}
                         {!policy.registered && ' · needs setting up'}
+                        {policy.frozen && ' · frozen'}
+                        {policy.retired && ' · retired'}
                         <small>
-                          <a className="quiet-link" href={explorerPath(policy.path, current.id)} target="_blank" rel="noreferrer">
+                          <a className="quiet-link" href={explorerPath(policy.path, policyExplorerSuffix(current, policy, policy.lane))} target="_blank" rel="noreferrer">
                             Team rules on Onyx <Icon name="external" size={14} />
                           </a>
                         </small>
@@ -256,7 +289,7 @@ export function SettingsPage() {
   )
 }
 
-type MembersView = 'team' | 'person'
+type MembersView = 'team' | 'person' | 'donors'
 
 /** Everyone in the fund once each, with all their roles across teams and what the latest requests pay them. */
 function PeopleList({ workspace, teams, roles, signer, loading }: {
@@ -322,18 +355,33 @@ function PeopleList({ workspace, teams, roles, signer, loading }: {
 }
 
 export function MembersPage() {
-  const { program, teams, roles, rolesLoading, rolesError, workspace, signer, openProgram, openRefund, href } = useTreasury()
+  const { program, release, teams, roles, rolesLoading, rolesError, workspace, signer, revision, openProgram, openRefund, requestAction, href } = useTreasury()
   const eyebrow = useProgramEyebrow()
   const params = useSearchParams()
-  const [view, setView] = useState<MembersView>(params.get('by') === 'person' ? 'person' : 'team')
+  const isV5 = release === '5'
+  const byParam = params.get('by')
+  const [view, setView] = useState<MembersView>(
+    byParam === 'donors' && isV5 ? 'donors' : byParam === 'person' ? 'person' : 'team',
+  )
+  const initialEarmark = params.get('earmark') ?? 'general'
+  const initialDonor = params.get('donor') ?? ''
 
   // The view lives in the link too, so a shared link opens the same list.
+  function updateQuery(changes: Record<string, string | null>) {
+    const url = new URL(window.location.href)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value)
+      else url.searchParams.delete(key)
+    }
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+
   function show(next: MembersView) {
     setView(next)
-    const url = new URL(window.location.href)
-    if (next === 'person') url.searchParams.set('by', 'person')
-    else url.searchParams.delete('by')
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    updateQuery({
+      by: next === 'team' ? null : next,
+      ...(next !== 'donors' ? { earmark: null, donor: null } : {}),
+    })
   }
 
   return (
@@ -352,8 +400,25 @@ export function MembersPage() {
             <button type="button" aria-pressed={view === 'person'} onClick={() => show('person')}>
               <Icon name="users" size={15} /> By person
             </button>
+            {current.program.release === '5' && (
+              <button type="button" aria-pressed={view === 'donors'} onClick={() => show('donors')}>
+                <Icon name="wallet" size={15} /> Donors
+              </button>
+            )}
           </div>
-          {view === 'person' ? (
+          {view === 'donors' && current.program.release === '5' ? (
+            <DonorDirectoryPanel
+              program={current.program}
+              teams={teams}
+              initialEarmark={initialEarmark}
+              initialDonor={initialDonor}
+              signer={signer}
+              revision={revision}
+              onAction={requestAction}
+              onSelectDonor={(donor) => updateQuery({ by: 'donors', donor })}
+              onSelectEarmark={(earmark) => updateQuery({ by: 'donors', earmark })}
+            />
+          ) : view === 'person' ? (
             <PeopleList workspace={current} teams={teams} roles={roles} signer={signer} loading={rolesLoading} />
           ) : (
             <div className="dash-member-grid">
@@ -368,16 +433,22 @@ export function MembersPage() {
                       <span className="dash-member-role">
                         <strong>Treasurer</strong>
                         {current.program.sponsor === signer && <span className="dash-yours">You</span>}
-                        <small>Puts money in, picks each team&apos;s people and gets back what is left</small>
+                        <small>
+                          {current.program.release === '5'
+                            ? 'Opens the fund, sets up teams, and manages safety controls'
+                            : 'Puts money in, picks each team’s people and gets back what is left'}
+                        </small>
                       </span>
                     </dt>
                     <dd><Address address={current.program.sponsor} copyLabel="Copy treasurer address" short /></dd>
                   </div>
                 </dl>
                 <p className="dash-rule muted">
-                  {program?.release === '4'
-                    ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
-                    : 'Only the treasurer can add money or change the rules.'}
+                  {program?.release === '5'
+                    ? 'Anyone can add money to the general fund or earmark it for a team. Unspent money goes back pro rata to the people who gave it.'
+                    : program?.release === '4'
+                      ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
+                      : 'Only the treasurer can add money or change the rules.'}
                 </p>
               </section>
               {teams.map((team) => (
@@ -410,7 +481,7 @@ export function MembersPage() {
 }
 
 export function ForMePage() {
-  const { program, workspace, teams, roles, signer, account, openWallet, release, id, failure } = useTreasury()
+  const { program, workspace, teams, roles, signer, account, openWallet, release, id, failure, revision, requestAction } = useTreasury()
   const programs = useTreasuryRead<WalletPrograms>(
     signer ? `view=wallet-programs&release=${release}&address=${signer}` : null,
   )
@@ -437,7 +508,7 @@ export function ForMePage() {
               <PanelHeading id="guest-waiting-title" title={program?.title ? `Waiting on ${program.title}` : 'Waiting on this fund'}>
                 {waiting.length > 0 && <span className="dash-count">{waiting.length}</span>}
               </PanelHeading>
-              {failure ? <p className="muted">This fund can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the fund…" /> : (
+              {failure ? <ProgramUnavailable /> : !workspace ? <Skeleton label="Reading the fund…" /> : (
                 <AttentionList
                   items={waiting}
                   limit={5}
@@ -482,7 +553,7 @@ export function ForMePage() {
       <div className="dash-stack">
         <section className="dashboard-panel" aria-labelledby="mine-title">
           <PanelHeading id="mine-title" title={program?.title ? `On ${program.title}` : 'On this fund'} />
-          {failure ? <p className="muted">This fund can&apos;t be read right now.</p> : !workspace ? <Skeleton label="Reading the fund…" /> : (
+          {failure ? <ProgramUnavailable /> : !workspace ? <Skeleton label="Reading the fund…" /> : (
             <AttentionList
               items={attention}
               empty={
@@ -493,6 +564,17 @@ export function ForMePage() {
             />
           )}
         </section>
+        {workspace && workspace.program.release === '5' && (
+          <DonorReceiptPanel
+            program={workspace.program}
+            teams={teams}
+            donorAddress={signer}
+            signer={signer}
+            revision={revision}
+            onAction={requestAction}
+            title="Your contributions"
+          />
+        )}
         <div className="dash-overview-grid">
           <section className="dashboard-panel" aria-labelledby="roles-title">
             <PanelHeading id="roles-title" title="Your roles here" />

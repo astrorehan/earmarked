@@ -3,7 +3,8 @@
 // against contracts/ on 2026-12-06; recorded figures come from docs/ONYX.md through evidence.ts.
 import { ADENA_URL, CHAIN_ID, FAUCET_URL, REPO_URL, programURL, spendingCheckURL } from '@/lib/budget'
 import {
-  BUDGET_V3, LEDGERS, LIVE_CHECKS, RECORDED, REALM_NAMESPACE, SNAPSHOTS, V3, V4, V4_PACKAGES, V4_REIMBURSEMENTS_V5,
+  BUDGET_V4, LEDGERS, LIVE_CHECKS, LIVE_CHECKS_V5, REALM_NAMESPACE, REALM_NAMESPACE_V5, RECORDED, SNAPSHOTS,
+  V3, V4, V5, V4_PACKAGES, V5_PACKAGES,
   repoFile, snapshotURL, sourceURL, txLink,
 } from './evidence'
 import { mapLinks, plainText } from './inline'
@@ -31,7 +32,8 @@ export type Chapter = {
   sections: Section[]
 }
 
-const code = (path: string) => `[\`${path.replace(/^gno\.land\/[pr]\/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct\/shared_budget\//, '')}\`](${sourceURL(path)})`
+const NAMESPACE_PREFIX = /^gno\.land\/[pr]\/(?:g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct\/shared_budget|g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6\/earmarked)\//
+const code = (path: string) => `[\`${path.replace(NAMESPACE_PREFIX, '')}\`](${sourceURL(path)})`
 
 export const CHAPTERS: Chapter[] = [
   {
@@ -40,8 +42,8 @@ export const CHAPTERS: Chapter[] = [
     title: 'Guide',
     heading: 'Using Earmarked, start to finish',
     summary:
-      'Read any treasury without a wallet, test a spend before anyone asks for it, then run a program on Onyx with Adena: create it, fund it, decide, pay out and close.',
-    blurb: 'Read a treasury, check a spend, create a program, decide, pay out and close.',
+      'Read any treasury without a wallet, test a spend before anyone asks for it, then run a program on Onyx with Adena: create it, fund general or earmarked buckets, decide, pay out and redeem.',
+    blurb: 'Read a treasury, check a spend, create a program, decide, pay out and redeem.',
     sections: [
       {
         id: 'read-a-treasury',
@@ -49,20 +51,20 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. The default is [v3 Program #1](${programURL('3', '1')}), the live showcase: one fund, three lanes and a protected reserve floor. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
+            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. Start with the live release 5 [Fund #2](${programURL('5', '2')}), which shows per-team earmark buckets and donor receipts. Older programs such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
           },
           {
             kind: 'list',
             items: [
-              '**Overview** splits every ugnot the program holds into Available, Reserved, Claimable and Paid, lists what is waiting for a vote, a decision or a withdrawal, and shows a card per team with what it can still commit this period. The reserve floor is the part of Available that ordinary teams cannot touch.',
-              '**Teams** gives each team its own page: its period budget and caps, who submits and who decides, and its requests.',
-              '**Requests** lists every reservation across teams with its status. **Transactions** lists every signed call, and each one opens as a decoded receipt next to the raw one on Onyx.',
-              '**Members** names every role holder and previews what each role can sign. **For me** collects what a connected wallet can act on.',
+              '**Overview** splits every ugnot the program holds into Available, Reserved, Claimable and Paid, shows the general bucket alongside each team’s earmark bucket in release 5, lists what is waiting for a vote, a decision or a withdrawal, and shows what each team can still commit this period. The reserve floor is the part of general Available that ordinary teams cannot touch.',
+              '**Teams** gives each team its own page: its earmark balance, period budget and caps, freeze or retirement status, who submits and who decides, and its requests.',
+              '**Requests** lists every reservation across teams with its status, earmark/general split and any partial-approval note. **Transactions** lists every signed call, and each one opens as a decoded receipt next to the raw one on Onyx.',
+              '**Members** names every role holder and previews what each role can sign. **For me** collects what a connected wallet can act on, including claims to withdraw and buckets ready to redeem.',
             ],
           },
           {
             kind: 'note',
-            text: `The workspace link carries the program and the release, for example [\`program=1&release=4\`](${programURL('4', '1')}) for the v4 suite. Share it as it is.`,
+            text: `The workspace link carries the program and the release, for example [\`program=2&release=5\`](${programURL('5', '2')}) for the live release 5 showcase (Program B), [\`program=1&release=5\`](${programURL('5', '1')}) for the settled release 5 showcase (Program A), or [\`program=1&release=4\`](${programURL('4', '1')}) for the v4 suite.`,
           },
         ],
       },
@@ -72,19 +74,19 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Every lane can answer one question before anyone signs: does this amount fit? The treasury’s `CheckSpend` view runs the same four limits `Reserve` enforces, and reports the largest amount that would fit and the limit that binds.',
+            text: 'Every lane can answer one question before anyone signs: does this amount fit? The treasury’s `CheckSpend` view runs the same limits `Reserve` enforces, reporting the lane’s earmark room, general room, money earmarked for other lanes, the largest amount that fits and the limit that binds.',
           },
           {
             kind: 'steps',
             items: [
               'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from Onyx at the current block.',
               '**Copy this check** copies a link with the team and the amount. Whoever opens it sees the same question.',
-              `Without the app, the realm answers too: [\`treasury/v4:1/check/reimbursements/150000\`](${LIVE_CHECKS.reimbursements}) renders the verdict in gnoweb.`,
+              `Without the app, the realm answers too: [\`treasury/v5:2/check/maintenance/300000\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Release 5 also returns \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the v4 route [\`treasury/v4:1/check/reimbursements/150000\`](${LIVE_CHECKS.reimbursements}) still works.`,
             ],
           },
           {
             kind: 'note',
-            text: `The [recorded spending check](${spendingCheckURL('200000')}) replays v2 Program #1 at block 1,468,630, so its answer never changes. Learn the limits there, and use a workspace for today’s numbers.`,
+            text: `The [recorded spending check](${spendingCheckURL('200000')}) replays v2 Program #1 at block 1,468,630, so its answer never changes. Learn the limits there, and use a workspace or the [release 5 sandbox](/treasury/playground?story=release5) for earmarked checks.`,
           },
         ],
       },
@@ -99,10 +101,10 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'steps',
             items: [
-              '**Draft.** Name the program and set the reserve floor, the period length, the issuance window and the longest hold. The form previews GNOT amounts and block durations as you type.',
-              '**Lanes.** **Quick-add standard policies (1 tx)** attaches Maintenance, Reimbursements and Emergency in one Adena transaction, each with its own period cap and item cap.',
-              '**Roles.** Configure each policy realm: reviewers and quorum, clerk and finance officer, proposer and two guardians. Configuring a lane registers it with the treasury.',
-              '**Open.** Fund the program, for example with 1,000,000 ugnot (1 test GNOT). The treasury opens it only once every lane is registered. After that anyone can top it up with `Fund`.',
+              '**Draft.** Name the program and set the reserve floor, the period length, the issuance window, the longest hold and the governance delay (`govDelay`). The form previews GNOT amounts and block durations as you type.',
+              '**Lanes.** Attach up to 8 lanes with `AddPolicy`, each naming a policy realm (`maintenance/v5`, `reimbursements/v5`, `escalation/v5`, `optimistic/v5` or a custom policy), a period cap, an item cap and whether it may breach the general reserve floor.',
+              '**Roles.** Configure each policy realm: reviewers and quorum, clerk and finance officer, escalation approvers and tier limits, or proposer and two guardians. Configuring a lane registers it with the treasury.',
+              '**Open & fund.** Fund the general bucket with `Open` (or `OpenFromBanker` / `OpenToken`). After opening, anyone can add unrestricted money with `Fund(programID, "")` or restrict a contribution to one live lane with `Fund(programID, lane)`. In release 5, the sponsor can also queue new lanes later with `QueueAddPolicy`.',
             ],
           },
           {
@@ -117,39 +119,41 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Each lane has its own submitter and its own deciders. A submission names a recipient, an amount, how many blocks to hold it, an optional memo of up to 80 bytes and the digest of a proof file.',
+            text: 'Each lane has its own submitter and its own deciders. A submission names a recipient, an amount, how many blocks to hold it, an optional memo of up to 80 bytes and the digest of a proof file. In release 5, Reimbursements and Escalation also support approving less than requested with a mandatory note.',
           },
           {
             kind: 'table',
             head: ['Lane', 'Submits', 'Decides', 'Pays out when'],
             rows: [
               ['Maintenance', 'Coordinator, `SubmitMilestone`', 'Reviewers, `Vote`', 'Approvals reach the quorum'],
-              ['Reimbursements', 'Clerk, `SubmitExpense`', 'Finance officer, `Decide`', 'The officer approves'],
+              ['Reimbursements', 'Clerk, `SubmitExpense`', 'Finance officer, `Decide` or `DecidePartial`', 'The officer approves in full or in part'],
+              ['Escalation', 'Requester, `Submit`', 'Petty approver, finance officer, or finance + reviewers (`Review` / `ReviewPartial`)', 'The tier for cumulative period exposure approves'],
               ['Emergency', 'Proposer, `Propose`', 'Either guardian, `Veto`', 'The challenge window ends without a veto and anyone calls `Settle`'],
             ],
           },
           {
             kind: 'p',
-            text: 'Reviewers, the finance officer and guardians check the proof file in their own browser before they sign. See [Evidence commitments](#evidence-commitments).',
+            text: 'Reviewers, the finance officer, the petty approver and guardians check the proof file in their own browser before they sign. See [Evidence commitments](#evidence-commitments).',
           },
         ],
       },
       {
         id: 'withdraw-close-refund',
-        title: 'Withdraw, close and refund',
+        title: 'Withdraw, close and redeem',
         blocks: [
           {
             kind: 'steps',
             items: [
-              '**Withdraw.** An approved item becomes a claim. Only its recipient can withdraw it, in a single transfer.',
+              '**Withdraw.** An approved item becomes a claim. Only its recipient can withdraw it with `Withdraw`, in a single transfer. Approved claims stay withdrawable even if the lane is frozen or retired or the program is closed.',
               '**Close.** The sponsor calls `CloseIssuance`, or the issuance window runs out. No new hold can open after that.',
-              '**Finalize.** Once no hold is active, anyone calls `FinalizeClose`. What is still Available becomes a refund claim for the sponsor, withdrawn with lane `refund` and item 0.',
-              '**Prune.** When every claim is paid, the sponsor can call `PruneClosed` on the treasury and on each policy realm. Settled records are deleted, their storage deposit comes back, and the final ledger totals stay readable.',
+              '**Finalize.** Once no hold is active, anyone calls `FinalizeClose`. In release 5, each bucket snapshots its remaining Available balance as a pro-rata refund pool.',
+              '**Redeem.** Every donor, sponsor and third-party funder alike, calls `Redeem(programID, earmark)` (`""` for general, or a lane name) to collect their share of what is left. Donors on an earmarked lane can also redeem early when that lane is retired or while a cap change is queued (from queue until executed or canceled, with no open holds). (Releases 1 to 4 instead created a single sponsor claim at lane `refund`, item 0.)',
+              '**Prune.** Once every approved item claim is paid (`UnpaidClaims == 0`), the sponsor can call `PruneClosed` on the treasury and on each policy realm. Settled item and usage records are deleted and their storage deposit comes back, while final ledgers, buckets and donor redemption state remain intact.',
             ],
           },
           {
             kind: 'note',
-            text: 'Approved claims never expire. A recipient can still withdraw after the program has closed.',
+            text: 'Approved claims never expire, and unredeemed donor refund pools never block `PruneClosed`. Both recipients and donors can still collect after closure.',
           },
         ],
       },
@@ -159,11 +163,12 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [sandbox](/treasury/playground) runs all three approval workflows in your browser, with no wallet and nothing sent to Onyx. Switch between the sponsor, coordinator, three reviewers, clerk, finance officer, proposer, two guardians, a recipient and an observer, or play a scripted scenario:',
+            text: 'The [sandbox](/treasury/playground) runs the approval workflows in your browser, with no wallet and nothing sent to Onyx. Open the [release 5 walkthrough](/treasury/playground?story=release5) to step through earmarked funding, `earmarked_elsewhere` refusals, partial approval with a note, anti-splitting Tier 3 escalation, instant lane freeze with timelocked unfreeze, pro-rata `Redeem` and donor receipts, or play the core scenarios:',
           },
           {
             kind: 'list',
             items: [
+              '**Release 5 story.** Claire opens general with 0.60 GNOT and Nora earmarks 0.30 GNOT for Reimbursements. Maintenance is blocked by `earmarked_elsewhere`, and Reimbursements approves 0.20 of 0.25 GNOT. On Escalation the first 0.08 GNOT request needs Tier 2 and the second needs Tier 3. Escalation freezes and unfreezes after the timelock. An AI agent team proposes payments under its caps, and a guardian vetoes one. Both funders redeem their exact leftovers.',
               '**200k overspend.** Two lanes reserve 900,000 of 1,000,000 ugnot, and a third request of 200,000 is blocked by the shared balance.',
               '**Reserve floor block.** An ordinary lane stops at the floor while Emergency may go below it.',
               '**1–1 reviewer deadlock.** A split vote releases the milestone before its deadline.',
@@ -180,8 +185,8 @@ export const CHAPTERS: Chapter[] = [
     title: 'How it’s built',
     heading: 'One treasury, many policy realms',
     summary:
-      'A stateful Treasury realm holds the money and the ledger. Policy realms decide who may move an item forward. A pure package does the arithmetic. Every call between them crosses a realm boundary that the chain authenticates.',
-    blurb: 'The contract suite, lanes, the program lifecycle, the four limits and interrealm calls.',
+      'A stateful Treasury realm holds the money and per-bucket ledgers. Policy realms decide who may move an item forward. A pure package does the arithmetic. Every call between them crosses a realm boundary that the chain authenticates.',
+    blurb: 'The contract suite, earmark buckets, limits, partial approvals, pro-rata redeem and interrealm calls.',
     sections: [
       {
         id: 'contract-suite',
@@ -189,20 +194,21 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'table',
-            head: ['Package', 'Kind', 'What it does'],
+            head: ['Package (release 5)', 'Kind', 'What it does'],
             rows: [
-              [code(BUDGET_V3), 'Pure package', 'The five-part `Ledger`, checked `int64` arithmetic, `EvaluateSpend`, asset and memo validation, `EvidenceCommitment` and the SVG bars gnoweb draws.'],
-              [code(V4.treasury), 'Realm', 'Holds `ugnot`, bank denoms or registered GRC20 tokens; runs every program, lane, hold and claim; enforces the floor and the timelocks; renders `CheckSpend`.'],
-              [code(V4.maintenance), 'Policy realm', 'M-of-N quorum for milestones, with deadlock release and reviewer rotation.'],
-              [code(V4.reimbursements), 'Policy realm', 'Dual control for expenses: a clerk files, a separate finance officer decides.'],
-              [code(V4.optimistic), 'Policy realm', 'Challenge-veto for emergencies: a proposer files, either of two guardians can veto in time.'],
-              [`[\`examples/custom_policy\`](${repoFile('examples/custom_policy/custom_policy.gno')})`, 'Example realm', 'A minimal third-party policy that plugs into `treasury/v4` without any hardcoded path.'],
-              [`[\`examples/dao_sponsor\`](${repoFile('examples/dao_sponsor/dao_sponsor.gno')})`, 'Example realm', 'A DAO realm that creates, configures, funds and withdraws as a sponsor.'],
+              [code(BUDGET_V4), 'Pure package', 'The five-part `Ledger` (with `Refund`, `Lapse`, `Absorb`), checked `int64` arithmetic and 128-bit `MulDiv`, earmark-aware `EvaluateSpend`, asset and memo validation, `EvidenceCommitment` (`shared-budget/v1`) and the SVG bars gnoweb draws (`AllocationBarSVG`, `EarmarkBarSVG`, `CapMeterSVG`).'],
+              [code(V5.treasury), 'Realm', 'Holds `ugnot`, bank denoms or origin-verified GRC20 tokens; maintains the general bucket and one earmark bucket per lane; enforces the floor, freezes, retirements and timelocks; runs `ApprovePartial`, `Redeem` and `CheckSpend`.'],
+              [code(V5.maintenance), 'Policy realm', 'M-of-N quorum for milestones (2 to 7 reviewers), with deadlock release and seat-preserving rotation.'],
+              [code(V5.reimbursements), 'Policy realm', 'Dual control for expenses: records `SubmittedBy` so the finance officer cannot be recipient or submitting clerk, and supports `DecidePartial` with a mandatory reason.'],
+              [code(V5.escalation), 'Policy realm', 'Three-tier approval matrix (Petty, Standard, Major) selected by cumulative period exposure per recipient, with anti-splitting, `ReviewPartial` and timelocked limits.'],
+              [code(V5.optimistic), 'Policy realm', 'Challenge-veto for emergencies: a proposer files, either of two guardians can veto in time, anyone can settle after the window.'],
+              [`[\`examples/custom_policy/v5\`](${repoFile('examples/custom_policy/custom_policy.gno')})`, 'Example realm', 'A minimal third-party micro-grants policy that plugs into `treasury/v5` without any hardcoded path.'],
+              [`[\`examples/dao_sponsor/v5\`](${repoFile('examples/dao_sponsor/dao_sponsor.gno')})`, 'Example realm', 'A DAO realm that creates, configures, funds via `OpenFromBanker`, withdraws claims and collects refunds via `Redeem`.'],
             ],
           },
           {
             kind: 'p',
-            text: `Everything is deployed under \`${REALM_NAMESPACE}\`. The v3 suite, which the app opens by default, runs \`budget/v2\` with the v3 realms.`,
+            text: `Release 5 is live on Onyx under \`${REALM_NAMESPACE_V5}\` (deployed 7 December 2026). Releases 1–4 remain live under \`${REALM_NAMESPACE}\`, where the v4 suite runs \`budget/v3\` and v3 runs \`budget/v2\`.`,
           },
         ],
       },
@@ -212,28 +218,50 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'A program has up to **8 lanes**. Each lane names one policy realm, a period cap, an item cap and whether it may spend into the reserve floor (`canBreachFloor`). One policy realm can serve several lanes of the same program: v4 Program #1 runs `maintenance` and `security` on the same `maintenance/v4` realm.',
+            text: 'A program has up to **8 lanes**. Each lane names one policy realm, a period cap, an item cap, whether it may spend into the general reserve floor (`canBreachFloor`), and its own earmark bucket. One policy realm can serve several lanes of the same program: v4 Program #1 runs `maintenance` and `security` on the same Maintenance realm.',
           },
           {
             kind: 'code',
-            label: 'Setup, in call order',
+            label: 'Setup, in call order (release 5)',
             lang: 'text',
             code: [
-              'treasury/v4        CreateProgram(title, asset, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay)',
-              'treasury/v4        AddPolicy(programID, lane, policyPath, periodCap, itemCap, canBreachFloor)   once per lane',
-              'maintenance/v4     Configure(programID, lane, coordinator, reviewersCSV, quorum)',
-              'reimbursements/v4  Configure(programID, lane, clerk, financeOfficer)',
-              'optimistic/v4      Configure(programID, lane, proposer, guardian1, guardian2, challengeBlocks)',
+              'treasury/v5        CreateProgram(title, asset, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay)',
+              'treasury/v5        AddPolicy(programID, lane, policyPath, periodCap, itemCap, canBreachFloor)   once per lane',
+              'maintenance/v5     Configure(programID, lane, coordinator, reviewersCSV, quorum)',
+              'reimbursements/v5  Configure(programID, lane, clerk, financeOfficer)',
+              'escalation/v5      Configure(programID, lane, requester, pettyApprover, financeOfficer, reviewersCSV, quorum, pettyLimit, standardLimit)',
+              'optimistic/v5      Configure(programID, lane, proposer, guardian1, guardian2, challengeBlocks)',
               '                     each Configure calls treasury.RegisterPolicy(cross(cur), programID, lane)',
-              'treasury/v4        Open(programID)   with the opening deposit attached',
+              'treasury/v5        Open(programID)   with the opening deposit attached (funds the general bucket)',
+              'treasury/v5        Fund(programID, earmark)   "" for general, or a live lane name for an earmark',
             ].join('\n'),
           },
           {
             kind: 'list',
             items: [
-              'Lane names are lowercase keys of up to 32 characters. `refund`, `period` and `check` are reserved for the treasury’s own routes.',
+              'Lane names are lowercase keys of up to 32 characters. `refund`, `period`, `check`, `donor`, `earmark`, `general` and `page` are reserved for the treasury’s own routes.',
               'While the program is a draft, the sponsor can remove a lane with `RemovePolicy` or drop the draft with `CancelDraft`.',
+              'While the program is active, the sponsor can queue a new lane with `QueueAddPolicy` (subject to `govDelay` and the 8-lane limit including pending lanes). Anyone executes it at or after the ETA with `ExecuteAddPolicy`, and the pinned policy realm registers it with `RegisterPolicy` (allowed in both `Draft` and `Active`).',
               'Each policy realm keys its records by program and lane (`budget.PolicyLaneKey`), so lanes never see each other’s items.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'earmarks-and-buckets',
+        title: 'Earmarks and buckets',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'In release 5, a program holds one **general bucket** (`earmark == ""`) plus one **earmark bucket per lane**. Each bucket has its own five-state `budget.Ledger`, live donor contributions, cumulative redemptions and refund state. The program’s aggregate ledger is computed on demand as the sum of all buckets and is never stored twice.',
+          },
+          {
+            kind: 'list',
+            items: [
+              '**Earmark-first routing.** When a lane reserves `amount`, the treasury draws `fromEarmark = min(amount, lane.earmark.Available)` first and takes only `fromGeneral = amount - fromEarmark` from the general bucket. Both split amounts are saved on the reservation.',
+              '**Strict lane isolation.** Money earmarked for one lane can never be spent by another lane. If a lane asks for more than its own earmark plus usable general room while other lanes hold free earmarked money that would otherwise cover it, `Reserve` panics with `funds are earmarked for another lane` (`earmarked_elsewhere`).',
+              '**Reserve floor applies to general only.** The emergency reserve floor protects the general bucket. Earmarked funds are never counted as emergency reserve and remain fully usable by their lane.',
+              '**Early exits wait for holds to finish.** A donor can leave an earmark early only while nothing in it is on hold, and takes their whole share at once. While a lane’s cap change is queued, the lane pauses new requests and earmarked deposits until the change is executed or canceled, so the share every donor gets stays the same.',
             ],
           },
         ],
@@ -247,24 +275,24 @@ export const CHAPTERS: Chapter[] = [
             head: ['State', 'Starts when', 'What can happen'],
             rows: [
               ['Draft', '`CreateProgram`', 'Lanes are added, removed and configured. Nothing can be reserved yet.'],
-              ['Active', '`Open`, `OpenFromBanker` or `OpenToken`, once every lane is registered', 'Reservations, decisions, withdrawals and top-ups with `Fund`. Floor and cap changes go through the timelock.'],
-              ['Issuance closed', '`CloseIssuance`, or the issuance window runs out', 'Open holds can still be decided, expired and withdrawn. No new hold can open.'],
-              ['Closed', '`FinalizeClose`, with no hold active', 'Approved claims and the sponsor refund are withdrawn. Then `PruneClosed`.'],
+              ['Active', '`Open`, `OpenFromBanker` or `OpenToken`, once every draft lane is registered', 'Reservations, decisions (full or partial), withdrawals, general and earmarked `Fund` top-ups, lane freezes/retirements, timelocked floor/cap/lane changes, and early `Redeem` on retired lanes or while a cap change is queued.'],
+              ['Issuance closed', '`CloseIssuance`, or the issuance window runs out', 'Open holds can still be decided, expired and withdrawn; lanes can still be frozen or retired; pending governance is cleared and `ProgramView` hides queued floor, cap and policy changes because they can no longer run. No new hold can open.'],
+              ['Closed', '`FinalizeClose`, with no hold active', 'Approved claims are withdrawn with `Withdraw`; donors redeem unspent shares per bucket with `Redeem`. Once `UnpaidClaims == 0`, the sponsor can call `PruneClosed`.'],
             ],
           },
           {
             kind: 'p',
-            text: 'Time is counted in blocks. A program’s periods start when it opens, and each lane’s period cap resets every period. When a hold is released, its amount goes back to the period it was reserved in, so a late release never inflates the current period. At `FinalizeClose`, `ClosedPeriod` freezes at the issuance cutoff, so a late finalization never drifts into empty periods.',
+            text: 'Time is counted in blocks. A program’s periods start when it opens, and each lane’s period cap resets every period. When a hold is released (in full or by a partial approval), its released amount returns to the period it was reserved in, so a late release never inflates the current period. At `FinalizeClose`, `ClosedPeriod` freezes at the issuance cutoff.',
           },
         ],
       },
       {
         id: 'four-limits',
-        title: 'The four limits',
+        title: 'The spending limits',
         blocks: [
           {
             kind: 'p',
-            text: '`budget.EvaluateSpend` works out the room under each limit, and `Reserve` refuses any amount above the smallest one. The same function answers the read-only `CheckSpend`, so a check and a submission always agree.',
+            text: '`budget.EvaluateSpend` works out the room under every limit, and `Reserve` refuses any amount above the smallest one. The same function answers the read-only `CheckSpend`, so a check and a submission always agree.',
           },
           {
             kind: 'table',
@@ -272,13 +300,68 @@ export const CHAPTERS: Chapter[] = [
             rows: [
               ['Item cap', 'The lane’s `itemCap`', '`item cap exceeded`'],
               ['Period cap', 'The lane’s `periodCap`, minus what it reserved this period', '`period cap exceeded`'],
-              ['Shared balance', 'The program’s Available balance', '`shared balance exceeded`'],
-              ['Reserve floor', 'Available minus the floor, unless the lane may breach it', '`reserve floor exceeded`'],
+              ['Reserve floor', 'General Available minus the floor (unless `canBreachFloor`), added to `EarmarkRoom`', '`reserve floor exceeded`'],
+              ['Earmarked elsewhere', 'Pool lacks enough general + own-earmark room, though other lanes hold the difference', '`funds are earmarked for another lane`'],
+              ['Shared balance', 'Total available across own earmark + general (plus other lanes’ earmarks) is smaller than `amount`', '`shared balance exceeded`'],
+              ['Lane status', 'Lane is frozen, retired, or has a queued cap change (`CheckSpend` reports `lane_frozen` / `lane_retired` / `exit_window`)', '`lane is frozen` / `lane is retired` / `lane is in its exit window` (before ETA) or `lane has a ready limit change; execute or cancel it first` (at or after ETA)'],
             ],
           },
           {
             kind: 'p',
-            text: '`MaxAllowed` is the smallest room. When an amount does not fit, the reported limit is the item cap if it is the smallest, then the period cap, then the shared balance if the amount exceeds what is available at all, and otherwise the floor.',
+            text: '`PoolRoom` equals `EarmarkRoom + GeneralRoom`, and `MaxAllowed` is the smallest of `ItemRoom`, `PeriodRoom` and `PoolRoom`. When an amount does not fit an active, unfrozen, unretired lane, `EvaluateSpend` reports constraints in order: `item_cap`, `period_cap`, `reserve_floor` (when `amount <= Available`), `earmarked_elsewhere` (when `amount - Available <= ElsewhereEarmarked`), and otherwise `shared_balance`.',
+          },
+        ],
+      },
+      {
+        id: 'partial-approval',
+        title: 'Partial approval',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'An approver does not have to reject and refile an entire request when only part of it is eligible. `treasury.ApprovePartial(cur, programID, lane, itemID, amount, note)` approves any `amount` from `1` up to the reserved amount.',
+          },
+          {
+            kind: 'list',
+            items: [
+              '**Mandatory note.** Whenever `amount < reserved amount`, `note` must be non-empty (up to 80 printable UTF-8 bytes without `|[]<>`). Approving the full amount behaves like `Approve` with an optional note.',
+              '**Earmark-first approval.** The approved slice consumes the reservation’s `fromEarmark` portion first (`approvedEarmark = min(amount, fromEarmark)`), then `fromGeneral`.',
+              '**Immediate release.** The unapproved remainder of each slice returns to its originating bucket in the same transaction (lapsing to general if an earmark has zero live donors), and the lane’s usage for `item.period` drops by the released amount.',
+              '**Audit trail.** `ReservationView` keeps the original `Requested` amount alongside the approved `Amount`, updated `FromEarmark`/`FromGeneral` splits and `Note`, and the `Approved` event emits `requested`, `released` and `note`.',
+            ],
+          },
+          {
+            kind: 'p',
+            text: 'Both `reimbursements/v5` (`DecidePartial`) and `escalation/v5` (`ReviewPartial`) expose partial approvals.',
+          },
+        ],
+      },
+      {
+        id: 'pro-rata-redeem',
+        title: 'Pro-rata redeem and exit windows',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'Every deposit adds exactly its amount to the funder’s live contribution in its bucket (general or a lane earmark). Instead of sending all leftover funds back to the sponsor, `treasury.Redeem(cur, programID, earmark)` pays every donor the same percentage of what they put in: a donor’s share is `c / live`. The bucket never holds more unspent money than its live contributions (`Available + Reserved <= live`), so nobody gets back more than they gave. If a bucket is fully spent, the next deposit starts a fresh round and the old stakes count as zero.',
+          },
+          {
+            kind: 'table',
+            head: ['When `Redeem` opens', 'Bucket', 'Payout formula'],
+            rows: [
+              ['Program is `Closed` (`reason = "closed"`)', 'General (`""`) or any lane earmark', '`budget.MulDiv(c, refundPool, refundLive)`, then `refundPool -= amount` and `refundLive -= c`'],
+              ['Lane is retired while program is open (`reason = "retired"`), with nothing on hold', 'That lane’s earmark', '`budget.MulDiv(c, earmark.Available, live)` via `Ledger.Refund`; the whole stake is removed'],
+              ['Cap-change exit window: `Active` and `pendingCaps.eta > 0` (`reason = "exit_window"`), with nothing on hold', 'That lane’s earmark', '`budget.MulDiv(c, earmark.Available, live)` via `Ledger.Refund`; the whole stake is removed'],
+            ],
+          },
+          {
+            kind: 'list',
+            items: [
+              '**128-bit math and exact remainder.** `budget.MulDiv(a, b, c)` computes `floor(a*b/c)` using `math/bits.Mul64` and `bits.Div64` so large amounts cannot overflow `int64`. On close, decrementing both `refundPool` and `refundLive` after each redemption ensures the last redeemer receives the exact remainder (`MulDiv(c, remainingPool, c) == remainingPool`) with zero dust stranded.',
+              '**Exit window until a cap change is executed or canceled.** The sponsor can queue `QueuePolicyCaps` only while the lane’s earmark has nothing on hold (freeze a busy lane first). On a program with `govDelay > 0`, the lane stays paused until anyone calls `ExecutePolicyCaps` from block `eta` or the sponsor calls `CancelPendingPolicyCaps`. Meanwhile `Reserve` and earmarked deposits to that lane are refused, `CheckSpend` reports `exit_window`, and earmarked donors can redeem their share. General deposits stay open. A ready change keeps the lane paused until someone executes it, so keepers matter.',
+              '**Pooled leftovers (trade-off).** Stakes are weighted by contribution. While a bucket still holds money (`Available + Reserved > 0`), a new deposit joins the same pool, so refunds are shared across all live donors, counting contributions already spent. Only a fully spent bucket starts a fresh epoch. Topping up a mostly spent bucket dilutes the new donor, and a tiny top-up keeps an old pool alive, so the app shows the backing ratio and a refund preview before every deposit. We chose this over vault-style share pricing for O(1) state, exact integer conservation without share-price overflow, and stakes that read as plain contributions.',
+              '**Bucket-level Redeemable flag and dust.** `BucketView.Redeemable` is a bucket-level flag showing the window is open and money is free. A single donor may still compute 0 if their share rounds down; such dust stays in the bucket and is paid out at `FinalizeClose`, where the last redeemer receives the exact remainder.',
+              '**Donor receipts.** `GetDonor(programID, addr)` returns each donor’s live contribution, share in basis points, current redeemable estimate and cumulative redeemed total; the app and the MCP tool `get_donor_receipt` read it. `:id/earmark/<lane>` (and `general`) lists every donor in a bucket in gnoweb. The gnoweb route `:id/donor/<g1addr>` on the deployed `treasury/v5` fails because its address check calls `revive()`, which Onyx enables only in tests; the fix ships with the next package version.',
+              '**Re-entry and pruning.** A donor who exits early may fund again later, starting a new live stake. Money that lapses from an earmark into general is recorded as a 1:1 sponsor contribution, so nobody can capture it by funding general just before. `PruneClosed` preserves buckets and donor redemption state.',
+            ],
           },
         ],
       },
@@ -289,10 +372,11 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'list',
             items: [
-              '**Policies authenticate as realms.** `Reserve`, `Approve`, `Reject` and `Cancel` take the lane by name, and the treasury checks the calling realm’s package path and address against the policy pinned to that lane.',
+              '**Policies authenticate as realms.** `Reserve`, `Approve`, `ApprovePartial`, `Reject` and `Cancel` take the lane by name, and the treasury checks the calling realm’s package path and address against the policy pinned to that lane.',
               '**No hardcoded paths.** Every realm reads its own path with `unsafe.CurrentRealm().PkgPath()` when it is deployed, so the suite can be published under any namespace.',
-              '**Sponsors can be realms.** A DAO realm funds a program with `OpenFromBanker` or `FundFromBanker`; the treasury accepts the banker only if `banker.IsCanonical` confirms it.',
-              '**Custody is checked per asset.** `GetTreasuryAssetBalance` compares what the treasury holds in each bank denom or GRC20 token with what every program owes in it.',
+              '**Sponsors can be realms.** A DAO realm funds a program with `OpenFromBanker` or `FundFromBanker` (accepting an optional `earmark`); the treasury accepts the banker only if `banker.IsCanonical` confirms it.',
+              '**Origin-bound GRC20 registration.** `RegisterToken(cur, key, token)` checks the creating realm prefix in `token.ID()` (set by `grc20.NewToken`) against the caller’s package path, and the key must equal `TokenKey(token)`, a hash of the token ID, so nobody can claim a popular key for a look-alike token.',
+              '**Custody is checked per asset.** `GetTreasuryAssetBalance` compares what the treasury holds in each bank denom or GRC20 token with `outstanding`, the combined obligations of all programs in that asset.',
             ],
           },
         ],
@@ -303,10 +387,10 @@ export const CHAPTERS: Chapter[] = [
     id: 'policies',
     num: '03',
     title: 'Policies',
-    heading: 'Three ways to approve, one pool',
+    heading: 'Four ways to approve, one pool',
     summary:
-      'Each policy realm turns a different approval habit into code. All three reserve through the same treasury, so they compete for the same funds under the same limits.',
-    blurb: 'M-of-N quorum, dual control, optimistic challenge-veto, and your own policy.',
+      'Each policy realm turns a different approval habit into code. All four reserve through the same treasury, so they draw on their own earmarks first and compete for the shared general pool under the same limits.',
+    blurb: 'M-of-N quorum, dual control, three-tier approval matrix, optimistic challenge-veto and custom policies.',
     sections: [
       {
         id: 'maintenance-quorum',
@@ -314,7 +398,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'For milestone grants reviewed by a committee. `Configure` takes a coordinator, 2 to 7 reviewers and a quorum between 2 and the number of reviewers.',
+            text: 'For milestone grants reviewed by a committee. `Configure` takes a coordinator, 2 to 7 distinct reviewers and a quorum between 2 and the number of reviewers.',
           },
           {
             kind: 'list',
@@ -323,7 +407,7 @@ export const CHAPTERS: Chapter[] = [
               'Each reviewer votes once with `Vote`, passing the evidence commitment. A vote with the wrong commitment is refused.',
               'A reviewer who is the recipient cannot vote on that milestone, and a milestone is refused if that leaves too few reviewers for the quorum.',
               'When neither approval nor rejection can reach the quorum any more, the milestone is released: by the vote that made it impossible, or by anyone with `ResolveDeadlock`.',
-              'The sponsor can replace a reviewer with `RotateReviewer` or the coordinator with `RotateCoordinator`.',
+              'The sponsor can replace a reviewer with `RotateReviewer` or the coordinator with `RotateCoordinator`. Existing votes stay attached to their signers and seats.',
             ],
           },
           {
@@ -343,15 +427,39 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'list',
             items: [
-              'The clerk submits with `SubmitExpense` and can take it back with `CancelExpense` until it is decided.',
-              'The finance officer decides once with `Decide`, passing the evidence commitment.',
-              'The officer can never be the recipient. This is checked at submission and again at the decision, so it still holds after a rotation.',
+              'The clerk submits with `SubmitExpense` and can take it back with `CancelExpense` until it is decided. Each expense stores its original clerk as `SubmittedBy`.',
+              'The finance officer decides once with `Decide` (full approve or reject) or `DecidePartial` (approve a smaller amount with a mandatory reason, returning the difference immediately), passing the evidence commitment.',
+              'The finance officer can never be the recipient or the clerk who submitted the expense (`SubmittedBy`). Both checks run at decision time, so they still hold after `RotateRoles`.',
               'The sponsor can replace both roles with `RotateRoles`.',
             ],
           },
+        ],
+      },
+      {
+        id: 'escalation-matrix',
+        title: 'Escalation: three-tier approval matrix',
+        blocks: [
           {
-            kind: 'note',
-            text: `[\`reimbursements/v5\`](${sourceURL(V4_REIMBURSEMENTS_V5)}) adds one rule for new programs on \`treasury/v4\`: the officer must also differ from the clerk who filed the expense, recorded as \`SubmittedBy\`.`,
+            kind: 'p',
+            text: 'For operational spending where small items should move fast and large commitments need broader sign-off on the same lane. `Configure` takes a requester, a petty approver, a finance officer, 2 to 7 distinct reviewers with a quorum, and two thresholds (`0 < pettyLimit < standardLimit`).',
+          },
+          {
+            kind: 'table',
+            head: ['Tier', 'Period exposure (`amount + filed`)', 'Who must approve'],
+            rows: [
+              ['1 · Petty', '`<= PettyLimit`', 'Petty approver (`Review` or `ReviewPartial`)'],
+              ['2 · Standard', '`<= StandardLimit`', 'Finance officer (`Review` or `ReviewPartial`)'],
+              ['3 · Major', '`> StandardLimit`', 'Finance officer **and** M-of-N reviewers quorum'],
+            ],
+          },
+          {
+            kind: 'list',
+            items: [
+              '**Anti-splitting rule.** Tier selection uses cumulative period exposure for the same recipient in the same lane and period (`amount + filed[period][recipient]`). Rejected and canceled requests are subtracted from `filed`; expired holds stay counted so splitting a payment across smaller requests still escalates.',
+              '**Separation of duties.** The requester cannot be the petty approver, finance officer or a reviewer; the petty approver and finance officer must differ; the finance officer cannot be a reviewer. A recipient cannot decide their own request, and Tier 3 submission panics if too few eligible reviewers remain for quorum.',
+              '**Partial approvals in Tier 3.** `ReviewPartial` lets the petty approver decide Tier 1 and the finance officer decide Tier 2 immediately. In Tier 3, `ReviewPartial` records the finance officer’s partial amount and mandatory reason; `treasury.ApprovePartial` runs as soon as reviewer approvals reach quorum.',
+              '**Rejection, deadlock and timelocked limits.** Tier 3 rejects immediately if the finance officer rejects or reviewer rejections reach quorum, and deadlocks release automatically or via permissionless `ResolveDeadlock`. The requester can `Cancel` before any vote. The sponsor updates thresholds through `QueueLimits` / `ExecuteLimits` / `CancelPendingLimits` using the program’s `GovDelay`; existing requests keep the tier they were filed under.',
+            ],
           },
         ],
       },
@@ -361,7 +469,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'For urgent spending that should not wait for a meeting. `Configure` takes a proposer, two guardians and a challenge window of at least 2 blocks, which must leave at least 2 more blocks before the program’s longest hold ends.',
+            text: 'For urgent spending that should not wait for a meeting. `Configure` takes a proposer, two distinct guardians and a challenge window of at least 2 blocks, which must leave at least 2 more blocks before the program’s longest hold ends.',
           },
           {
             kind: 'list',
@@ -374,7 +482,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: 'An Emergency lane is usually added with `canBreachFloor`, so it can draw on the reserve floor that blocks every other lane. In the live programs that floor is 100,000 ugnot, the protected emergency fund called **Dana Darurat**.',
+            text: 'An Emergency lane is usually added with `canBreachFloor`, so it can draw on the general reserve floor that blocks every other lane. That floor is the protected emergency fund called **Dana Darurat**; it protects general money only and never blocks another lane’s earmarked funds.',
           },
         ],
       },
@@ -386,14 +494,14 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'steps',
             items: [
-              'Be attached to a lane of a draft program, by its realm path, with the sponsor’s `AddPolicy`.',
+              'Be attached to a lane of a draft program with `AddPolicy`, or to an active program with `QueueAddPolicy` and `ExecuteAddPolicy`.',
               'Call `treasury.RegisterPolicy(cross(cur), programID, lane)` once, usually from its own `Configure`.',
-              'Move items through the treasury: `Reserve` first, then `Approve`, `Reject` or `Cancel`, each with the lane name.',
+              'Move items through the treasury: `Reserve` first, then `Approve`, `ApprovePartial`, `Reject` or `Cancel`, each with the lane name.',
             ],
           },
           {
             kind: 'p',
-            text: `The treasury enforces every limit and keeps the ledger, so a policy only decides **who** may move an item forward and when. [\`examples/custom_policy\`](${repoFile('examples/custom_policy/custom_policy.gno')}) is a small micro-grants policy built this way, and its [README](${repoFile('examples/custom_policy/README.md')}) walks through it.`,
+            text: `The treasury enforces every limit, bucket split, freeze and conservation check, so a policy only decides **who** may move an item forward and when. [\`examples/custom_policy/v5\`](${repoFile('examples/custom_policy/custom_policy.gno')}) is a small micro-grants policy built this way, and its [README](${repoFile('examples/custom_policy/README.md')}) walks through it.`,
           },
         ],
       },
@@ -405,8 +513,8 @@ export const CHAPTERS: Chapter[] = [
     title: 'Safety & limits',
     heading: 'What the contracts guarantee',
     summary:
-      'The rules are checked on-chain at every change of state. Where a step could stall because someone stays silent, a public call moves it forward.',
-    blurb: 'Guarantees, evidence commitments, the public way past every stall, and the limits.',
+      'The rules are checked on-chain at every change of state. Lanes can be paused in one transaction without locking approved payouts, and where a step could stall because someone stays silent, a public call moves it forward.',
+    blurb: 'Guarantees, lane freeze and retirement, evidence commitments, public stall recovery and limits.',
     sections: [
       {
         id: 'guarantees',
@@ -415,15 +523,40 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'checks',
             items: [
-              { ok: true, text: '**Conservation.** After every change, `Funded = Available + Reserved + Claimable + Paid` (`Ledger.AssertConserved`).' },
-              { ok: true, text: '**Full custody.** The treasury’s bank and GRC20 balances cover what all programs owe, asset by asset.' },
-              { ok: true, text: '**A protected floor.** Only lanes added with `canBreachFloor` may reserve below the reserve floor.' },
-              { ok: true, text: '**No self-dealing.** A reviewer cannot vote on their own milestone, the finance officer cannot receive an expense, and the proposer cannot pay themselves.' },
-              { ok: true, text: '**Timelocked governance.** With a governance delay, floor and cap changes wait in a queue (`QueueReserveFloor`, `QueuePolicyCaps`) until their block, and the sponsor can cancel them.' },
-              { ok: true, text: '**A safe hand-over.** A new sponsor must accept the role (`ProposeSponsorTransfer`, then `AcceptSponsorTransfer`), which also clears queued changes.' },
+              { ok: true, text: '**On-chain conservation per bucket and in aggregate.** Every ledger mutation in `treasury/v5` (`Open*`, `Fund*`, `Reserve`, `Approve`, `ApprovePartial`, `Reject`, `Cancel`, `Expire`, `FinalizeClose`, `Withdraw`, `Redeem`) ends with `Ledger.AssertConserved` on the general bucket, every lane’s earmark bucket, and their computed aggregate (`Funded = Available + Reserved + Claimable + Paid`).' },
+              { ok: true, text: '**Per-asset custody tracking.** `outstanding` tracks combined unwithdrawn obligations across all programs per asset, comparable against physical bank or GRC20 custody via `GetTreasuryAssetBalance`.' },
+              { ok: true, text: '**Strict earmark isolation & pro-rata refunds.** Only a lane can spend its own earmark bucket, and every donor redeems their exact share with 128-bit `MulDiv` math and zero dust stranded for the last redeemer.' },
+              { ok: true, text: '**Approved claims are always withdrawable.** Once an item is approved, its recipient can always call `Withdraw`—even if the lane is frozen or retired or the program is closed.' },
+              { ok: true, text: '**A protected general floor.** Only lanes added with `canBreachFloor` may reserve below the general reserve floor; earmarked funds are kept separate from the floor.' },
+              { ok: true, text: '**No self-dealing.** Reviewers cannot vote on their own item, the finance officer cannot be recipient or submitting clerk, the petty approver cannot receive Tier 1 items, and the proposer cannot pay themselves.' },
+              { ok: true, text: '**Timelocked governance with exit windows.** With `govDelay > 0`, floor changes, cap changes, unfreezes, late lane additions and escalation limit changes wait until their ETA. Queued cap changes pause new holds and earmarked deposits on that lane and keep its exit window open until executed or canceled.' },
+              { ok: true, text: '**Origin-bound GRC20 keys & safe hand-over.** Only a token’s creating realm can register its GRC20 key. Sponsor transfers require acceptance (`ProposeSponsorTransfer` → `AcceptSponsorTransfer`), which clears queued governance.' },
               { ok: false, text: '**No files on-chain.** Receipts and milestone files stay with the people involved. Only their salted digest is recorded.' },
               { ok: false, text: '**No judgement of the work.** The contracts check who decides and what fits. Whether the work was done is for the reviewers to say.' },
             ],
+          },
+        ],
+      },
+      {
+        id: 'freeze-and-retire',
+        title: 'Lane freeze and retirement',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'If a signer key is compromised or a team wraps up early, the sponsor can stop a single lane without disrupting the rest of the program or blocking approved payouts.',
+          },
+          {
+            kind: 'table',
+            head: ['Action', 'Timing', 'Blocks', 'Still allowed'],
+            rows: [
+              ['`FreezeLane`', 'Immediate (sponsor, `Active` or `IssuanceClosed`); clears any pending unfreeze', '`Reserve`, `Approve`, `ApprovePartial`', '`Reject`, `Cancel`, `Expire`, `Withdraw`, `Redeem`'],
+              ['`QueueUnfreezeLane` → `ExecuteUnfreezeLane`', 'Sponsor queues (`eta = height + govDelay`); anyone executes at `height >= eta` (immediate if `govDelay == 0`)', '—', 'Restores `Reserve`, `Approve`, `ApprovePartial`'],
+              ['`RetirePolicy`', 'Immediate and irreversible (sponsor, `Active` or `IssuanceClosed`); clears pending caps', 'New `Reserve` and new earmarked `Fund` on that lane', 'Deciding pending items, `Expire`, `Withdraw`, and donor `Redeem` on that lane’s earmark once its open holds finish'],
+            ],
+          },
+          {
+            kind: 'note',
+            text: 'An approved claim can always be withdrawn by its recipient. Retired lanes still count toward the 8-lane limit per program.',
           },
         ],
       },
@@ -435,8 +568,8 @@ export const CHAPTERS: Chapter[] = [
             kind: 'steps',
             items: [
               'The submitter’s browser draws a random 32-byte nonce and hashes `nonce || file bytes` with SHA-256. The result is the `proofDigest` sent with the submission.',
-              'The policy realm binds that digest to its item: `SHA-256("shared-budget/v1\\n<programID>\\n<lane>\\n<itemID>\\n<proofDigest>\\n")`.',
-              'The submitter shares the file and the nonce privately. A reviewer, the finance officer or a guardian recomputes the digest in their own browser and signs only if it matches.',
+              'The policy realm binds that digest to its item: `SHA-256("shared-budget/v1\\n<programID>\\n<lane>\\n<itemID>\\n<proofDigest>\\n")`. The domain string remains `shared-budget/v1` in release 5.',
+              'The submitter shares the file and the nonce privately. A reviewer, the finance officer, the petty approver, a guardian—or an MCP verification tool—recomputes the commitment locally and acts only if it matches.',
             ],
           },
           {
@@ -458,10 +591,10 @@ export const CHAPTERS: Chapter[] = [
             head: ['If', 'Who', 'Calls'],
             rows: [
               ['A hold reaches its deadline undecided', 'Anyone', '`treasury.Expire`'],
-              ['A milestone can no longer reach its quorum', 'Anyone', '`maintenance.ResolveDeadlock`'],
+              ['A milestone or Tier 3 escalation request can no longer reach quorum', 'Anyone', '`maintenance.ResolveDeadlock` or `escalation.ResolveDeadlock`'],
               ['An emergency proposal outlasts its window unvetoed', 'Anyone', '`optimistic.Settle`'],
               ['Issuance has ended and no hold is active', 'Anyone', '`treasury.FinalizeClose`'],
-              ['A queued floor or cap change has reached its block', 'Anyone', '`ExecuteReserveFloor`, `ExecutePolicyCaps`'],
+              ['A queued floor, cap, unfreeze, lane addition or limit change reaches its ETA (including unpausing a lane paused by a ready cap change)', 'Anyone', '`ExecuteReserveFloor`, `ExecutePolicyCaps`, `ExecuteUnfreezeLane`, `ExecuteAddPolicy`, `escalation.ExecuteLimits`'],
             ],
           },
         ],
@@ -473,13 +606,153 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'list',
             items: [
-              'Up to **8** lanes per program.',
-              'Maintenance: 2 to 7 reviewers, with a quorum from 2 up to the number of reviewers.',
-              'Emergency: a challenge window of at least 2 blocks, plus 2 blocks before the hold ends.',
-              'Titles and memos: at most 80 bytes of printable UTF-8, without `|`, `[`, `]`, `<` or `>`.',
-              'Periods, issuance windows and holds: at most 2,147,483,647 blocks. A hold can never run longer than the program’s longest hold.',
-              'Amounts are `int64` with checked arithmetic. An overflow or underflow aborts the transaction.',
-              'Proof files: 1 byte to 25 MB, hashed in the browser.',
+              'Up to **8** lanes per program (including retired and pending lanes).',
+              'Reserved lane names: `refund`, `period`, `check`, `donor`, `earmark`, `general`, `page`.',
+              'Maintenance and Escalation: 2 to 7 distinct reviewers, with a quorum from 2 up to the number of reviewers. Escalation limits require `0 < pettyLimit < standardLimit`.',
+              'Emergency: a challenge window of at least 2 blocks, plus at least 2 blocks before the hold ends.',
+              'Titles, memos and partial-approval notes: at most 80 bytes of printable UTF-8, without `|`, `[`, `]`, `<` or `>`.',
+              'Periods, issuance windows, holds and `govDelay`: at most 2,147,483,647 blocks. A hold can never run longer than the program’s longest hold.',
+              'Amounts are `int64` with checked arithmetic and 128-bit `MulDiv`. Any overflow or underflow aborts the transaction.',
+              'Proof files: 1 byte to 25 MB, hashed locally.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mcp',
+    num: '05',
+    title: 'MCP',
+    heading: 'Bring your own AI, with on-chain limits',
+    summary:
+      'Connect the AI assistant you already pay for through the Model Context Protocol. Your AI reads funds, checks spending, verifies receipts and prepares unsigned sign links for Adena, or runs a bounded local key while on-chain realms enforce every cap, veto and freeze.',
+    blurb: 'Bring your own AI, remote HTTP and local stdio transports, tools and prompts, sign links, and bounded on-chain agents.',
+    sections: [
+      {
+        id: 'mcp-transports',
+        title: 'Bring your own AI and transports',
+        blocks: [
+          {
+            kind: 'p',
+            text: `Earmarked does not call an AI API, requires no AI API keys, and bills nothing for AI usage. It runs a Model Context Protocol (MCP) server that works with the AI assistants people already pay for: Claude, ChatGPT, Gemini, Cursor, VS Code and Claude Code. Follow the client setup steps on [Connect your AI](/ai) or read [\`docs/mcp.md\`](${repoFile('docs/mcp.md')}).`,
+          },
+          {
+            kind: 'list',
+            items: [
+              '**Remote Streamable HTTP:** `https://earmarked.space/api/mcp` (`app/api/mcp/route.ts`). Stateless HTTP with CORS, no local install and no keys. Exposes all 11 read tools, all 7 unsigned `prepare_*` tools, 5 prompts and the fund resource. It never holds keys, never signs and never broadcasts (`sign_and_broadcast` is never registered on HTTP).',
+              '**Local stdio:** `npm run mcp` (`tsx mcp/server.ts`). Runs locally with the same read tools, `prepare_*` tools, prompts and resource. It adds `sign_and_broadcast` only when `EARMARKED_AGENT_KEY` is set to a local `gnokey` key name alongside `EARMARKED_AGENT_PASSWORD_FILE` pointing to a file that holds its password (with optional `EARMARKED_GNOKEY_BIN`, `EARMARKED_GNOKEY_HOME` and `EARMARKED_SITE_URL`).',
+            ],
+          },
+          {
+            kind: 'code',
+            label: 'Connect Claude Code to the remote HTTP server',
+            lang: 'sh',
+            code: 'claude mcp add --transport http earmarked https://earmarked.space/api/mcp',
+          },
+          {
+            kind: 'code',
+            label: 'Local stdio with a bounded agent key (npm run mcp)',
+            lang: 'json',
+            code: [
+              '{',
+              '  "mcpServers": {',
+              '    "earmarked": {',
+              '      "command": "npm",',
+              '      "args": ["--prefix", "/path/to/earmarked", "run", "--silent", "mcp"],',
+              '      "env": {',
+              '        "EARMARKED_AGENT_KEY": "earmarked-agent",',
+              '        "EARMARKED_AGENT_PASSWORD_FILE": "/path/to/earmarked-agent.pass"',
+              '      }',
+              '    }',
+              '  }',
+              '}',
+            ].join('\n'),
+          },
+        ],
+      },
+      {
+        id: 'mcp-tools',
+        title: 'Tools, prompts and resources',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'One shared registry (`lib/mcp/server.ts`) powers both transports. Every fund tool accepts an optional `release` (`"1"` to `"5"`, defaulting to `CURRENT_RELEASE`) and returns a plain-English summary plus structured JSON in raw asset units (`1 GNOT = 1,000,000 ugnot`).',
+          },
+          {
+            kind: 'table',
+            head: ['Group', 'Names', 'What they do'],
+            rows: [
+              ['Read (remote + local)', '`list_funds`, `get_fund`, `get_activity`', 'List funds, read balances, earmarks, caps, roles and pending governance, and load indexed on-chain events.'],
+              ['Read (remote + local)', '`check_spend`, `list_requests`, `get_request`', 'Preflight an amount against every treasury limit (`item_cap`, `period_cap`, `reserve_floor`, `shared_balance`, `earmarked_elsewhere`, `lane_frozen`, `lane_retired`, `exit_window`) and inspect requests, votes, tiers and challenge windows.'],
+              ['Read (remote + local)', '`verify_payout`, `verify_evidence`, `get_donor_receipt`', 'Decode a transaction hash into bank/GRC20 transfers and events, check a file and nonce against an on-chain commitment, or read a release 5 donor receipt.'],
+              ['Read (remote + local)', '`get_authority`, `get_next_actions`', 'Explain what an address can and cannot do right now, or list pending actions and due permissionless keeper duties with prepared calls.'],
+              ['Prepare (remote + local, unsigned)', '`prepare_fund`, `prepare_submit_request`, `prepare_review`, `prepare_withdraw`, `prepare_redeem`', 'Build unsigned calls for deposits, requests, reviews (including partial approvals, vetoes and settles), claim withdrawals and donor redemptions, with `signUrl`, `gnokey` CLI and gnoweb txlink.'],
+              ['Prepare (remote + local, unsigned)', '`prepare_keeper`, `prepare_evidence`', '`prepare_keeper` checks on-chain readiness for due keeper duties (`expire`, `settle`, `resolve_deadlock`, `execute_caps`, `execute_unfreeze`, `execute_add_policy`, `execute_reserve_floor`, `execute_limits`, `finalize_close`). `prepare_evidence` hashes text with a 32-byte nonce into a `proofDigest`.'],
+              ['Local only (stdio with key)', '`sign_and_broadcast`', 'Simulates a prepared Earmarked realm call with local `gnokey` (`-simulate only`) and broadcasts only if simulation exits 0 and `confirm: true`.'],
+              ['Prompts (remote + local)', '`treasurer_report`, `can_we_afford`, `audit_fund`, `agent_spend`, `keeper_round`', 'Reusable workflows for period summaries, affordability checks, payout and splitting audits, guarded agent spend requests, and permissionless keeper rounds.'],
+              ['Resource (remote + local)', '`earmarked://fund/{release}/{id}`', 'Live JSON snapshot of a fund by release and ID.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mcp-sign-links',
+        title: 'Sign links and Adena review',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'Every `prepare_*` tool that builds a transaction on release 5 returns a `signUrl` pointing to `https://earmarked.space/sign?...`, alongside the realm, method, arguments, `gnokey` command and gnoweb `$help` link (GRC20 `OpenToken` / `FundToken` deposits get the command and link only, and `prepare_evidence` just hashes text). The user opens the link on the [sign page](/sign) to inspect the call and sign it in Adena. The AI never holds the user’s key.',
+          },
+          {
+            kind: 'list',
+            items: [
+              '**Release 5 allowlist only.** `lib/sign-link.ts` accepts only release 5, the five Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`), and listed methods (`SIGNABLE_METHODS`). Links targeting any other realm or unlisted method are rejected.',
+              '**Every argument validated.** The sign page rejects repeated parameters, unexpected keys, invalid `g1` addresses, non-positive integers, malformed 64-character hex digests, text over 80 bytes or containing `|[]<>`, and unexpected coin attachments.',
+              '**Summary rebuilt from the call.** The sign page ignores any chat explanation and builds its plain-English headline and argument table directly from the validated call.',
+              '**Live on-chain spending check.** For spending requests, `/sign` runs `CheckSpend` against Onyx before enabling the sign button and disables signing if the chain would refuse the request.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mcp-agent-actor',
+        title: 'AI as a bounded on-chain actor',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'With the local stdio server, an AI agent can hold its own `gnokey` key as a bounded proposer on an optimistic team. In the live release 5 showcase (`scripts/onyx_release5.py`, `run_agent_lane` and `agent_decision`), Program B (Fund #2) includes an `agent` team running `optimistic/v5` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (`guardian1` and `guardian2`).',
+          },
+          {
+            kind: 'p',
+            text: 'Before each proposal, the agent writes a JSON decision record stating what it checked with `CheckSpend` and why, then commits its digest as evidence: `proofDigest = SHA-256(32 nonce bytes || file bytes)`. The policy realm binds it on-chain as `SHA-256("shared-budget/v1\\n<programID>\\n<lane>\\n<itemID>\\n<proofDigest>\\n")`, so anyone can recompute and verify the record with `verify_evidence`.',
+          },
+          {
+            kind: 'steps',
+            items: [
+              '**40,000 ugnot settled and withdrawn.** Proposal #1 ("Onyx RPC credits for the treasury monitor") fits every limit. After the 30-block challenge window passes without a veto, a separate keeper calls `Settle` and `payee2` calls `Withdraw`.',
+              '**80,000 ugnot refused by item cap in simulation.** A simulated proposal ("Laptop for the agent operator") exceeds the 50,000 ugnot item cap and fails on-chain with `item cap exceeded`. An agent that ignores its own check is still stopped by the chain.',
+              '**45,000 ugnot vetoed by a guardian.** Proposal #2 ("Vendor prepayment, invoice to follow") fits the caps, but `guardian1` calls `Veto` inside the window with `"No invoice yet. Resubmit with the invoice."`, releasing the 45,000 ugnot hold back to the `agent` earmark.',
+              '**30,000 ugnot left open for keepers.** Proposal #3 ("Testnet faucet refill for the builder workshop") stays open on-chain so any keeper, or any person through an AI assistant, can settle it once its 30-block challenge window ends.',
+            ],
+          },
+          {
+            kind: 'p',
+            text: 'Run permissionless upkeep on a schedule with `npm run keeper -- --fund <id> [--release 5] [--broadcast] [--watch <seconds>]` (`mcp/keeper.ts`). It uses the same reads as `get_next_actions` and keeps only calls anyone can run: expire overdue holds, settle optimistic proposals, resolve escalation deadlocks, execute queued changes, and finalize funds whose issuance has closed. Without a key it prints sign links (release 5) or gnoweb help links (older releases). With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set, it simulates each call with `gnokey`, broadcasts with `--broadcast`, and repeats with `--watch` (at least 10 seconds), skipping calls it sent the round before. This matters most in release 5, where a ready limit change keeps its team paused until someone executes it.',
+          },
+        ],
+      },
+      {
+        id: 'mcp-safety',
+        title: 'Safety model',
+        blocks: [
+          {
+            kind: 'list',
+            items: [
+              '**Remote HTTP never signs or broadcasts.** `app/api/mcp/route.ts` exposes read tools and unsigned `prepare_*` tools only. `sign_and_broadcast` is never registered over HTTP.',
+              '**People sign in Adena on the sign page.** Prepared release 5 calls return a validated `/sign` link that rebuilds the summary from the call, checks deposits against the fund, and runs `CheckSpend` on spending requests before Adena signs.',
+              '**Two-step simulate-first local signing.** When `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` are set locally, `sign_and_broadcast` refuses any path outside Earmarked realms, invokes `gnokey` with an argument array (`shell: false`), passes the password over stdin and redacts it from all output, always runs `-simulate only` first, and broadcasts only when simulation exits 0 and `confirm: true`.',
+              '**On-chain enforcement is final.** Even if an assistant is wrong or a local agent key is compromised, the Gno.land realms independently enforce item caps, period caps, reserve floors, earmark boundaries, freezes, exit windows, conflict checks, quorums and guardian vetoes.',
             ],
           },
         ],
@@ -488,17 +761,34 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'evidence',
-    num: '05',
+    num: '06',
     title: 'Evidence',
     heading: 'Deployed, recorded, reproducible',
     summary:
-      'The v3 and v4 suites are live on Onyx, with their deployed source matched to Git. Every result on this site links to a transaction you can open.',
-    blurb: 'Deployed packages, recorded programs, storage reclaimed, and how to run it all yourself.',
+      'Release 5 is live on Onyx under the earmarked namespace alongside the historical v3 and v4 suites, with all 13 release 5 source files matched to the deployed vm/qfile bytes.',
+    blurb: 'Deployed release 5 packages, historical packages, recorded programs, storage reclaimed and local checks.',
     sections: [
       {
         id: 'deployed-packages',
         title: 'Deployed packages',
         blocks: [
+          {
+            kind: 'p',
+            text: `**Release 5** (\`${REALM_NAMESPACE_V5}\`, live on Onyx): deployed on 7 December 2026 between blocks 1,670,512 and 1,670,597 via [\`scripts/onyx_release5.py\`](${repoFile('scripts/onyx_release5.py')}). \`node scripts/verify-release-hashes.mjs\` verifies all 13 release 5 source files in the current checkout against the Onyx deployment (\`vm/qfile\`, LF-normalized SHA-256). [Onyx directory](${LEDGERS.v5Directory})`,
+          },
+          {
+            kind: 'table',
+            head: ['Release 5 package', 'Kind', 'Deployed in block'],
+            rows: V5_PACKAGES.map((pkg) => [
+              code(pkg.path),
+              pkg.kind,
+              txLink(pkg.deploy),
+            ]),
+          },
+          {
+            kind: 'p',
+            text: `**Historical v4 suite (\`${REALM_NAMESPACE}\`, live on Onyx):**`,
+          },
           {
             kind: 'table',
             head: ['Package', 'Kind', 'Deployed in block'],
@@ -506,7 +796,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: `The v3 suite runs alongside: ${code(V3.treasury)}, ${code(V3.maintenance)}, ${code(V3.reimbursements)} and ${code(V3.optimistic)}. On 3 December 2026, \`vm/qfile\` matched 8 v3 files and 12 v4 files to the [v3 snapshot](${snapshotURL(SNAPSHOTS.v3)}) and the [v4 snapshot](${snapshotURL(SNAPSHOTS.v4)}). \`node scripts/verify-release-hashes.mjs\` checks the pinned manifests again.`,
+            text: `The v3 suite runs alongside under \`${REALM_NAMESPACE}\`: ${code(V3.treasury)}, ${code(V3.maintenance)}, ${code(V3.reimbursements)} and ${code(V3.optimistic)}. On 3 December 2026, \`vm/qfile\` matched 8 v3 files and 12 v4 files to the [v3 snapshot](${snapshotURL(SNAPSHOTS.v3)}) and the [v4 snapshot](${snapshotURL(SNAPSHOTS.v4)}). \`node scripts/verify-release-hashes.mjs\` checks the pinned manifests again.`,
           },
         ],
       },
@@ -516,7 +806,25 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'table',
-            head: ['Program', 'What it shows'],
+            head: ['Release 5 program (live on Onyx)', 'What it shows'],
+            rows: [
+              [
+                `[v5 Program #1 · Program A](${LEDGERS.v5Program1}) ([workspace](${programURL('5', '1')}))`,
+                `Settled (21 assertions passed). Funded with 900,000 ugnot (600,000 general + 300,000 reimbursements earmark), blocked a 700,000 maintenance hold with \`earmarked_elsewhere\`, settled a 200,000 of 250,000 partial approval (${txLink(RECORDED.v5DecidePartial[1])}), escalated a second 80,000 operations hold to Tier 3 (${RECORDED.v5EscalationTier3.map(txLink).join(', ')}), froze and timelock-unfroze maintenance (${RECORDED.v5FreezeUnfreeze.map(txLink).join(', ')}), and paid pro-rata \`Redeem\` of 100,000 to the donor (${txLink(RECORDED.v5Redeem[2])}) and 440,000 to the sponsor (${txLink(RECORDED.v5Redeem[3])}).`,
+              ],
+              [
+                `[v5 Program #2 · Program B](${LEDGERS.v5Program2}) ([workspace](${programURL('5', '2')}))`,
+                `Live active (15 assertions passed). Holds four human policy lanes (\`maintenance\`, \`reimbursements\`, \`operations\`, priority \`emergency\`) plus the [\`agent\`](${LEDGERS.v5Program2Agent}) team (150,000 earmark backed at 73%, 110,000 of 150,000; 50,000 item cap; 30-block guardian window): item 1 settled by a keeper and withdrawn (${RECORDED.v5AgentSettled.map(txLink).join(', ')}), item 2 vetoed by guardian1 (${txLink(RECORDED.v5AgentVetoed[1])}), item 3 open for keepers (${txLink(RECORDED.v5AgentOpen)}), and an 80,000 simulation refused with \`item cap exceeded\`.`,
+              ],
+            ],
+          },
+          {
+            kind: 'p',
+            text: `Live release 5 \`CheckSpend\` routes on Program B (Fund #2): [Maintenance 300k](${LIVE_CHECKS_V5.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V5.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V5.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V5.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V5.agentItemCap}) (\`item_cap\`, max 50,000).`,
+          },
+          {
+            kind: 'table',
+            head: ['Historical program (live on Onyx)', 'What it shows'],
             rows: [
               [`[v3 Program #1](${LEDGERS.v3Program1})`, 'Live. 1,000,000 ugnot funded, a 500,000 milestone waiting for its second vote, a 300,000 expense paid, and 200,000 available, half of it the reserve floor.'],
               [`[v3 Program #2](${LEDGERS.v3Program2})`, 'Settled. A 2-of-3 payout, a dual-control payout, a 1–1 deadlock release, a guardian veto, an emergency settled below the floor, a sponsor refund and pruning.'],
@@ -537,7 +845,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'On Gno.land, stored bytes lock a deposit. `PruneClosed` deletes a closed program’s settled records, and the chain returns the deposit for every byte it frees.',
+            text: 'On Gno.land, stored bytes lock a deposit. `PruneClosed` deletes a closed program’s settled item and usage records, and the chain returns the deposit for every byte it frees. In release 5, pruning requires `UnpaidClaims == 0` (unredeemed donor refund pools do not block it) and keeps bucket and donor redemption state intact.',
           },
           {
             kind: 'table',
@@ -562,17 +870,22 @@ export const CHAPTERS: Chapter[] = [
             kind: 'code',
             label: 'Contracts',
             lang: 'sh',
-            code: ['gno -C contracts lint ./...', 'gno -C contracts test -v ./...', 'python -B test_local.py "$GNOROOT"'].join('\n'),
+            code: [
+              'gno -C contracts lint ./...',
+              'gno -C contracts test -v ./...',
+              'python3 scripts/test-gno.py "$GNOROOT"',
+              'python3 -B test_local.py "$GNOROOT"',
+            ].join('\n'),
           },
           {
             kind: 'code',
-            label: 'Web app',
+            label: 'Web app & MCP',
             lang: 'sh',
-            code: ['npm ci', 'npm run typecheck', 'npm test', 'npm run build', 'npx playwright install chromium', 'npm run test:e2e'].join('\n'),
+            code: ['npm ci', 'npm run typecheck', 'npm test', 'npm run build', 'npm run mcp'].join('\n'),
           },
           {
             kind: 'p',
-            text: 'The pure Gno tests cover every package and both examples. `test_local.py` boots an in-memory Gno v1.8.0 node and signs real transactions: DAO sponsorship, GRC20 custody, governance, settlement and pruning.',
+            text: 'The pure Gno tests cover the six core release 5 modules in `contracts/` (`budget/v4`, `treasury/v5`, `maintenance/v5`, `reimbursements/v5`, `optimistic/v5`, `escalation/v5`); `test_local.py` also deploys and exercises `examples/custom_policy/v5` and `examples/dao_sponsor/v5`. `scripts/test-gno.py` runs unit, lifecycle, chain, cost and seeded property tests; `test_local.py` signs real release 5 transactions on an in-memory Gno v1.8.0 node.',
           },
         ],
       },
@@ -582,17 +895,26 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'code',
-            label: 'Read-only queries',
+            label: 'Read-only queries (live v5 and historical v4)',
             lang: 'sh',
             code: [
               'RPC=https://rpc.onyx.testnets.gno.land:443',
-              `TREASURY=${V4.treasury}`,
+              `TREASURY_V5=${V5.treasury}`,
+              `TREASURY_V4=${V4.treasury}`,
               '',
-              '# Program 1, its spending check, Program 3’s status and the native custody',
-              'gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender',
-              'gnokey query -remote "$RPC" -data "$TREASURY:1/check/reimbursements/150000" vm/qrender',
-              'gnokey query -remote "$RPC" -data "$TREASURY.GetProgram(3).Status" vm/qeval',
-              'gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval',
+              '# Live release 5 queries (Program B is fund 2; Program A is fund 1)',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2/check/agent/80000" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5:2/earmark/agent" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5.CheckSpend(2, \\"agent\\", 80000)" vm/qeval',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5.GetBucket(2, \\"agent\\")" vm/qeval',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V5.GetProgram(1).Status" vm/qeval',
+              '',
+              '# Historical live v4 queries',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V4:1" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V4:1/check/reimbursements/150000" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V4.GetProgram(3).Status" vm/qeval',
+              'gnokey query -remote "$RPC" -data "$TREASURY_V4.GetTreasuryBalance()" vm/qeval',
             ].join('\n'),
           },
           {
@@ -620,20 +942,20 @@ export function sectionFromHash(hash: string) {
 
 // ---------------------------------------------------------------- Markdown
 
-function blockMarkdown(block: Block): string {
+function blockMarkdown(block: Block, resolve: (href: string) => string): string {
   switch (block.kind) {
     case 'p':
-      return block.text
+      return mapLinks(block.text, resolve)
     case 'note':
-      return `> ${block.text}`
+      return `> ${mapLinks(block.text, resolve)}`
     case 'list':
-      return block.items.map((item) => `- ${item}`).join('\n')
+      return block.items.map((item) => `- ${mapLinks(item, resolve)}`).join('\n')
     case 'steps':
-      return block.items.map((item, index) => `${index + 1}. ${item}`).join('\n')
+      return block.items.map((item, index) => `${index + 1}. ${mapLinks(item, resolve)}`).join('\n')
     case 'checks':
-      return block.items.map(({ ok, text }) => `- ${ok ? '✓' : '✗'} ${text}`).join('\n')
+      return block.items.map(({ ok, text }) => `- ${ok ? '✓' : '✗'} ${mapLinks(text, resolve)}`).join('\n')
     case 'table': {
-      const row = (cells: string[]) => `| ${cells.map((cell) => cell.replaceAll('|', '\\|')).join(' | ')} |`
+      const row = (cells: string[]) => `| ${cells.map((cell) => mapLinks(cell, resolve).replaceAll('|', '\\|')).join(' | ')} |`
       return [row(block.head), row(block.head.map(() => '---')), ...block.rows.map(row)].join('\n')
     }
     case 'code':
@@ -643,9 +965,11 @@ function blockMarkdown(block: Block): string {
 
 /** One part of the docs as Markdown. `resolve` rewrites link targets, for example to absolute URLs. */
 export function chapterMarkdown(chapter: Chapter, resolve: (href: string) => string = (href) => href) {
-  const parts = [`# ${chapter.num} · ${chapter.title}: ${chapter.heading}`, chapter.summary]
-  for (const section of chapter.sections) parts.push(`## ${section.title}`, ...section.blocks.map(blockMarkdown))
-  return mapLinks(parts.join('\n\n'), resolve) + '\n'
+  const parts = [`# ${chapter.num} · ${chapter.title}: ${chapter.heading}`, mapLinks(chapter.summary, resolve)]
+  for (const section of chapter.sections) {
+    parts.push(`## ${section.title}`, ...section.blocks.map((block) => blockMarkdown(block, resolve)))
+  }
+  return parts.join('\n\n') + '\n'
 }
 
 // ---------------------------------------------------------------- search

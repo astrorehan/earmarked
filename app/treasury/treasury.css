@@ -416,6 +416,9 @@
   gap: 0.45rem;
   padding-inline: 0.2rem;
 }
+.voter-address {
+  white-space: nowrap;
+}
 .decision-votes {
   display: grid;
   gap: 0.5rem;
@@ -1017,6 +1020,9 @@
   gap: 0.21rem;
   overflow-wrap: anywhere;
   font-size: 0.78rem;
+}
+.quorum-address {
+  white-space: nowrap;
 }
 .quorum-steps [data-vote='approved'] {
   --vote-tone: var(--success);

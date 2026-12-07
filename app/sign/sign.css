@@ -1,0 +1,408 @@
+/* ==========================================================================
+   Earmarked · Sign link page (/sign)
+   ========================================================================== */
+
+.sign-page {
+  overflow-x: clip;
+  padding-top: clamp(2rem, 4.5vw, 3.5rem);
+  padding-bottom: clamp(4rem, 7vw, 6rem);
+}
+
+.sign-container {
+  display: grid;
+  width: min(calc(100% - 2rem), 46rem);
+  margin-inline: auto;
+  gap: 1.25rem;
+}
+
+@media (min-width: 40rem) {
+  .sign-container {
+    width: min(calc(100% - 3rem), 46rem);
+  }
+}
+
+/* ---------- Header / Summary ---------- */
+
+.sign-head {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sign-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.sign-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.sign-headline {
+  font-size: clamp(1.5rem, 1.15rem + 1.6vw, 2.25rem);
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.sign-sub {
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+/* ---------- Panels ---------- */
+
+.sign-panel {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  padding: clamp(1.1rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+}
+
+.sign-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.sign-panel-head h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* ---------- Callout notes ---------- */
+
+.sign-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.sign-note[data-tone='info'] {
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: var(--brand-tint);
+}
+
+.sign-note[data-tone='warning'] {
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  background: color-mix(in srgb, var(--warning) 10%, var(--card));
+}
+
+.sign-note[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--error) 42%, var(--border));
+  background: color-mix(in srgb, var(--error) 9%, var(--card));
+  color: var(--error);
+}
+
+.sign-note-icon {
+  flex: none;
+  margin-top: 0.1rem;
+  color: var(--muted-foreground);
+}
+
+.sign-note[data-tone='info'] .sign-note-icon {
+  color: var(--primary);
+}
+
+.sign-note[data-tone='warning'] .sign-note-icon {
+  color: var(--warning);
+}
+
+.sign-note[data-tone='error'] .sign-note-icon {
+  color: var(--error);
+}
+
+.sign-note-body {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.sign-inline-link {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.sign-inline-link:hover {
+  opacity: 0.85;
+}
+
+/* ---------- Details list ---------- */
+
+.sign-details {
+  display: grid;
+  gap: 0;
+}
+
+.sign-detail-row {
+  display: grid;
+  min-width: 0;
+  gap: 0.2rem 1rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.sign-detail-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sign-detail-row:last-child {
+  padding-bottom: 0;
+}
+
+@media (min-width: 36rem) {
+  .sign-detail-row {
+    grid-template-columns: minmax(9rem, 11.5rem) minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+.sign-detail-row dt {
+  color: var(--muted-foreground);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.sign-detail-row dd {
+  min-width: 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.sign-fund-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+}
+
+.sign-team-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+
+.sign-team-cell .candy-tile {
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 0.45rem;
+}
+
+.sign-team-cell .candy-tile svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.sign-team-key {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.sign-func-badge {
+  display: inline-block;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--muted);
+  font-size: 0.82rem;
+}
+
+.sign-realm-path {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sign-mono-value {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Spending check ---------- */
+
+.sign-spend-section {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+/* ---------- Wallet & sign ---------- */
+
+.sign-wallet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.sign-wallet-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sign-wallet-brand strong {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.sign-wallet-brand small {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.sign-account-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.sign-account-box code {
+  min-width: 0;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.sign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sign-actions .button-wide {
+  min-height: 3.1rem;
+  border-radius: var(--radius);
+  font-size: 1rem;
+}
+
+/* ---------- Receipt ---------- */
+
+.sign-receipt {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid color-mix(in srgb, var(--success) 35%, var(--border));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--success) 8%, var(--card));
+}
+
+.sign-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--success);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.sign-hash-link {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--foreground);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.sign-hash-link:hover {
+  color: var(--primary);
+}
+
+/* ---------- Invalid link state ---------- */
+
+.sign-invalid {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.35rem, 3vw, 2rem);
+  border: 1px dashed color-mix(in srgb, var(--warning) 48%, var(--border));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warning) 7%, var(--card));
+}
+
+.sign-invalid-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.sign-invalid-icon {
+  display: inline-grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--warning) 18%, var(--card));
+  color: var(--warning);
+}
+
+.sign-invalid h1 {
+  font-size: clamp(1.35rem, 1.1rem + 1vw, 1.75rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.sign-invalid-message {
+  color: var(--foreground);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.sign-invalid-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

@@ -66,6 +66,7 @@ const TAB_ICON: Record<string, IconName> = {
   maintenance: 'layers',
   reimbursements: 'receipt',
   emergency: 'flash',
+  agent: 'code',
   check: 'shield',
   close: 'wallet',
 }

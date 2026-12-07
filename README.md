@@ -1,97 +1,111 @@
 # Earmarked
 
-**A composable, DAO-ready multi-policy treasury protocol on Gno.land.** Open-source teams and DAOs fund one treasury once (in native `ugnot`, bank denoms, or GRC20 tokens) and plug in up to 8 independent approval lanes—each with its own governance paradigm, spending caps, and protected emergency reserve floor ("Dana Darurat")—competing atomically over the same pool.
+**A multi-policy treasury protocol with donor-restricted earmarks, pro-rata refunds, an approval matrix, and an AI spending firewall on Gno.land.** Teams and DAOs fund one treasury in native `ugnot`, bank denoms, or GRC20 tokens, attach up to 8 independent approval lanes, accept lane-restricted contributions, and let AI agents inspect or submit bounded requests through MCP while on-chain realms enforce every limit.
 
-[1:44 captioned demo (WebM)](public/demo/earmarked.webm) · [Timecoded transcript](docs/demo/transcript.md)
+[Release 5 interactive playground](https://earmarked.space/treasury/playground?story=release5) · [MCP server guide](docs/mcp.md) · [Architecture (v5)](docs/architecture.md) · [Onyx deployments & evidence](docs/ONYX.md) · [1:44 demo (WebM)](public/demo/earmarked.webm) ([transcript](docs/demo/transcript.md))
 
-[Public treasury workspace (v3)](https://earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb directory (v4)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Release verification](docs/release-verification.md)
-
----
-
-## 1-minute judge path (no wallet required)
-
-1. **Check 150,000 ugnot against two lanes in Onyx v4 Program #1.** Reimbursements can reserve up to **100,000 ugnot** after protecting the reserve floor. Emergency can draw from the full **200,000 ugnot** available and passes. [Reimbursements check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) · [Emergency check](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000)
-2. **Verify a payout from the same program.** Expense #1 paid **300,000 ugnot** at block **1,562,785**. Find the single bank transfer and the `Withdrawn` event for the Reimbursements lane. [Decoded receipt](https://earmarked.space/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65) · [Raw Onyx receipt](https://rpc.onyx.testnets.gno.land/tx?hash=0x3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65)
-
-Try the same 150,000 ugnot decision in the public v3 workspace and use **Copy this check** to share the team and amount. The recorded spending check uses a separate historical v2 snapshot. The playground simulates all three approval workflows. [v3 spending check](https://earmarked.space/treasury/check?program=1&release=3&amount=150000&checkLane=reimbursements) · [Recorded v2 check](https://earmarked.space/check?program=1&release=2&block=1468630&amount=200000) · [Playground](https://earmarked.space/treasury/playground)
+> **Deployment status:** Release 5 (`gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`) is **live on Onyx (`onyx-1`)**, deployed on 7 December 2026 between blocks 1,670,512 and 1,670,597. All 13 source files match the deployed `vm/qfile` bytes via `node scripts/verify-release-hashes.mjs`. Releases 1–4 remain live under `gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/...`.
+>
+> - [Onyx gnoweb directory (`treasury/v5`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5) · [Program A · Fund #1 (settled)](https://earmarked.space/treasury?program=1&release=5) · [Program B · Fund #2 (live)](https://earmarked.space/treasury?program=2&release=5)
 
 ---
 
-## Why Earmarked is different
+## Why release 5 matters
 
-Most grant/bounty contracts either lock funds inside one isolated escrow per task or put every expense behind a single slow multisig. Earmarked enforces **cross-committee solvency, tiered liquidity, DAO composability, and pluggable approval paradigms** at the Gno interrealm boundary:
+Most on-chain treasuries either fragment funds into isolated per-grant escrows or funnel every payment through a single slow multisig. Even in Earmarked v1–v4, every coin sat in one shared pot and unspent balances returned only to the sponsor at close. Release 5 makes the name true:
 
-| Capability | Plain Multisig | Open Collective | Single-Escrow Realms | **Earmarked** |
-| --- | --- | --- | --- | --- |
-| Multiple committees share one funded pool atomically | No | Off-chain | No (fragmented escrows) | **Yes — up to 8 lanes via `cross(cur)`, reusable across realms (`v4`)** |
-| Different governance rules per spending lane | Same signers for all | Admin-only | One fixed workflow | **M-of-N Quorum · Dual-Control · Optimistic Challenge-Veto · Custom** |
-| DAO / realm sponsorship & multi-asset support | EOA only | Off-chain | Native coin only | **EOA or DAO realm (`banker.IsCanonical`) + native coins & GRC20 (`v4`)** |
-| Protected emergency reserve floor ("Dana Darurat") | No | Spreadsheet | No | **Enforced on-chain; only priority lanes may breach; timelocked updates (`v4`)** |
-| On-chain preflight spending check (`CheckSpend`) | No | No | No | **4-guardrail `CheckSpend` + live `gnoweb` `:id/check/<lane>/<amt>`** |
-| Anti-griefing & liveness guards | Manual cancel | Manual | Timeout only | **Deadlock auto-release & `ResolveDeadlock`, full role rotation, self-proposal block** |
-| Storage-deposit reclamation on Onyx | No | N/A | No | **`PruneClosed` across four realms freed 40,068 bytes and refunded 4.0068 GNOT in v4 Program #2** |
-| Native `gnoweb` visual UI | Plain text | N/A | Varies | **Inline SVG allocation & cap meters (`p/nt/svg/v0`), `@username` (`r/sys/users`), paginated directory, `txlink`** |
+1. **Donor-restricted earmarks + earmark-first routing.** Any funder can restrict a contribution to one lane (`Fund(programID, lane)`). Only that lane can spend it, and it draws its earmarked bucket before touching the general pool. The emergency reserve floor ("Dana Darurat") protects the general fund only. Asking another lane for money that only exists in someone else's earmark fails deterministically with `earmarked_elsewhere` (`funds are earmarked for another lane`).
+2. **Pro-rata `Redeem`: the same percentage back for every donor.** Unspent money no longer goes only to the sponsor. Each bucket (general and each lane's earmark) weighs donors by what they put in, so everyone in a bucket gets the same percentage back. Donors redeem at close, after **lane retirement**, or during a cap-change **exit window** (`budget.MulDiv` with 128-bit math; the last redeemer gets the exact remainder). An early exit takes the whole share and needs nothing on hold in that earmark. A fully spent bucket starts a fresh round with the next deposit.
+3. **Three-tier approval matrix (`escalation/v5`) with anti-splitting.** One lane scales oversight by cumulative period exposure per recipient (`amount + filed[period][recipient]`): Petty (`<= PettyLimit`, petty approver), Standard (`<= StandardLimit`, finance officer), and Major (`> StandardLimit`, finance officer plus M-of-N reviewers). Splitting a large payment into smaller requests in the same period still triggers the higher tier.
+4. **Partial approval, circuit breakers, and living programs.** Approvers can approve less than requested (`ApprovePartial`, `reimbursements.DecidePartial`, `escalation.ReviewPartial`) with a mandatory note, returning the difference to its originating bucket and period cap immediately. Sponsors can freeze a lane instantly (`FreezeLane`), unfreeze via timelock (`QueueUnfreezeLane`), retire lanes irreversibly (`RetirePolicy`), and add new lanes after opening (`QueueAddPolicy`). **An approved claim can always be withdrawn by its recipient**, even if a lane is frozen or retired or the program is closed.
+5. **Works with the AI you already use.** Earmarked does not call an AI API. It serves an [MCP server](docs/mcp.md) that people plug into the assistant they already pay for: Claude (custom connector), ChatGPT (developer mode), Gemini, Cursor, VS Code or Claude Code ([setup page](https://earmarked.space/ai)). The remote endpoint (`https://earmarked.space/api/mcp`) reads funds, checks spending, verifies receipts and payouts, lists what needs doing (`get_next_actions`) and what an address may do (`get_authority`), and prepares unsigned transactions. It never signs: each prepared call comes with a **sign link** to `/sign`, which rebuilds the summary from the transaction itself, accepts only Earmarked actions, and hands it to Adena for the person to sign.
+6. **AI as a bounded on-chain actor.** With the local server (`npm run mcp`), an agent can hold its own key (`sign_and_broadcast`, simulate first, broadcast only with `confirm: true`, Earmarked realms only). Program B's `agent` lane shows the model: the agent proposes from a small earmark with an item cap, people can veto inside a guardian window, a keeper settles what is due, and every proposal commits a decision record that anyone can verify. If the agent is wrong or compromised, the chain still enforces caps, earmarks, vetoes and freezes.
+
+| Capability | Plain Multisig | Single-Escrow Realms | **Earmarked (v5)** |
+| --- | --- | --- | --- |
+| Multiple committees share one funded pool | No | No (fragmented) | **Up to 8 lanes via `cross(cur)`, reusable across realms, late-addable** |
+| Donor-restricted lane earmarks & pro-rata refunds | No | Separate contracts | **Per-lane earmark + general buckets, earmark-first spend, pro-rata `Redeem` & exit windows** |
+| Governance models per lane | One signer set | One fixed flow | **M-of-N Quorum · Dual-Control · 3-Tier Approval Matrix · Optimistic Challenge-Veto · Custom** |
+| Partial approval & circuit breakers | Resubmit | Resubmit | **`ApprovePartial` with mandatory note · instant `FreezeLane` / timelocked unfreeze · `RetirePolicy`** |
+| Protected emergency reserve floor ("Dana Darurat") | No | No | **Protects general bucket; priority lanes may breach; timelocked updates** |
+| AI agent integration | Ad-hoc scripts | None | **Bring your own AI over MCP (Claude, ChatGPT, Gemini, IDEs); unsigned calls with sign links; bounded agent keys with guardian veto and keepers; chain enforces every limit** |
+| Native `gnoweb` UI & storage reclamation | Plain text / No | Varies | **SVG allocation, earmark & cap bars (`p/nt/svg/v0`), `:2/earmark` and `:2/check` pages, donor receipts via `GetDonor` in the app, `@username`, `PruneClosed`** |
 
 ---
 
-## Architecture (v4 contract suite)
+## Try it now (no wallet required)
+
+- **Release 5 interactive playground:** Walk through earmarks, `earmarked_elsewhere` refusal, partial approval, anti-splitting Tier 3 escalation, instant freeze/timelocked unfreeze, an AI agent capped on-chain with a guardian veto, and pro-rata donor receipts in the browser at [`/treasury/playground?story=release5`](https://earmarked.space/treasury/playground?story=release5).
+- **Connect your AI:** Add `https://earmarked.space/api/mcp` as a custom connector in Claude or ChatGPT (steps for every client at [`/ai`](https://earmarked.space/ai)), or from Claude Code:
+  ```sh
+  claude mcp add --transport http earmarked https://earmarked.space/api/mcp
+  ```
+  Then ask, for example, “What needs my review in Earmarked fund 2? My address is g1…” or “Prepare a 0.5 GNOT deposit into fund 2 for maintenance and give me the sign link.”
+- **Live Onyx v5 showcase (deployed 7 December 2026):**
+  - **Program B · Fund #2 (live active):** [gnoweb ledger (`treasury/v5:2`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2) · [Web workspace](https://earmarked.space/treasury?program=2&release=5) · [Donor receipts](https://earmarked.space/treasury/members?program=2&release=5&by=donors) · [Agent earmark](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/earmark/agent) · `CheckSpend`: [Maintenance 300k (`earmarked_elsewhere`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/maintenance/300000), [Maintenance 150k (`reserve_floor`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/maintenance/150000), [Reimbursements 300k (pass)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/reimbursements/300000), [Emergency 150k (pass)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/emergency/150000), [Agent 80k (`item_cap`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/agent/80000).
+  - **Program A · Fund #1 (settled):** [gnoweb ledger (`treasury/v5:1`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1) · [Web workspace](https://earmarked.space/treasury?program=1&release=5) · [Donor receipts](https://earmarked.space/treasury/members?program=1&release=5&by=donors) (21 assertions passed, 900,000 ugnot funded and settled).
+- **Live Onyx v4 showcase (already on-chain):** Compare `CheckSpend` for 150,000 ugnot on [Reimbursements (blocked by floor)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/reimbursements/150000) vs [Emergency (passes)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4:1/check/emergency/150000), or inspect a [decoded v4 payout receipt](https://earmarked.space/api/treasury?view=proof&hash=3895d9d6d6b330b998c1f4f3f6159d38c07410242ed9b10469f062c425a86d65).
+
+---
+
+## Architecture (release 5 suite)
+
+Release 5 namespace: `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`
 
 ```mermaid
 flowchart LR
-    DAO["examples/dao_sponsor<br/>DAO Realm Sponsor"] -->|"cross(cur) + canonical banker"| T["treasury/v4<br/>Multi-Asset · Timelock · N-Lane AVL"]
-    M["maintenance/v4<br/>M-of-N Quorum · AVL · PruneClosed"] -->|"cross(cur)"| T
-    R["reimbursements/v4<br/>Clerk + Finance · AVL · PruneClosed"] -->|"cross(cur)"| T
-    O["optimistic/v4<br/>Challenge-Veto · AVL · PruneClosed"] -->|"cross(cur)"| T
-    C["examples/custom_policy<br/>3rd-Party Micro-Grants"] -.->|"cross(cur)"| T
-    T --> B["budget/v3 (pure package)<br/>Conserved Ledger · EvaluateSpend · SVG Bars"]
+    DAO["examples/dao_sponsor/v5<br/>DAO Realm Sponsor"] -->|"cross(cur) + canonical banker"| T["treasury/v5<br/>General + Earmark Buckets · Freeze · Pro-Rata Redeem"]
+    M["maintenance/v5<br/>M-of-N Quorum"] -->|"cross(cur)"| T
+    R["reimbursements/v5<br/>Dual-Control + DecidePartial"] -->|"cross(cur)"| T
+    E["escalation/v5<br/>3-Tier Matrix + Anti-Splitting"] -->|"cross(cur)"| T
+    O["optimistic/v5<br/>Challenge-Veto"] -->|"cross(cur)"| T
+    C["examples/custom_policy/v5<br/>Custom Micro-Grants"] -.->|"cross(cur)"| T
+    T --> B["budget/v4 (pure package)<br/>Ledger · MulDiv · EvaluateSpend · SVG Bars"]
     M --> B
     R --> B
+    E --> B
     O --> B
 ```
 
 ### Packages and responsibilities
 
-| Package | Type | Responsibility |
+| Package | Release 5 path (`g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6`) | Responsibility |
 | --- | --- | --- |
-| [`contracts/budget`](contracts/budget/budget.gno) (`budget/v3`) | Pure `p/` SDK | **100% generic, reusable Gno package**: conserved 5-state `Ledger`, checked `int64` math, 4-guardrail `EvaluateSpend` (reporting `Available` + `PoolRoom`), multi-asset validation & formatting (`FormatAsset`, `FormatUGNOT`), SHA-256 salted `EvidenceCommitment`, and `gnoweb` SVG helpers (`AllocationBarSVG`, `CapMeterSVG`). |
-| [`contracts/treasury`](contracts/treasury/treasury.gno) (`treasury/v4`) | Stateful realm | Multi-asset (`ugnot`, bank denoms, registered `p/nt/grc20/v0` tokens) `avl.Tree` vault. Accepts EOA & DAO realm sponsors (`OpenFromBanker`/`FundFromBanker` via `banker.IsCanonical`), open third-party funding, up to 8 lanes with reusable policy realms, timelocked `QueueReserveFloor`/`QueuePolicyCaps`, 2-step `SponsorTransfer`, draft `RemovePolicy`/`CancelDraft`, cutoff-frozen `ClosedPeriod`, `PruneClosed`, paginated `Render("")`, `@username` via `r/sys/users`, and `CheckSpend`. |
-| [`contracts/maintenance`](contracts/maintenance/maintenance.gno) (`maintenance/v4`) | Policy realm | Multi-lane `avl.Tree` quorum realm. Configurable **M-of-N quorum (2–7 reviewers)**, self-review blocking, early deadlock auto-release + permissionless `ResolveDeadlock`, `RotateReviewer`, `RotateCoordinator`, unvoted `CancelMilestone`, and `PruneClosed`. |
-| [`contracts/reimbursements`](contracts/reimbursements/reimbursements.gno) (`reimbursements/v4`) | Policy realm | Multi-lane `avl.Tree` dual-control realm. Clerk files requests; separate Finance Officer approves/rejects and cannot be recipient (re-checked even after rotation). Supports `CancelExpense`, `RotateRoles`, and `PruneClosed`. |
-| [`contracts/optimistic`](contracts/optimistic/optimistic.gno) (`optimistic/v4`) | Policy realm | Multi-lane `avl.Tree` challenge-veto & emergency reserve realm. Blocks proposer self-proposals, enforces ≥2-block challenge window and ≥2-block settlement buffer, Guardian `Veto`, permissionless `Settle`, `CancelProposal`, `RotateGuardian`, `RotateProposer`, and `PruneClosed`. |
-| [`examples/custom_policy`](examples/custom_policy/custom_policy.gno) | Example realm | Minimal third-party integration showing how external Gno teams plug a custom policy into `treasury/v4` with zero hardcoded paths. |
-| [`examples/dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | Example realm | Minimal DAO realm proving real realm-to-realm sponsorship, `OpenFromBanker` funding, role rotation, and claim withdrawal on `treasury/v4`. |
+| [`contracts/budget`](contracts/budget/budget.gno) | `p/.../earmarked/budget/v4` | Pure SDK: 5-state `Ledger` (with `Refund`, `Lapse`, `Absorb`), checked `int64` math + 128-bit `MulDiv`, earmark-aware `EvaluateSpend`, asset/lane/memo validation, SHA-256 `EvidenceCommitment` (`shared-budget/v1`), and `gnoweb` SVGs (`AllocationBarSVG`, `EarmarkBarSVG`, `CapMeterSVG`). |
+| [`contracts/treasury`](contracts/treasury/treasury.gno) | `r/.../earmarked/treasury/v5` | Multi-asset (`ugnot`, bank denoms, origin-bound GRC20) `avl.Tree` vault. General + per-lane earmark buckets, earmark-first `Reserve`, `ApprovePartial`, instant `FreezeLane` / timelocked unfreeze, `RetirePolicy`, timelocked `QueueAddPolicy` / `QueuePolicyCaps` / `QueueReserveFloor`, 2-step sponsor transfer, pro-rata `Redeem` (closed, retired, exit window), `PruneClosed`, and donor/earmark/check gnoweb views. |
+| [`contracts/maintenance`](contracts/maintenance/maintenance.gno) | `r/.../earmarked/maintenance/v5` | M-of-N quorum (2–7 reviewers), self-review block, deadlock auto-release + permissionless `ResolveDeadlock`, `RotateReviewer`, `RotateCoordinator`, `CancelMilestone`, `PruneClosed`. |
+| [`contracts/reimbursements`](contracts/reimbursements/reimbursements.gno) | `r/.../earmarked/reimbursements/v5` | Dual-control expenses: records `SubmittedBy` so the finance officer cannot be either the recipient or the submitting clerk (even after rotation). Supports `Decide`, `DecidePartial` (with mandatory reason), `CancelExpense`, `RotateRoles`, `PruneClosed`. |
+| [`contracts/escalation`](contracts/escalation/escalation.gno) | `r/.../earmarked/escalation/v5` | Three-tier approval matrix (Petty / Standard / Major) selected by cumulative period exposure per recipient. Nobody approves their own request or votes twice, even after `RotateRoles`. Supports `Review`, `ReviewPartial`, `Cancel`, `ResolveDeadlock`, `RotateRoles`, timelocked `QueueLimits`, `GetExposure`, `PruneClosed`. |
+| [`contracts/optimistic`](contracts/optimistic/optimistic.gno) | `r/.../earmarked/optimistic/v5` | Challenge-veto & priority floor lane: blocks proposer self-proposals, enforces ≥2-block challenge window + ≥2-block settlement buffer, Guardian `Veto`, permissionless `Settle`, `CancelProposal`, `RotateGuardian`, `RotateProposer`, `PruneClosed`. |
+| [`examples/custom_policy`](examples/custom_policy/custom_policy.gno) | `r/.../earmarked/custom_policy/v5` | Minimal third-party policy realm with deployment-derived `realmPath` plugging into `treasury/v5`. |
+| [`examples/dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | `r/.../earmarked/dao_sponsor/v5` | Reference DAO realm demonstrating realm sponsorship, `OpenFromBanker`/`FundFromBanker`, role rotation, claim `Withdraw`, and pro-rata `Redeem`. |
 
-The v3 and v4 realms are deployed on Onyx. In the 3 December 2026 public smoke check, the app served v3 workspaces and v4 was available directly through Onyx. In v4, Program #1 was active with four lanes and a third-party top-up. Program #2 was settled and pruned. The DAO realm opened and funded Program #3 with **250,000 ugnot** through `OpenFromBanker`. Program #3 was `issuance_closed` at the time of the check. [Onyx evidence](docs/ONYX.md) · [Public app and publication status](docs/release-verification.md)
+See [docs/architecture.md](docs/architecture.md) for bucket state machines, routing math, view struct layouts, and MCP integration.
 
 ---
 
 ## Program lifecycle & security invariants
 
-1. **Create & attach policies (`Draft`).** Sponsor (EOA or DAO realm) calls `CreateProgram(title, asset, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay)`, attaches 1–8 lanes via `AddPolicy` (reusable across the same policy realm; removable via `RemovePolicy` / `CancelDraft`), and calls `Configure` on each policy realm. Each policy registers itself via `treasury.RegisterPolicy(cross(cur), programID, lane)`.
-2. **Fund & reserve (`Active`).** Sponsor opens with native coins (`Open` / `OpenFromBanker`) or a registered GRC20 token (`OpenToken`); any contributor or DAO can top up via `Fund` / `FundFromBanker` / `FundToken`. Sensitive reserve floor or cap changes respect `govDelay` timelock (`Queue*` → `Execute*`). Authorized submitters reserve funds atomically via `budget.EvaluateSpend` with salted SHA-256 `proofDigest` and optional `memo` (≤ 80 bytes).
-3. **Decide, cancel, veto, or settle.**
-   - **Maintenance:** Configurable M-of-N quorum settles the milestone; impossible splits auto-release via `MilestoneDeadlocked` or permissionless `ResolveDeadlock`; coordinator can cancel unvoted items.
-   - **Reimbursements:** Finance officer decides once with matching commitment; clerk can cancel before decision.
-   - **Optimistic / Emergency:** Proposer cannot pay themselves; either Guardian can verify evidence and `Veto` during the challenge window; anyone can permissionlessly `Settle` during the settlement window before deadline.
-4. **Expire, close, withdraw, & reclaim storage.** Anyone can `Expire` an overdue hold from its deadline block. After `CloseIssuance` (or automatic `issueEnd`) and zero active holds, anyone can `FinalizeClose`—freezing `ClosedPeriod` at the effective issuance cutoff and creating a sponsor refund claim for unspent funds. Approved claims remain withdrawable after closure. Once `Claimable == 0`, the sponsor can call `PruneClosed` on Treasury and each policy realm to delete per-lane AVL history and reclaim Onyx storage deposits while keeping final ledger totals immutable.
+1. **Create, attach, & register (`Draft`).** Sponsor (EOA or DAO realm) calls `CreateProgram(title, asset, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay)`, attaches 1–8 lanes via `AddPolicy` (removable via `RemovePolicy`; draft cancelable via `CancelDraft`), and configures each policy realm, which registers itself via `treasury.RegisterPolicy(cross(cur), programID, lane)`.
+2. **Open, fund, & evolve (`Active`).** The sponsor opens the general bucket with `Open`, `OpenFromBanker` (`banker.IsCanonical`), or `OpenToken` (origin-verified GRC20). Anyone can top up general (`earmark == ""`) or a live lane's earmark (`Fund`, `FundFromBanker`, `FundToken`). Reserve-floor changes, cap changes, unfreezes, and late lane additions (`QueueAddPolicy`) wait `govDelay`. A cap change can be queued only while its earmark has nothing on hold. It opens an **exit window** that pauses new requests and earmarked deposits on that lane until anyone runs `ExecutePolicyCaps` after the ETA or the sponsor runs `CancelPendingPolicyCaps`. General deposits stay open.
+3. **Reserve & decide.** Authorized submitters reserve funds atomically via `budget.EvaluateSpend`, drawing from the lane's earmark bucket first and then general funds. Decisions move funds to `Claimable` (full `Approve` or `ApprovePartial` with mandatory note) or release them back to their originating buckets (`Reject`, `Cancel`, or permissionless `Expire`).
+4. **Close, redeem, & prune.** After `CloseIssuance` (or `issueEnd`) and zero active holds, anyone calls `FinalizeClose`, which snapshots per-bucket refund pools, and freezes `ClosedPeriod`. Approved item claims remain withdrawable (`Withdraw`) forever—even if a lane is frozen or retired or the program is closed. Donors claim their share of each bucket's unspent money via `Redeem`. Once `UnpaidClaims == 0`, the sponsor can call `PruneClosed` on Treasury and each policy realm to reclaim storage deposits while keeping final ledgers, buckets, and donor redemption state intact.
 
-At every state transition, `funded = available + reserved + claimable + paid` (`Ledger.AssertConserved()`), and Treasury's bank/GRC20 custody covers all programs' combined obligations per asset.
+**On-chain conservation & custody:** Every ledger mutation in `contracts/treasury` (`Open*`, `Fund*`, `Reserve`, `Approve`, `ApprovePartial`, `Reject`, `Cancel`, `Expire`, `FinalizeClose`, `Withdraw`, and `Redeem`) ends with `program.assertConserved()`, which calls `Ledger.AssertConserved()` (`Funded = Available + Reserved + Claimable + Paid` with checked non-negative `int64` arithmetic) on the general bucket, on every lane's earmark bucket, and on their computed aggregate. Per-asset obligations are tracked in `outstanding` (+funding, −withdrawals and redemptions) and exposed alongside physical bank or GRC20 balances via `GetTreasuryAssetBalance(asset)` (`GetTreasuryBalance()` for `ugnot`).
 
-### Reimbursements v5 on Treasury v4
+**Privacy-preserving evidence commitments:** Receipt and milestone files never leave the browser. The client hashes `32-byte random nonce || raw file bytes` with SHA-256 to produce `proofDigest`, and the policy realm binds it via `SHA-256("shared-budget/v1\n<programID>\n<lane>\n<itemID>\n<proofDigest>\n")`. The evidence domain string remains `shared-budget/v1`.
 
-`reimbursements/v5` is a separate policy realm for new programs on `treasury/v4`. Each expense records its original clerk as `GetExpense(...).SubmittedBy`. The current finance officer can approve or reject only if their address differs from both that clerk and the recipient. This check applies after any sponsor-authorized role rotation. [Policy source](contracts/reimbursements_v5/reimbursements.gno)
+---
 
-Once both realms are available on the same chain, configure the policy in a draft program.
+## Earlier releases (history)
 
-1. As the sponsor, create a draft with `treasury/v4.CreateProgram`. Attach the lane with `AddPolicy(programID, lane, policyPath, periodCap, itemCap, canBreachFloor)` and use `gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v5` as `policyPath`.
-2. As the sponsor, call `reimbursements/v5.Configure` with the program ID, lane name, clerk, and distinct finance officer. Then open the program through `treasury/v4`.
-3. Use `reimbursements/v5` for submissions, decisions, role rotations, and clerk cancellations. Use `treasury/v4` to expire overdue holds and withdraw approved claims.
+Releases 1–4 remain live on Onyx under deployer `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` (`gno.land/{p,r}/.../shared_budget/...`) and are verified file-for-file against pinned Git commits via `node scripts/verify-release-hashes.mjs`:
 
-Active programs use the policy path pinned during draft setup. For a program already using `reimbursements/v4`, adopt v5 in a new draft. Run `gno -C contracts test -v ./reimbursements_v5` to exercise the policy locally.
+- **v4** (`budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `optimistic/v4`, `custom_policy/v1`, `dao_sponsor/v1`): multi-asset native/GRC20 custody, DAO realm sponsorship (`OpenFromBanker`), reusable multi-lane policies, timelocked floor/cap governance, 2-step sponsor transfer, and 4-realm `PruneClosed` (reclaimed 40,068 bytes / 4.0068 GNOT in v4 Program #2).
+- **v3** (`budget/v2`, `.../v3`): dynamic N-lane policies (up to 8), protected emergency reserve floor ("Dana Darurat"), `optimistic/v3`, `CheckSpend`, deadlock auto-release, `PruneClosed`, and gnoweb SVGs.
+- **v1 & v2** (`budget/v1`, `.../v1`–`v2`): initial shared-pool treasury with Maintenance quorum and Reimbursements dual-control lanes.
 
-### Privacy-preserving evidence commitments
-
-Receipt and milestone files never leave the browser. The client hashes `32-byte random nonce || raw file bytes` with SHA-256 to produce `proofDigest`, and the contract binds it to its context via `SHA-256("shared-budget/v1\n<programID>\n<lane>\n<itemID>\n<proofDigest>\n")`. Reviewers and Guardians verify the file + nonce locally (or try the 1-click sample receipt / tamper-mismatch check in the app) before signing `Vote`, `Decide`, or `Veto`.
+Full transaction logs and source hashes live in [docs/ONYX.md](docs/ONYX.md).
 
 ---
 
@@ -99,25 +113,18 @@ Receipt and milestone files never leave the browser. The client hashes `32-byte 
 
 ### 1. Gno contracts and local chain
 
-Requires the [Gno v1.8.0 toolchain and source](https://github.com/gnolang/gno/releases/tag/v1.8.0) and Python 3.11+.
+Requires [Gno v1.8.0](https://github.com/gnolang/gno/releases/tag/v1.8.0) and Python 3.11+.
 
 ```sh
 gno -C contracts lint ./...
 gno -C contracts test -v ./...
-python -B test_local.py "$GNOROOT"
+python3 scripts/test-gno.py "$GNOROOT"
+python3 -B test_local.py "$GNOROOT"
 ```
 
-On Windows PowerShell:
+`gno -C contracts` lints and tests the six core modules (`budget/v4`, `treasury/v5`, `maintenance/v5`, `reimbursements/v5`, `optimistic/v5`, and `escalation/v5`). `test_local.py` also deploys `examples/custom_policy/v5` and `examples/dao_sponsor/v5`, and boots an in-memory Gno v1.8.0 node to exercise signed release 5 transactions including earmarked funding, `earmarked_elsewhere` refusals, partial approvals, pro-rata redemptions, DAO sponsorship, GRC20 custody, and storage reclamation.
 
-```powershell
-gno -C contracts lint ./...
-gno -C contracts test -v ./...
-python -B test_local.py $env:GNOROOT
-```
-
-The pure Gno test suite (`gno -C contracts test -v ./...`) covers `budget/v3`, `treasury/v4`, `maintenance/v4`, `reimbursements/v4`, `reimbursements/v5`, `optimistic/v4`, `examples/custom_policy`, and `examples/dao_sponsor`. The integration script boots an in-memory Gno v1.8.0 node under a clean `sharedbudget` namespace to exercise signed transactions, DAO sponsorship, GRC20 token custody, governance, and settlement. Four `PruneClosed` calls in its local Program #1 fixture reclaimed **67,531 bytes** and refunded **6.7531 GNOT**. [Integration script](test_local.py)
-
-### 2. Web app & automated browser suite
+### 2. Web app & MCP server
 
 Requires Node.js 20.9+.
 
@@ -126,50 +133,36 @@ npm ci
 npm run typecheck
 npm test
 npm run build
-npx playwright install chromium
-npm run test:e2e
 ```
 
-`npm run typecheck` generates the ignored Next.js route types before running `tsc --noEmit`, so the check is self-contained on a clean checkout.
-
-Start locally with `npm run dev` → [http://localhost:3000](http://localhost:3000) · [http://localhost:3000/treasury](http://localhost:3000/treasury) · [http://localhost:3000/treasury/playground](http://localhost:3000/treasury/playground) · [http://localhost:3000/docs](http://localhost:3000/docs) (served at [docs.earmarked.space](https://docs.earmarked.space) in production).
+Run `npm run mcp` to start the local stdio MCP server (see [docs/mcp.md](docs/mcp.md)), or `npm run dev` to browse locally at `http://localhost:3000/treasury`, `http://localhost:3000/treasury/playground?story=release5`, and `http://localhost:3000/docs`.
+Run `npm run keeper -- --fund <id> [--release 5] [--broadcast] [--watch 60]` to print sign links, simulate, or broadcast due permissionless duties (expire, settle, queued changes, finalize close); keepers matter more in release 5 because a ready limit change keeps its team paused until someone executes it.
 
 ---
 
-## Full wallet or CLI walkthrough (optional)
+## Deploy release 5 to Onyx
 
-### Browser (Adena on Onyx)
-
-1. Connect [Adena](https://www.adena.app/), switch to Onyx (`onyx-1`), and fund accounts with test GNOT from the [Gno Faucet](https://faucet.gno.land/).
-2. Choose **Create a program** (with live GNOT & block-duration previews), then use **Quick-add standard policies (1 tx)** to attach Maintenance, Reimbursements, and Emergency in one batched Adena transaction, configure roles, and open with `1,000,000 ugnot` (1 test GNOT).
-3. Every action dialog also includes a live **Copy `gnokey` CLI command** disclosure with method-sized gas and storage deposit budgets.
-
-### Onyx CLI (`gnokey`)
-
-Release deployer namespace: `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` · Chain ID: `onyx-1` · RPC: `https://rpc.onyx.testnets.gno.land:443`.
+`scripts/onyx_release5.py` handles showcase account provisioning, dependency-ordered `addpkg` deployment with GPAS activation polling, and executing the two release 5 showcase programs (Program A settled, Program B live for judges). See [scripts/README-onyx-release5.md](scripts/README-onyx-release5.md) and [docs/ONYX.md](docs/ONYX.md).
 
 ```sh
-RPC=https://rpc.onyx.testnets.gno.land:443
-BASE=gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget
-TREASURY="$BASE/treasury/v4"
-
-# Read v4 Program 1, its spending check, DAO program status, and native custody
-gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender
-gnokey query -remote "$RPC" -data "$TREASURY:1/check/reimbursements/150000" vm/qrender
-gnokey query -remote "$RPC" -data "$TREASURY.GetProgram(3).Status" vm/qeval
-gnokey query -remote "$RPC" -data "$TREASURY.GetTreasuryBalance()" vm/qeval
+python3 scripts/onyx_release5.py status
+python3 scripts/onyx_release5.py plan
+python3 scripts/onyx_release5.py accounts
+python3 scripts/onyx_release5.py deploy
+python3 scripts/onyx_release5.py showcase
 ```
 
 ---
 
 ## Documentation
 
-- [Docs](https://docs.earmarked.space): follow one request through each policy realm, then the guide, the contract reference, the safety rules and the Onyx evidence, searchable and copyable as Markdown
-- [Contract architecture (v4 suite)](docs/architecture.md)
-- [Onyx deployments and verified transaction evidence (v1–v4)](docs/ONYX.md)
-- [Public release verification and publication status](docs/release-verification.md)
+- [In-app Docs](https://docs.earmarked.space) (`/docs`): interactive request explorer, contract guide, policies, safety guarantees, MCP, and Onyx evidence
+- [Contract architecture (release 5)](docs/architecture.md)
+- [MCP server (AI agent spending firewall)](docs/mcp.md)
+- [Onyx deployments and verified transaction evidence (v1–v5)](docs/ONYX.md)
+- [Onyx release 5 deploy & showcase script](scripts/README-onyx-release5.md)
+- [Public release verification (v4 record, 3 December 2026)](docs/release-verification.md)
 - [Independent treasurer and approver session](docs/treasurer-validation.md)
-- [Historical Onyx v3 deployment runbook](docs/ONYX_V3_DEPLOY.md)
 - [Custom third-party policy example](examples/custom_policy/README.md)
 - [DAO realm sponsor example](examples/dao_sponsor/dao_sponsor.gno)
 - [MIT License](LICENSE)

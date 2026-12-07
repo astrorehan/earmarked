@@ -1,5 +1,7 @@
 # Public release verification
 
+> **Historical record.** This check ran on 3 December 2026 against v3 and v4, before release 5. Release 5 sources are verified by `node scripts/verify-release-hashes.mjs` (see [Release 5 source verification](ONYX.md#release-5-source-verification-lf-sha-256)). Re-run the public smoke check after this branch is deployed to `earmarked.space`, then replace this record.
+
 Observed on **3 December 2026, 21:06 WIB**, with Onyx at block **1,597,472**. GitHub main resolved to `02614a01a05f4c13e86c70bff9c4b3a99a777d8b`. The production alias `shared-budget-onyx.vercel.app` serves Vercel deployment `dpl_D2UBZCszPeVqQ96xiFkkZpH2owsi`, built from a clean checkout of that commit. [Public main](https://github.com/astrorehan/shared-budget/tree/02614a01a05f4c13e86c70bff9c4b3a99a777d8b)
 
 | Check | Signed-out result |

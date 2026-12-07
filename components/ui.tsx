@@ -139,12 +139,13 @@ export function Icon({
   )
 }
 
-const STANDARD_POLICY_LANES = new Set(['maintenance', 'reimbursements', 'optimistic', 'emergency', 'custom'])
+const STANDARD_POLICY_LANES = new Set(['maintenance', 'reimbursements', 'optimistic', 'emergency', 'escalation', 'custom'])
 
 const KIND_TILE_ICONS: Record<PolicyKind, IconName> = {
   maintenance: 'layers',
   reimbursements: 'receipt',
   optimistic: 'flash',
+  escalation: 'checklist',
   custom: 'shield',
 }
 

@@ -11,16 +11,16 @@ export function StoryLine() {
     <section className="docs-story" aria-labelledby="story-title">
       <p className="docs-kicker" id="story-title">/ Why it exists</p>
       <p className="docs-story-line">
-        Open-source teams split one grant between maintainers, expenses and emergencies. On{' '}
+        Open-source teams split one grant between maintainers, expenses, operations and emergencies. On{' '}
         <span className="docs-nobr">
           <span className="docs-pill"><BrandImage brand="gno-land" size={20} />Gno.land</span>,
         </span>{' '}
         <span className="docs-pill"><EarmarkedMark size={20} />Earmarked</span> lets{' '}
         <span className="docs-pill docs-pill-violet"><Icon name="layers" size={18} />Maintenance</span>,{' '}
-        <span className="docs-pill docs-pill-amber"><Icon name="receipt" size={18} />Reimbursements</span> and{' '}
-        <span className="docs-pill docs-pill-teal"><Icon name="flash" size={18} />Emergency</span> draw on one funded pool,
-        each with its own approvers and caps,{' '}
-        <span className="docs-story-muted">while a reserve floor keeps money back for the day something breaks.</span>
+        <span className="docs-pill docs-pill-amber"><Icon name="receipt" size={18} />Reimbursements</span>,{' '}
+        <span className="docs-pill docs-pill-teal"><Icon name="shield" size={18} />Escalation</span> and{' '}
+        <span className="docs-pill docs-pill-teal"><Icon name="flash" size={18} />Emergency</span> draw on donor-restricted earmarks and one shared general pool,{' '}
+        <span className="docs-story-muted">while a reserve floor protects general funds and every donor redeems unspent money pro rata.</span>
       </p>
     </section>
   )
@@ -34,8 +34,8 @@ export function Contents() {
         <p className="docs-kicker">/ Contents</p>
         <h2 className="docs-heading" id="contents-title">{CHAPTERS.length} parts. Start anywhere.</h2>
         <p>
-          The guide, how the contracts fit together, the three policies, the safety rules and the on-chain evidence are
-          all on this page. Search them below, or copy any part as Markdown.
+          The guide, how the contracts fit together, the four policies, the safety rules, the MCP server and the
+          on-chain evidence are all on this page. Search them below, or copy any part as Markdown.
         </p>
         <a className="docs-quicklink" href="#reader">
           Jump to the reader <Icon name="arrow" size={16} />

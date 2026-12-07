@@ -3,7 +3,8 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
-import { canOpenProgram, explorerPath, hasDynamicLanes, knownPolicyKind, policyInfo, programPolicies, programURL, shortenAddress, type PolicyKind, type ProgramRoles, type Reservation, type Workspace } from '@/lib/budget'
+import { canTeamAcceptRequests } from '@/lib/actions'
+import { canOpenProgram, explorerPath, hasDynamicLanes, hasMultiAsset, isExitWindowOpen, knownPolicyKind, policyInfo, programPolicies, programURL, shortenAddress, type PolicyKind, type ProgramRoles, type Reservation, type Workspace } from '@/lib/budget'
 import { isAddress } from '@/lib/wallet'
 
 const labels = {
@@ -18,8 +19,37 @@ const labels = {
   proposer: 'Requester · proposals',
   guardian1: 'Guardian 1',
   guardian2: 'Guardian 2',
+  escalationRequester: 'Requester · tiered',
+  pettyApprover: 'Petty approver',
+  escalationFinance: 'Finance approver · tiered',
+  escalationReviewer1: 'Tier 3 reviewer 1',
+  escalationReviewer2: 'Tier 3 reviewer 2',
+  escalationReviewer3: 'Tier 3 reviewer 3',
+  escalationReviewer4: 'Tier 3 reviewer 4',
+  escalationReviewer5: 'Tier 3 reviewer 5',
+  escalationReviewer6: 'Tier 3 reviewer 6',
+  escalationReviewer7: 'Tier 3 reviewer 7',
   recipient: 'Payee',
 } as const
+const optimisticRoleKeys = new Set<Role>(['proposer', 'guardian1', 'guardian2'])
+const escalationRoleKeys = new Set<Role>([
+  'escalationRequester',
+  'pettyApprover',
+  'escalationFinance',
+  'escalationReviewer1',
+  'escalationReviewer2',
+  'escalationReviewer3',
+  'escalationReviewer4',
+  'escalationReviewer5',
+  'escalationReviewer6',
+  'escalationReviewer7',
+])
+const extraEscalationReviewers = new Set<Role>([
+  'escalationReviewer4',
+  'escalationReviewer5',
+  'escalationReviewer6',
+  'escalationReviewer7',
+])
 type Role = keyof typeof labels
 type ActionDestination = {
   label: string
@@ -59,9 +89,11 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const maintenanceLane = policyLane('maintenance')
   const reimbursementLane = policyLane('reimbursements')
   const optimisticLane = policyLane('optimistic')
+  const escalationLane = policyLane('escalation')
   const maintenanceRoles = maintenanceLane ? roles[maintenanceLane] : undefined
   const reimbursementRoles = reimbursementLane ? roles[reimbursementLane] : undefined
   const optimisticRoles = optimisticLane ? roles[optimisticLane] : undefined
+  const escalationRoles = escalationLane ? roles[escalationLane] : undefined
   const reservations = (lane: string | undefined) => lane ? activity[lane]?.items ?? [] : []
   const items = policies.flatMap(({ lane }) => reservations(lane))
   const recipients = [...new Set(items.map((item) => item.recipient))]
@@ -76,12 +108,35 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
     proposer: optimisticRoles?.submitter,
     guardian1: optimisticRoles?.guardians?.[0],
     guardian2: optimisticRoles?.guardians?.[1],
+    escalationRequester: escalationRoles?.submitter,
+    pettyApprover: escalationRoles?.pettyApprover,
+    escalationFinance: escalationRoles?.financeOfficer,
+    escalationReviewer1: escalationRoles?.reviewers[0],
+    escalationReviewer2: escalationRoles?.reviewers[1],
+    escalationReviewer3: escalationRoles?.reviewers[2],
+    escalationReviewer4: escalationRoles?.reviewers[3],
+    escalationReviewer5: escalationRoles?.reviewers[4],
+    escalationReviewer6: escalationRoles?.reviewers[5],
+    escalationReviewer7: escalationRoles?.reviewers[6],
     recipient: recipients.includes(recipient) ? recipient : recipients[0],
   }
   const selectedAddress = connectedAddress ?? addresses[role]
   const address = selectedAddress && isAddress(selectedAddress) ? selectedAddress : undefined
   const hasSigner = Boolean(address)
   const canIssue = program.status === 'active'
+  const policyOf = (lane: string | undefined) => lane ? policies.find((entry) => entry.lane === lane) : undefined
+  const laneCanSubmit = (lane: string | undefined, kind: PolicyKind) =>
+    canTeamAcceptRequests(program, policyOf(lane), kind)
+  const submitReason = (lane: string | undefined, readyReason: string) => {
+    if (program.status === 'draft') return 'The fund opens for requests once it is funded.'
+    if (!canIssue) return 'The fund no longer takes requests.'
+    const policy = policyOf(lane)
+    if (!policy?.registered) return 'This team needs setting up first.'
+    if (policy.retired) return 'This team is retired.'
+    if (policy.frozen) return 'This team is frozen.'
+    if (program.release === '5' && isExitWindowOpen(policy, program.status)) return 'This team is paused while a limit change is queued.'
+    return readyReason
+  }
   const sponsor = hasSigner && address === program.sponsor
   const submitsMilestone = Boolean(address && address === addresses.coordinator)
   const submitsExpense = Boolean(address && address === addresses.clerk)
@@ -89,6 +144,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const finance = Boolean(address && address === addresses.finance)
   const proposer = Boolean(address && address === addresses.proposer)
   const guardian = Boolean(address && optimisticRoles?.guardians?.includes(address))
+  const submitsEscalation = Boolean(address && address === addresses.escalationRequester)
+  const escalationPetty = Boolean(address && address === addresses.pettyApprover)
+  const escalationFinance = Boolean(address && address === addresses.escalationFinance)
+  const escalationReviewer = Boolean(address && escalationRoles?.reviewers.includes(address))
   const maintenance = reservations(maintenanceLane)
   const pendingMilestones = maintenance.filter((item) => item.status === 'reserved' && !item.canExpire)
   const ownMilestone = maintenance.some((item) => item.recipient === address)
@@ -96,6 +155,9 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const decideReady = reservations(reimbursementLane).some((item) =>
     item.status === 'reserved' && !item.canExpire && item.recipient !== address)
   const challengeReady = reservations(optimisticLane).some((item) => item.status === 'reserved' && !item.canExpire)
+  const pendingEscalation = reservations(escalationLane).filter((item) => item.status === 'reserved' && !item.canExpire)
+  const escalationReviewItem = pendingEscalation.find((item) => item.recipient !== address)
+  const escalationReviewReady = Boolean(escalationReviewItem)
   const reviewItem = pendingMilestones.find((item) => item.recipient !== address)
   const decideItem = reservations(reimbursementLane).find((item) =>
     item.status === 'reserved' && !item.canExpire && item.recipient !== address)
@@ -108,7 +170,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const setupReady = canOpenProgram(program)
   const draft = program.status === 'draft'
   const active = program.status === 'active'
-  const v4TopUp = active && program.release === '4'
+  const v4TopUp = active && hasMultiAsset(program.release)
   const topUpSigner = sponsor || (v4TopUp && hasSigner)
   const laneHref = (lane: string | undefined) => lane
     ? `/treasury/teams/${encodeURIComponent(lane)}?${new URLSearchParams({ program: program.id, release: program.release })}`
@@ -154,10 +216,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       title: 'Ask for a milestone payment',
       visible: Boolean(maintenanceLane),
       assigned: submitsMilestone,
-      ready: submitsMilestone && canIssue,
+      ready: submitsMilestone && laneCanSubmit(maintenanceLane, 'maintenance'),
       destination: laneDestination(maintenanceLane, openTeam(maintenanceLane, 'maintenance')),
       reason: !submitsMilestone ? 'Only the requester can ask for milestone payments.'
-        : canIssue ? 'The fund and the team budget must both cover it.' : 'The fund no longer takes requests.',
+        : submitReason(maintenanceLane, 'The fund and the team budget must both cover it.'),
     },
     {
       title: 'Approve a milestone',
@@ -173,10 +235,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       title: 'Ask for an expense',
       visible: Boolean(reimbursementLane),
       assigned: submitsExpense,
-      ready: submitsExpense && canIssue,
+      ready: submitsExpense && laneCanSubmit(reimbursementLane, 'reimbursements'),
       destination: laneDestination(reimbursementLane, openTeam(reimbursementLane, 'reimbursements')),
       reason: !submitsExpense ? 'Only the requester can ask for expenses.'
-        : canIssue ? 'The finance approver cannot be paid from an expense.' : 'The fund no longer takes requests.',
+        : submitReason(reimbursementLane, 'The finance approver cannot be paid from an expense.'),
     },
     {
       title: 'Approve or reject an expense',
@@ -191,10 +253,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       title: 'Propose spending',
       visible: Boolean(optimisticLane),
       assigned: proposer,
-      ready: proposer && canIssue,
+      ready: proposer && laneCanSubmit(optimisticLane, 'optimistic'),
       destination: laneDestination(optimisticLane, openTeam(optimisticLane, 'optimistic')),
       reason: !proposer ? 'Only the requester can propose spending.'
-        : canIssue ? 'The request must stay open longer than its review window.' : 'The fund no longer takes requests.',
+        : submitReason(optimisticLane, 'The request must stay open longer than its review window.'),
     },
     {
       title: 'Block a proposal',
@@ -204,6 +266,42 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
       destination: itemDestination(challengeItem, optimisticLane, challengeItem ? `Open Proposal #${challengeItem.id}` : openTeam(optimisticLane, 'optimistic')),
       reason: !guardian ? 'Either guardian can block a proposal during its review window.'
         : challengeReady ? 'Open a waiting proposal to see how long its review window has left.' : 'No proposals are waiting.',
+    },
+    {
+      title: 'Submit a tiered request',
+      visible: Boolean(escalationLane),
+      assigned: submitsEscalation,
+      ready: submitsEscalation && laneCanSubmit(escalationLane, 'escalation'),
+      destination: laneDestination(escalationLane, openTeam(escalationLane, 'escalation')),
+      reason: !submitsEscalation ? 'Only the requester can submit tiered requests.'
+        : submitReason(escalationLane, 'Period exposure for the same payee sets which approval tier applies.'),
+    },
+    {
+      title: 'Approve a Tier 1 request',
+      visible: Boolean(escalationLane),
+      assigned: escalationPetty,
+      ready: escalationPetty && escalationReviewReady,
+      destination: itemDestination(escalationReviewItem, escalationLane, escalationReviewItem ? `Open Request #${escalationReviewItem.id}` : openTeam(escalationLane, 'escalation')),
+      reason: !escalationPetty ? 'Only the petty approver can decide Tier 1 requests.'
+        : escalationReviewReady ? 'Decides Tier 1 requests up to the petty limit; cannot review their own.' : 'No tiered requests are waiting.',
+    },
+    {
+      title: 'Approve a Tier 2 or Tier 3 request',
+      visible: Boolean(escalationLane),
+      assigned: escalationFinance,
+      ready: escalationFinance && escalationReviewReady,
+      destination: itemDestination(escalationReviewItem, escalationLane, escalationReviewItem ? `Open Request #${escalationReviewItem.id}` : openTeam(escalationLane, 'escalation')),
+      reason: !escalationFinance ? 'Only the finance approver can decide Tier 2 requests and co-approve Tier 3.'
+        : escalationReviewReady ? 'Decides Tier 2 requests and co-approves Tier 3; cannot review their own.' : 'No tiered requests are waiting.',
+    },
+    {
+      title: 'Vote on a Tier 3 request',
+      visible: Boolean(escalationLane),
+      assigned: escalationReviewer,
+      ready: escalationReviewer && escalationReviewReady,
+      destination: itemDestination(escalationReviewItem, escalationLane, escalationReviewItem ? `Open Request #${escalationReviewItem.id}` : openTeam(escalationLane, 'escalation')),
+      reason: !escalationReviewer ? 'Only Tier 3 reviewers can vote on major requests.'
+        : escalationReviewReady ? 'Votes alongside the finance approver to reach Tier 3 quorum; cannot review their own.' : 'No tiered requests are waiting.',
     },
     {
       title: 'Collect payment',
@@ -238,7 +336,9 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const stage = program.status === 'closed'
     ? program.pruned
       ? 'This fund is closed and its old records were cleared. Everything is paid, so the rules below are kept for the record.'
-      : 'This fund is closed. No new requests or decisions; approved payments and the treasurer’s leftover can still be collected.'
+      : program.release === '5'
+        ? 'This fund is closed. No new requests or decisions; approved payments can still be collected and funders can redeem unspent shares.'
+        : 'This fund is closed. No new requests or decisions; approved payments and the treasurer’s leftover can still be collected.'
     : program.status === 'issuance_closed'
       ? 'This fund no longer takes requests. Requests already waiting can still be decided or run out of time before the fund closes.'
       : undefined
@@ -268,11 +368,21 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
           <label className="form-field">
             <span>View as</span>
             <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-              {Object.entries(labels).filter(([key]) => optimisticLane || !['proposer', 'guardian1', 'guardian2'].includes(key)).map(([key, label]) => (
-                <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(labels)
+                .filter(([key]) => {
+                  const roleKey = key as Role
+                  if (optimisticRoleKeys.has(roleKey)) return Boolean(optimisticLane)
+                  if (escalationRoleKeys.has(roleKey)) {
+                    if (!escalationLane) return false
+                    if (extraEscalationReviewers.has(roleKey)) return Boolean(addresses[roleKey])
+                  }
+                  return true
+                })
+                .map(([key, label]) => (
+                  <option key={key} value={key} disabled={key !== 'observer' && !addresses[key as Role]}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </label>
         )}

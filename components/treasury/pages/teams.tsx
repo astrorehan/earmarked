@@ -4,11 +4,29 @@ import Link from 'next/link'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, policyTile, Status } from '@/components/ui'
-import { addPolicy, submitItem } from '@/lib/actions'
+import {
+  addPolicy,
+  cancelPendingPolicy,
+  canTeamAcceptRequests,
+  executeAddPolicy,
+  policyExplorerSuffix,
+  queueAddPolicy,
+  submitItem,
+} from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
-import { explorerPath, formatAmount, formatBlocksDuration, hasDynamicLanes, MAX_POLICIES, type PolicyDetails } from '@/lib/budget'
+import {
+  explorerPath,
+  formatAmount,
+  formatBlocksDuration,
+  hasDynamicLanes,
+  MAX_POLICIES,
+  policyApprovers,
+  policyInfo,
+  type PolicyDetails,
+} from '@/lib/budget'
 import { Activity } from '../activity'
 import { Address } from '../dialog'
+import { PolicyTags, TeamEarmarkSummary } from '../earmarks'
 import { People } from '../flow'
 import { EmptyState, Skeleton } from '../states'
 import { useTreasury, type Team } from '../workspace'
@@ -16,8 +34,12 @@ import { closedBudgetNote, NoTeams, PanelHeading, periodTimeLeft, ProgramMeta, P
 
 export function TeamsPage() {
   const { program, teams, href, signer, sponsorRealm, requestAction } = useTreasury()
-  const canAdd = Boolean(program && signer === program.sponsor && !sponsorRealm && hasDynamicLanes(program.release) &&
+  const sponsor = Boolean(program && signer === program.sponsor && !sponsorRealm)
+  const pending = program?.pendingPolicies ?? []
+  const canAdd = Boolean(sponsor && program && hasDynamicLanes(program.release) &&
     program.status === 'draft' && teams.length < MAX_POLICIES)
+  const canQueueAdd = Boolean(sponsor && program && program.release === '5' &&
+    program.status === 'active' && (teams.length + pending.length) < MAX_POLICIES)
   return (
     <ProgramPage
       eyebrow={program?.title || (program ? `Fund #${program.id}` : undefined)}
@@ -28,15 +50,73 @@ export function TeamsPage() {
         <button type="button" className="button button-small" aria-haspopup="dialog" onClick={() => requestAction(addPolicy(program))}>
           <Icon name="plus" size={16} /> Add a team
         </button>
+      ) : canQueueAdd && program ? (
+        <button type="button" className="button button-small" aria-haspopup="dialog" onClick={() => requestAction(queueAddPolicy(program))}>
+          <Icon name="plus" size={16} /> {program.govDelay === '0' ? 'Add a team' : 'Queue a team'}
+        </button>
       ) : undefined}
     >
-      {(workspace) => teams.length > 0 ? (
-        <div className="dash-team-grid dash-team-grid-wide">
-          {teams.map((team) => (
-            <TeamCard key={team.lane} team={team} workspace={workspace} href={href(`/treasury/teams/${encodeURIComponent(team.lane)}`)} />
-          ))}
-        </div>
-      ) : <div className="dashboard-panel"><NoTeams /></div>}
+      {(workspace) => {
+        const queued = workspace.program.pendingPolicies ?? []
+        const unit = programAssetUnit(workspace.program)
+        return (
+          <div className="dash-stack">
+            {teams.length > 0 ? (
+              <div className="dash-team-grid dash-team-grid-wide">
+                {teams.map((team) => (
+                  <TeamCard key={team.lane} team={team} workspace={workspace} href={href(`/treasury/teams/${encodeURIComponent(team.lane)}`)} />
+                ))}
+              </div>
+            ) : <div className="dashboard-panel"><NoTeams /></div>}
+            {queued.length > 0 && (
+              <section className="dashboard-panel" aria-labelledby="queued-teams-title">
+                <PanelHeading id="queued-teams-title" title="Queued teams" />
+                <ul className="stake-list">
+                  {queued.map((entry) => {
+                    const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(entry.eta)
+                    return (
+                      <li key={entry.lane} className="stake-row">
+                        <div className="stake-head">
+                          <strong>{policyInfo(entry.lane).title}</strong>
+                          <Status tone={ready ? 'green' : 'amber'}>
+                            {ready ? 'Ready to add' : `Block ${formatAmount(entry.eta)}`}
+                          </Status>
+                        </div>
+                        <p className="muted">
+                          {formatReadableAmount(entry.periodCap, unit)} per period · {formatReadableAmount(entry.itemCap, unit)} per request
+                          {entry.canBreachFloor ? ' · may use emergency reserve' : ''}
+                        </p>
+                        <div className="dialog-shortcuts">
+                          {ready && signer && workspace.program.status === 'active' && (
+                            <button
+                              type="button"
+                              className="button button-small"
+                              aria-haspopup="dialog"
+                              onClick={() => requestAction(executeAddPolicy(workspace.program, entry.lane))}
+                            >
+                              Add team now
+                            </button>
+                          )}
+                          {sponsor && (
+                            <button
+                              type="button"
+                              className="quiet-link"
+                              aria-haspopup="dialog"
+                              onClick={() => requestAction(cancelPendingPolicy(workspace.program, entry.lane))}
+                            >
+                              Cancel queued team
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )}
+          </div>
+        )
+      }}
     </ProgramPage>
   )
 }
@@ -45,6 +125,17 @@ function memberRows(team: Team, details: PolicyDetails) {
   const rows: { role: string; address: string; note?: string }[] = [
     { role: 'Requester', address: details.submitter, note: `Asks for money, one ${team.item.toLowerCase()} at a time` },
   ]
+  if (team.kind === 'escalation') {
+    if (details.pettyApprover) {
+      rows.push({ role: 'Petty approver', address: details.pettyApprover, note: 'Decides Tier 1 (petty) requests' })
+    }
+    if (details.financeOfficer) {
+      rows.push({ role: 'Finance approver', address: details.financeOfficer, note: 'Decides Tier 2 and votes with reviewers on Tier 3' })
+    }
+    details.reviewers.forEach((reviewer, index) =>
+      rows.push({ role: `Reviewer ${index + 1}`, address: reviewer, note: 'Votes on Tier 3 (major) requests' }))
+    return rows
+  }
   if (details.guardians) {
     details.guardians.forEach((guardian, index) => rows.push({ role: `Guardian ${index + 1}`, address: guardian, note: 'Can block a request during its review window' }))
   } else {
@@ -57,14 +148,16 @@ function memberRows(team: Team, details: PolicyDetails) {
 
 /** Who moves a request through this team: the requester, the people who approve or may block it, then the payee. */
 function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails }) {
-  const approvers = details.guardians ?? details.reviewers
+  const approvers = policyApprovers(details)
   const decide = team.kind === 'maintenance'
-    ? { title: `${details.quorum ?? 2} of ${approvers.length} approve`, note: 'Nobody approves their own' }
+    ? { title: `${details.quorum ?? 2} of ${details.reviewers.length} approve`, note: 'Nobody approves their own' }
     : team.kind === 'reimbursements'
       ? { title: 'Finance approves', note: 'Once, and never pays themselves' }
-      : team.kind === 'optimistic'
-        ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
-        : { title: 'The rule decides', note: team.rule }
+      : team.kind === 'escalation'
+        ? { title: '3-tier matrix', note: 'Tier set by period exposure' }
+        : team.kind === 'optimistic'
+          ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
+          : { title: 'The rule decides', note: team.rule }
   return (
     <ol className="team-path" aria-label="How a request moves through this team">
       <li>
@@ -93,7 +186,15 @@ export function TeamMembers({ team }: { team: Team }) {
   if (!details) {
     if (rolesLoading) return <Skeleton label="Reading team members…" />
     if (policy && !policy.registered) {
-      return <EmptyState icon="users" title="No members yet."><p>The treasurer picks this team&apos;s people before the fund opens.</p></EmptyState>
+      return (
+        <EmptyState icon="users" title="No members yet.">
+          <p>
+            {program?.status === 'active'
+              ? 'The treasurer picks this team’s people before it can take requests.'
+              : 'The treasurer picks this team’s people before the fund opens.'}
+          </p>
+        </EmptyState>
+      )
     }
     return <EmptyState icon="users" title="Members could not be read.">{rolesError && <p>{rolesError}</p>}</EmptyState>
   }
@@ -120,9 +221,11 @@ export function TeamMembers({ team }: { team: Team }) {
           ? `${details.quorum} of ${details.reviewers.length} approvers must say yes before a milestone is paid. Nobody can approve a milestone that pays them.`
           : team.kind === 'reimbursements'
             ? 'The finance approver decides each expense once and can never be the one it pays.'
-            : team.kind === 'optimistic' && details.challengeBlocks
-              ? `A proposal is paid after a ${formatBlocksDuration(details.challengeBlocks)} review window unless a guardian blocks it. The requester cannot pay themselves.`
-              : team.rule}
+            : team.kind === 'escalation' && details.limits
+              ? `Who approves depends on the payee's total this period: the petty approver for small amounts, the finance approver above that, and finance plus ${details.quorum ?? 2} of ${details.reviewers.length} reviewers for the largest. Nobody can approve a request that pays them.`
+              : team.kind === 'optimistic' && details.challengeBlocks
+                ? `Guardians have ${formatBlocksDuration(details.challengeBlocks)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
+                : team.rule}
       </p>
     </>
   )
@@ -145,8 +248,12 @@ export function TeamPage({ lane }: { lane: string }) {
     )
   }
   const details = team ? roles[team.lane] : undefined
+  const policyObj = program && team ? teamBudget(program, team).policy : undefined
   const active = program?.status === 'active'
-  const submits = Boolean(signer && details?.submitter === signer && active)
+  const submits = Boolean(
+    signer && program && team && details?.submitter === signer &&
+    canTeamAcceptRequests(program, policyObj, team.kind),
+  )
   return (
     <ProgramPage
       eyebrow={team ? <>Team · {team.rule}</> : 'Team'}
@@ -185,8 +292,9 @@ export function TeamPage({ lane }: { lane: string }) {
               <section className="dashboard-panel dash-budget" data-lane={team.kind} data-tile={policyTile(team.lane, team.kind).color} aria-labelledby="team-budget-title">
                 <PanelHeading id="team-budget-title" title={open ? "This period's budget" : 'Budget'}>
                   {policy && !policy.registered && <Status tone="amber">Needs setting up</Status>}
+                  {policy && <PolicyTags policy={policy} height={current.height} status={current.program.status} release={current.program.release} />}
                   {policy?.path && (
-                    <a href={explorerPath(policy.path, current.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
+                    <a href={explorerPath(policy.path, policyExplorerSuffix(current.program, policy, team.lane))} className="quiet-link" target="_blank" rel="noreferrer">
                       Rules on Onyx <Icon name="external" size={15} />
                     </a>
                   )}
@@ -211,15 +319,18 @@ export function TeamPage({ lane }: { lane: string }) {
                     <dt>Each period lasts</dt>
                     <dd>{formatBlocksDuration(current.program.periodBlocks)}{open && timeLeft ? <small className="muted"> · this one ends in {timeLeft}</small> : null}</dd>
                   </div>
-                  {policy?.pendingCapsETA && policy.pendingCapsETA !== '0' && (
+                  {current.program.status === 'active' && policy?.pendingCapsETA && policy.pendingCapsETA !== '0' && (
                     <div className="dash-facts-wide">
                       <dt>Budget change queued</dt>
                       <dd>
                         {readable(policy.pendingPeriodCap ?? '0')} per period · {readable(policy.pendingItemCap ?? '0')} per request
                         <small className="muted" title={`From block ${formatAmount(policy.pendingCapsETA)}`}>
-                          {' '}· {BigInt(policy.pendingCapsETA) > BigInt(current.height) && current.height !== '0'
-                            ? `takes effect in ${formatBlocksDuration((BigInt(policy.pendingCapsETA) - BigInt(current.height)).toString())}`
-                            : 'can take effect now'}
+                          {' '}· {current.height === '0'
+                            ? `from block ${formatAmount(policy.pendingCapsETA)}`
+                            : BigInt(policy.pendingCapsETA) > BigInt(current.height)
+                              ? `can be applied in ${formatBlocksDuration((BigInt(policy.pendingCapsETA) - BigInt(current.height)).toString())}`
+                              : 'ready to apply now'}
+                          {current.program.release === '5' && '. The team is paused until it is applied or canceled.'}
                         </small>
                       </dd>
                     </div>
@@ -227,7 +338,7 @@ export function TeamPage({ lane }: { lane: string }) {
                 </dl>
                 <p className="dash-rule muted">
                   {policy?.canBreachFloor
-                    ? 'This team may use the emergency reserve, so only what the shared fund has left limits it.'
+                    ? 'This team may dip into the emergency reserve. Its own budget and request limit still apply.'
                     : BigInt(current.program.reserveFloor ?? '0') > 0n
                       ? 'This team cannot touch the emergency reserve.'
                       : 'Every request also has to fit what the shared fund has left.'}
@@ -238,6 +349,60 @@ export function TeamPage({ lane }: { lane: string }) {
                 <TeamMembers team={team} />
               </section>
             </div>
+            {team.kind === 'escalation' && details?.limits && (
+              <section className="dashboard-panel" aria-labelledby="escalation-matrix-title">
+                <PanelHeading id="escalation-matrix-title" title="Approval matrix" />
+                <table className="matrix-table">
+                  <thead>
+                    <tr>
+                      <th>Tier</th>
+                      <th>Period exposure</th>
+                      <th>Who must approve</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Tier 1 · Petty</strong></td>
+                      <td className="mono">Up to {formatReadableAmount(details.limits.pettyLimit, unit)}</td>
+                      <td>Petty approver</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Tier 2 · Standard</strong></td>
+                      <td className="mono">Up to {formatReadableAmount(details.limits.standardLimit, unit)}</td>
+                      <td>Finance approver</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Tier 3 · Major</strong></td>
+                      <td className="mono">Over {formatReadableAmount(details.limits.standardLimit, unit)}</td>
+                      <td>Finance approver and {details.quorum ?? 2} of {details.reviewers.length} reviewers</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="dash-rule muted">
+                  Anti-splitting rule: open and approved requests to the same payee in the current period add up to their period exposure. Splitting one large payout into several smaller requests still triggers the higher tier.
+                </p>
+                {details.limits.pendingETA !== '0' && (
+                  <p className="dash-rule muted">
+                    Queued limits change (block {formatAmount(details.limits.pendingETA)}): Tier 1 up to{' '}
+                    <span className="mono">{formatReadableAmount(details.limits.pendingPetty, unit)}</span>, Tier 2 up to{' '}
+                    <span className="mono">{formatReadableAmount(details.limits.pendingStandard, unit)}</span>.
+                    {details.limits.pendingBy && details.limits.pendingBy !== current.program.sponsor && (
+                      <> It was queued by a previous treasurer, so it can't take effect. The current treasurer can cancel it or queue new limits.</>
+                    )}
+                  </p>
+                )}
+              </section>
+            )}
+            {policy && (
+              <TeamEarmarkSummary
+                program={current.program}
+                policy={policy}
+                height={current.height}
+                signer={signer}
+                href={href}
+                onAction={requestAction}
+              />
+            )}
             <section className="dashboard-panel activity-section" aria-labelledby="team-requests-title">
               <PanelHeading id="team-requests-title" title="Requests" />
               <Activity

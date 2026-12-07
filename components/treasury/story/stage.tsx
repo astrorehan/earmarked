@@ -190,6 +190,7 @@ export function StoryStage({
   totalDurationMs,
   speed,
   onTryYourself,
+  onWatchRelease5,
 }: {
   step: StoryStep
   playing: boolean
@@ -197,6 +198,7 @@ export function StoryStage({
   totalDurationMs: number
   speed: 1 | 3
   onTryYourself: () => void
+  onWatchRelease5?: () => void
 }) {
   const { balance, reserveFloor, items, usage } = step.state
   const protectedReserve = balance.available < reserveFloor ? balance.available : reserveFloor
@@ -507,7 +509,7 @@ export function StoryStage({
           ) : reimbursementItem?.status === 'reserved' ? (
             <div className="story-desk-status">
               <Icon name="clock" size={14} />
-              <span>0.30 GNOT waiting for Raka’s approval</span>
+              <span>0.30 GNOT waiting for Oliver’s approval</span>
             </div>
           ) : reimbursementItem?.status === 'approved' ? (
             <div className="story-desk-status" data-tone="approved">
@@ -663,6 +665,11 @@ export function StoryStage({
             <button type="button" className="story-cta-primary" onClick={onTryYourself}>
               Try it yourself <Icon name="arrow" size={16} />
             </button>
+            {onWatchRelease5 && (
+              <button type="button" className="story-cta-secondary" onClick={onWatchRelease5}>
+                Watch Release 5: Earmarks <Icon name="arrow" size={15} />
+              </button>
+            )}
             <Link href="/treasury" className="story-cta-secondary">
               See a real fund on Onyx <Icon name="external" size={15} />
             </Link>

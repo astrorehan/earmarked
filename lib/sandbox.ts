@@ -40,6 +40,10 @@ export const SANDBOX_LIMIT_ERRORS = {
   period_cap: 'Exceeds this team’s budget per period.',
   shared_balance: 'Not enough funds left in the shared fund.',
   reserve_floor: 'Emergency reserve is protected for ordinary teams.',
+  earmarked_elsewhere: 'The fund has the money, but it is earmarked for other teams.',
+  lane_frozen: 'This team is frozen and cannot take new requests right now.',
+  lane_retired: 'This team is retired and no longer accepts new requests.',
+  exit_window: 'This team is paused while a limit change is queued. New requests wait until someone applies the change or the treasurer cancels it. Earmark donors can take their share back meanwhile.',
 } as const
 
 export const SANDBOX_REVIEWERS = ['reviewer1', 'reviewer2', 'reviewer3'] as const
