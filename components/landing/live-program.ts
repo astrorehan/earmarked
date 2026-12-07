@@ -1,8 +1,8 @@
 import { explorerPath, formatAmount, programURL, realms, SHOWCASES, transactionLink, type Lane } from '@/lib/budget'
 
 /**
- * The live release 5 showcase, Fund #2, as the landing page and the docs show it. The figures are a snapshot: they
- * matched GetProgram(2) and the fund's gnoweb ledger on Onyx at `snapshotHeight`.
+ * The live release 5 showcase, Fund #3, as the landing page and the docs show it. The figures are a snapshot: they
+ * matched GetProgram(3) and the fund's gnoweb ledger on Onyx at `snapshotHeight`.
  */
 export const LIVE_PROGRAM = {
   id: SHOWCASES.live.program,
@@ -20,17 +20,17 @@ export const LIVE_PROGRAM = {
   /** Free money in the general fund, which any team may reserve down to the floor. */
   generalFree: '200000',
   reserveFloor: '100000',
-  snapshotHeight: '1683904',
+  snapshotHeight: '1685684',
   /** Maintenance milestone #1: the evidence commitment every reviewer vote must repeat. */
-  milestone: { id: '1', commitment: '0fc4d901cb60e13270c8f2b54e901eb3d9e44503154c6be8838d28bb6af4360f' },
+  milestone: { id: '1', commitment: 'ad85b3de5210930b8e9817a0a582101142d7756518cc9173d122622e35a986bb' },
   /** The AI agent's first proposal: no guardian vetoed it, a keeper settled it and the payee collected it. */
   agentPayout: {
     id: '1',
     amount: '40000',
-    proposedHeight: '1670687',
-    settledHeight: '1670719',
-    paidHeight: '1670720',
-    withdrawTx: '592588aad8e983ab3a8bdca70955aa659d5861a082ba0213a7337e02284de8cd',
+    proposedHeight: '1685650',
+    settledHeight: '1685682',
+    paidHeight: '1685683',
+    withdrawTx: 'a3cff10a9aeaa4efa3ec99fe566a95f7c500610ddef6b98b69da2d89329d2641',
   },
 } as const
 

@@ -8,7 +8,7 @@ const { values: { app, ref } } = parseArgs({
   },
 });
 const rpc = "https://rpc.onyx.testnets.gno.land";
-const repository = "astrorehan/shared-budget";
+const repository = "astrorehan/earmarked";
 const treasury = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury";
 const custody = "g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm";
 const contributor = "g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt";

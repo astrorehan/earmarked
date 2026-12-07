@@ -35,6 +35,12 @@ python3 scripts/onyx_release5.py deploy --skip-examples
 # 5. Run Programs A (settled) and B (active for judges) and write docs/evidence/release-5.json
 python3 scripts/onyx_release5.py showcase --dry-run
 python3 scripts/onyx_release5.py showcase
+
+# 6. Run Program B's story again as a new fund with longer schedules (Program C, Fund #3 on 7 December 2026),
+#    so its requests stay open through judging. Defaults: 1,000,000-block periods and max hold,
+#    3,000,000-block issuance, 900,000-block holds.
+python3 scripts/onyx_release5.py live-showcase --dry-run
+python3 scripts/onyx_release5.py live-showcase
 ```
 
 ## Common Options
@@ -51,6 +57,7 @@ Subcommand-specific options:
 - `accounts`: `--default-gnot 5`, `--high-gnot 10`, `--skip-fund`
 - `deploy`: `--skip-examples`, `--deposit-multiplier 5.0`, `--activation-timeout 1800` (`0` = wait indefinitely)
 - `showcase`: `--reset-evidence` (ignore/delete previous evidence file and start fresh)
+- `live-showcase`: `--tag` (evidence key, default `program_c`), `--title`, `--period-blocks`, `--issue-blocks`, `--max-hold`, `--hold-blocks`
 
 ## Behavior Notes
 

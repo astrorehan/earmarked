@@ -406,9 +406,9 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT', '0.00 GNOT', '0.00 GNOT'])
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Fund #1' }).click()
-  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription('Active · Fund #2')
+  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription('Active · Fund #3')
   await picker.getByRole('button', { name: 'Live showcase', exact: true }).click()
-  await expect(page).toHaveURL('/treasury/check?program=2&release=5')
+  await expect(page).toHaveURL('/treasury/check?program=3&release=5')
 })
 
 test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {

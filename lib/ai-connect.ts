@@ -166,17 +166,17 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
   {
     id: 'period-room',
     category: 'Budget left',
-    text: 'What can team maintenance in Earmarked fund 2 still spend this period?',
+    text: 'What can team maintenance in Earmarked fund 3 still spend this period?',
   },
   {
     id: 'spend-check',
     category: 'Spending check',
-    text: 'Can reimbursements in fund 2 pay 0.15 GNOT? Explain any limit.',
+    text: 'Can reimbursements in fund 3 pay 0.15 GNOT? Explain any limit.',
   },
   {
     id: 'review-queue',
     category: 'Review queue',
-    text: 'What needs my review in fund 2? My address is g1…',
+    text: 'What needs my review in fund 3? My address is g1…',
   },
   {
     id: 'verify-payout',
@@ -186,17 +186,17 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
   {
     id: 'prepare-deposit',
     category: 'Prepare deposit',
-    text: 'Prepare a 2 GNOT deposit into fund 2 for maintenance and give me the sign link.',
+    text: 'Prepare a 0.1 GNOT deposit into fund 3 for reimbursements and give me the sign link.',
   },
   {
     id: 'audit-fund',
     category: 'Audit',
-    text: 'Audit fund 2.',
+    text: 'Audit fund 3.',
   },
   {
     id: 'keeper-round',
     category: 'Keeper duty',
-    text: 'Run a keeper round on fund 2.',
+    text: 'Run a keeper round on fund 3.',
   },
 ] as const
 
