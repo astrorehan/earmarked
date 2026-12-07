@@ -222,7 +222,7 @@ These digests describe the deployed v4 files pinned to the [v4 source snapshot](
 
 ## v3 release (public app workspace at the 3 December check)
 
-`v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors ("Dana Darurat"), on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://earmarked.space) · [Live Active v3 Program 1](https://earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
+`v3` introduces dynamic N-lane composable policy registration (up to 8 policies per program), a generic reusable `budget/v2` SDK, protected emergency reserve floors, on-chain `CheckSpend`, early 1–1 reviewer deadlock auto-release, `optimistic/v3` challenge-veto & emergency override, frozen `ClosedPeriod`, `PruneClosed` storage-deposit reclamation, and native `gnoweb` SVG allocation/cap meters + `txlink` actions. [Public app](https://earmarked.space) · [Live Active v3 Program 1](https://earmarked.space/treasury?program=1&release=3) · [Onyx gnoweb Directory](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v3)
 
 | Package / Realm | Published source | Deployment block and transaction |
 | --- | --- | ---: |

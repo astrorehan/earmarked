@@ -1,6 +1,6 @@
 # Earmarked architecture (release 5)
 
-Earmarked is a multi-policy treasury protocol for Gno.land. One Treasury realm (`treasury/v5`) holds native coins (`ugnot` or bank denoms) or origin-verified **GRC20 tokens** (`gno.land/p/nt/grc20/v0`) across isolated programs. Each program has a **general bucket**, up to **8 pinned policy lanes** (each with its own **earmark bucket**, spending caps, and policy realm), an emergency **reserve floor** ("Dana Darurat") protecting the general bucket, timelocked governance, instant lane freezes, partial approvals, and share-based pro-rata donor redemptions.
+Earmarked is a multi-policy treasury protocol for Gno.land. One Treasury realm (`treasury/v5`) holds native coins (`ugnot` or bank denoms) or origin-verified **GRC20 tokens** (`gno.land/p/nt/grc20/v0`) across isolated programs. Each program has a **general bucket**, up to **8 pinned policy lanes** (each with its own **earmark bucket**, spending caps, and policy realm), an emergency **reserve floor** protecting the general bucket, timelocked governance, instant lane freezes, partial approvals, and share-based pro-rata donor redemptions.
 
 Release 5 is live on Onyx (`onyx-1`, deployed 7 December 2026 between blocks 1,670,512 and 1,670,597) under deployer and namespace `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`. Earlier releases (v1–v4) remain live on Onyx under `gno.land/{p,r}/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/...`. [Onyx deployments and evidence](ONYX.md)
 

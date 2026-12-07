@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
 import { BrandImage, Icon } from '@/components/ui'
-import { LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const METEORS = [
   { left: '8%', delay: '0.2s', duration: '4.6s' },
@@ -99,13 +99,13 @@ export function FinalCta() {
               </span>
             </div>
 
-            <h2 className="text-title">Open the v3 treasury.</h2>
+            <h2 className="text-title">Open the live fund.</h2>
             <p>
-              Inspect the live program’s three spending policies and protected reserve on Onyx.
-              Connect Adena to fund a treasury with your own mix of policies.
+              See {LIVE_PROGRAM.teams} teams, their earmarks and the reserve floor on Onyx, no wallet needed.
+              Connect Adena to start a fund with your own teams.
             </p>
             <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button fx-shine fx-arrow">
-              Inspect live Program #1 <Icon name="arrow" />
+              Open live Fund #{LIVE_PROGRAM.id} <Icon name="arrow" />
             </Link>
           </div>
         </div>

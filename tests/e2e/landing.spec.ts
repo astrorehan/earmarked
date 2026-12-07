@@ -12,20 +12,20 @@ test('a side card in the Built on ring comes to the front when clicked, then ope
   await stage.hover({ position: { x: 20, y: 10 } })
   const front = section.locator('.ecosystem-ring-item[data-front]')
   const before = await front.locator('strong').textContent()
-  const side = section.locator('.ecosystem-ring-item:not([data-front])').filter({ hasText: 'Budget v2' })
+  const side = section.locator('.ecosystem-ring-item:not([data-front])').filter({ hasText: 'Budget v4' })
   const card = side.locator('.ecosystem-card')
   const box = (await card.boundingBox())!
   const stageBox = (await stage.boundingBox())!
   // Its outer edge is the part no other card covers.
   const leftOfCentre = box.x + box.width / 2 < stageBox.x + stageBox.width / 2
   await card.click({ position: { x: leftOfCentre ? 16 : box.width - 16, y: box.height / 2 } })
-  await expect(front.locator('strong')).toHaveText('Budget v2')
-  expect(before).not.toBe('Budget v2')
+  await expect(front.locator('strong')).toHaveText('Budget v4')
+  expect(before).not.toBe('Budget v4')
   await expect(page).toHaveURL(/localhost:\d+\/$/)
   await expect(front.locator('.ecosystem-card')).toHaveAttribute('href', /^https:\/\/onyx\.testnets\.gno\.land\//)
 
   // Keyboard focus turns the ring as well.
   await page.keyboard.press('Shift+Tab')
-  await expect(front.locator('strong')).toHaveText('Optimistic v3')
+  await expect(front.locator('strong')).toHaveText('Optimistic v5')
   await expect(front.locator('.ecosystem-card')).toBeFocused()
 })

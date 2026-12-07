@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { LIVE_PROGRAM, liveSpendingCheckURL } from '../../components/landing/live-program'
 import { DEMO, realms, spendingCheckURL, transactionLink, type Workspace } from '../../lib/budget'
 
 test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
@@ -22,10 +23,10 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await page.getByRole('link', { name: 'Check a 200,000 ugnot expense' }).click()
   const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
   const verdict = check.getByRole('status').filter({ hasText: 'Short by 100,000 ugnot' })
-  await expect(verdict).toContainText('Onyx simulation · shared balance exceeded. The proposed next bill')
+  await expect(verdict).toContainText('Why 200,000 is refused: it fits Reimbursements’ 300,000 limit per request')
   await expect(verdict.getByRole('link')).toHaveCount(0)
-  const trail = check.getByRole('region', { name: 'Reimbursements lane · Expense #1 · 300,000 ugnot' })
-  await expect(trail.getByText(/original expense in v2 Program 1 was already reserved/)).toBeVisible()
+  const trail = check.getByRole('region', { name: 'Reimbursements team · Expense #1 · 300,000 ugnot' })
+  await expect(trail.getByText(/real expense in Fund #1 \(v2\) was already reserved/)).toBeVisible()
   await expect(trail.getByRole('listitem')).toHaveText([
     /expense clerk submitted the bill and reserved the funds/,
     /finance officer approved the expense, making the funds claimable/,
@@ -37,7 +38,7 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await page.keyboard.press('Enter')
   await expect(smaller).toHaveAttribute('aria-current', 'true')
   await expect(check.getByText('Fits all three limits')).toBeVisible()
-  await expect(check.getByText(/What if · At this block/)).toBeVisible()
+  await expect(check.getByText(/Replay · At this block/)).toBeVisible()
   await expect(trail.getByRole('link', { name: 'Inspect the expense payout' })).toHaveAttribute(
     'href', transactionLink(DEMO.expensePayoutTx),
   )
@@ -61,18 +62,21 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await expect(recipient.getByText('Short by 100,000 ugnot')).toBeVisible()
 })
 
-test('a recorded selection opens the matching live v3 check on a phone', async ({ page }) => {
+test('a recorded selection opens the matching live fund check on a phone', async ({ page }) => {
   const checks: string[] = []
+  const livePaths = realms(LIVE_PROGRAM.release)
+  const liveLabel = `live Fund #${LIVE_PROGRAM.id} (v${LIVE_PROGRAM.release})`
+  const expectedHref = liveSpendingCheckURL('100000', 'maintenance')
   const liveWorkspace: Workspace = {
-    height: '1597517',
+    height: LIVE_PROGRAM.snapshotHeight,
     program: {
-      id: '1', release: '3', title: 'Gno Core Q4 Shared Grant', sponsor: 'g1sponsor', status: 'active',
+      id: LIVE_PROGRAM.id, release: LIVE_PROGRAM.release, asset: 'ugnot', title: LIVE_PROGRAM.title, sponsor: 'g1sponsor', status: 'active',
       reserveFloor: '100000', period: '0', startHeight: '1597000', issueEndHeight: '1598800',
       periodBlocks: '300', maxHoldBlocks: '300', activeReservations: '0',
       balance: { funded: '1000000', available: '200000', reserved: '500000', claimable: '0', paid: '300000' },
       policies: {
-        maintenance: { path: realms('3').maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '0' },
-        reimbursements: { path: realms('3').reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
+        maintenance: { path: livePaths.maintenance, registered: true, periodCap: '800000', itemCap: '600000', used: '0' },
+        reimbursements: { path: livePaths.reimbursements, registered: true, periodCap: '500000', itemCap: '300000', used: '0' },
       },
     },
     refund: null,
@@ -88,8 +92,8 @@ test('a recorded selection opens the matching live v3 check on a phone', async (
         await route.fulfill({ json: { submitter: 'g1submitter', reviewers: [] } })
         break
       case 'check':
-        expect(query.get('release')).toBe('3')
-        expect(query.get('program')).toBe('1')
+        expect(query.get('release')).toBe(LIVE_PROGRAM.release)
+        expect(query.get('program')).toBe(LIVE_PROGRAM.id)
         checks.push(`${query.get('lane')}:${query.get('amount')}`)
         await route.fulfill({ json: {
           amount: query.get('amount'), allowed: true, maxAllowed: '100000', shortfall: '0', bindingConstraint: '',
@@ -107,26 +111,20 @@ test('a recorded selection opens the matching live v3 check on a phone', async (
 
   const recorded = page.getByRole('region', { name: 'Can the fund cover this expense?' })
   const amount = recorded.getByLabel('Proposed amount in ugnot')
-  const compare = recorded.getByRole('link', { name: /Compare v2 Program #1 with live v3 Program #1/ })
+  const compare = recorded.getByRole('link', { name: `Compare recorded Fund #${DEMO.program} with ${liveLabel}` })
   await amount.fill('100000')
   await recorded.getByRole('radio', { name: 'Maintenance' }).check()
   await recorded.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
-  await expect(compare).toHaveAttribute(
-    'href', '/treasury/check?program=1&release=3&amount=100000&checkLane=maintenance',
-  )
+  await expect(compare).toHaveAttribute('href', expectedHref)
 
   await amount.fill('')
   await expect(compare).toHaveCount(0)
-  await expect(recorded.getByText('Enter a valid amount before comparing with live v3 Program #1.')).toBeVisible()
+  await expect(recorded.getByText(`Enter a valid amount before comparing with ${liveLabel}.`)).toBeVisible()
   await amount.fill('100000')
-  await expect(compare).toHaveAttribute(
-    'href', '/treasury/check?program=1&release=3&amount=100000&checkLane=maintenance',
-  )
+  await expect(compare).toHaveAttribute('href', expectedHref)
 
   await compare.click()
-  await expect(page).toHaveURL(
-    '/treasury/check?program=1&release=3&amount=100000&checkLane=maintenance',
-  )
+  await expect(page).toHaveURL(expectedHref)
   const live = page.getByRole('region', { name: 'Live spending check' })
   await expect(live.getByLabel('Amount in GNOT')).toHaveValue('0.10')
   await expect(live.getByRole('combobox', { name: /^Team\b/ })).toHaveValue('maintenance')

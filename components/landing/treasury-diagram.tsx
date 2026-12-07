@@ -29,8 +29,8 @@ const treasuryColor = '#007a52'
 const INPUTS: DiagramNode[] = [
   {
     id: 'sponsor',
-    label: 'Sponsor',
-    sub: 'Funds GNOT',
+    label: 'Donors',
+    sub: 'Fund or earmark',
     icon: 'coins',
     tone: 'emerald',
     color: '#41ad7c',
@@ -54,7 +54,7 @@ const INPUTS: DiagramNode[] = [
   {
     id: 'emergency',
     label: 'Emergency',
-    sub: 'Challenge-veto',
+    sub: 'Guardian veto',
     icon: 'flash',
     tone: 'teal',
     color: '#299da9',
@@ -88,8 +88,8 @@ const OUTPUTS: DiagramNode[] = [
   },
   {
     id: 'refund',
-    label: 'Sponsor refund',
-    sub: 'Unused funds',
+    label: 'Donor refunds',
+    sub: 'Leftovers, pro rata',
     icon: 'refresh',
     tone: 'emerald',
     color: '#41ad7c',
@@ -165,7 +165,7 @@ export function TreasuryDiagram() {
     <div
       ref={containerRef}
       role="img"
-      aria-label="A sponsor funds the shared treasury. Maintenance uses a 2-of-3 quorum, Expenses use a finance officer, and Emergency uses challenge-veto. Treasury handles milestone claims, expense payouts, emergency access to the protected floor, and sponsor refunds."
+      aria-label="Donors fund the shared treasury or earmark money for one team. Maintenance uses a 2-of-3 quorum, Expenses use a finance officer, and Emergency uses a guardian veto. Treasury handles milestone claims, expense payouts, emergency access to the protected floor, and pro-rata refunds to donors."
       className="diagram-stage"
     >
       <div className="diagram-inputs">

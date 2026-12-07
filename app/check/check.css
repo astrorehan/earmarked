@@ -393,6 +393,7 @@
 
 .check-switch input {
   position: absolute;
+  z-index: 1;
   width: 2.6rem;
   height: 1.5rem;
   margin: 0;
@@ -407,6 +408,7 @@
   padding: 0.1875rem;
   border-radius: 999px;
   background: var(--input-border);
+  pointer-events: none;
   transition: background-color 260ms var(--ease);
 }
 
@@ -433,13 +435,72 @@
   outline-offset: 2px;
 }
 
+.check-reserve-group {
+  display: grid;
+}
+
 .check-hint {
+  margin-top: 0.7rem;
   padding: 0.65rem 0.8rem;
   border-radius: var(--radius-chip);
   background: var(--brand-tint);
   font-size: 0.85rem;
   line-height: 1.5;
-  animation: check-rise 0.45s var(--ease) both;
+}
+
+/* ---------- Smooth size and cross-fade primitives ---------- */
+
+/* Works in Chrome, Safari, and Firefox: CSS grid-template-rows for binary collapse/reveal,
+   paired with ResizeObserver-measured explicit height (.check-smooth) for variable-height panels. */
+.check-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 260ms var(--ease),
+    opacity 220ms var(--ease),
+    visibility 0s linear 260ms;
+}
+
+.check-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 280ms var(--ease),
+    opacity 240ms var(--ease),
+    visibility 0s;
+}
+
+.check-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.check-smooth {
+  min-width: 0;
+}
+
+.check-smooth[data-animating='true'] {
+  overflow: hidden;
+  transition: height 260ms var(--ease);
+}
+
+.check-smooth-inner {
+  display: flow-root;
+  min-width: 0;
+}
+
+.check-swap {
+  animation: check-swap-in 240ms var(--ease) both;
+}
+
+@keyframes check-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .check-hint a,
@@ -574,6 +635,10 @@
   border-radius: 1.4rem;
 }
 
+.check-verdict-stack {
+  display: grid;
+}
+
 .check-verdict {
   display: grid;
   gap: 0.55rem;
@@ -590,26 +655,55 @@
   color: var(--warning);
   font-size: clamp(1.55rem, 1.2rem + 1.2vw, 2.05rem);
   letter-spacing: -0.035em;
+  transition: color 240ms var(--ease);
 }
 
 .check-verdict .spend-result[data-allowed='true'] strong {
   color: var(--success);
 }
 
-.check-verdict .spend-result strong,
-.check-verdict .spend-result p {
-  animation: check-rise 0.5s var(--ease) both;
-}
-
 .check-empty {
   color: var(--glass-muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+/* Bleed horizontally and transition negative bottom margin in lockstep with 0fr -> 1fr so the
+   rotated glass card's drop shadow is never clipped while open, yet collapses cleanly to 0. */
+.check-limits-collapse {
+  margin-inline: -0.9rem;
+  padding-inline: 0.9rem;
+  margin-bottom: 0;
+  transition:
+    grid-template-rows 280ms var(--ease),
+    opacity 220ms var(--ease),
+    margin-bottom 280ms var(--ease),
+    visibility 0s linear 280ms;
+}
+
+.check-limits-collapse[data-open='true'] {
+  margin-bottom: -1.25rem;
+  transition:
+    grid-template-rows 280ms var(--ease),
+    opacity 240ms var(--ease),
+    margin-bottom 280ms var(--ease),
+    visibility 0s;
+}
+
+.check-limits-frame {
+  padding-top: 0.85rem;
+  padding-bottom: 1.25rem;
 }
 
 .check-limits {
   display: grid;
-  gap: 0.35rem;
   padding: 0.65rem;
   rotate: 0.6deg;
+}
+
+.check-limits-body {
+  display: grid;
+  gap: 0.35rem;
 }
 
 .check-limits .spend-note {
@@ -618,21 +712,32 @@
   font-size: 0.78rem;
 }
 
+.check-limits .spend-limits > div {
+  animation: check-swap-in 240ms var(--ease) both;
+  transition:
+    border-color 220ms var(--ease),
+    background-color 220ms var(--ease);
+}
+
 .check-limits .spend-limits [data-highlight] {
   border-color: var(--glass-border);
   background: var(--glass-fill);
 }
 
 .check-limits .policy-meter::-webkit-progress-value {
-  transition: width 500ms var(--ease);
+  transition: width 300ms var(--ease);
 }
 
 .check-fund {
   display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 1rem 1.1rem;
   rotate: -0.6deg;
+}
+
+.check-fund-inner {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .check-fund figcaption {
@@ -643,6 +748,7 @@
 .check-fund-status {
   font-size: 0.875rem;
   font-weight: 500;
+  transition: color 240ms var(--ease);
 }
 
 .check-fund[data-fits='false'] .check-fund-status {
@@ -665,7 +771,7 @@
   border-radius: 999px;
   background: var(--muted);
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.14);
-  transition: width 520ms var(--ease);
+  transition: width 300ms var(--ease);
 }
 
 .check-fund-seg {
@@ -693,6 +799,14 @@
   position: absolute;
   inset: 0 0 0 auto;
   background: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.62) 0 3px, transparent 3px 7px);
+  opacity: 0;
+  transition:
+    opacity 240ms var(--ease),
+    width 260ms var(--ease);
+}
+
+.check-fund-floor[data-visible='true'] {
+  opacity: 1;
 }
 
 .check-fund-ask {
@@ -707,9 +821,16 @@
     color-mix(in srgb, var(--error) 34%, transparent) 4px 8px
   );
   box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.45);
+  opacity: 0;
+  pointer-events: none;
   transition:
-    left 520ms var(--ease),
-    width 520ms var(--ease);
+    left 300ms var(--ease),
+    width 300ms var(--ease),
+    opacity 220ms var(--ease);
+}
+
+.check-fund-ask[data-visible='true'] {
+  opacity: 1;
 }
 
 .check-fund-ask::before {
@@ -727,7 +848,7 @@
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 70%, #fff));
-  transition: width 520ms var(--ease);
+  transition: width 300ms var(--ease);
 }
 
 .check-fund-ask-tear {
@@ -917,9 +1038,19 @@
   font-size: 0.875rem;
 }
 
+.check-trail-body {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.check-share-dynamic {
+  display: grid;
+}
+
 .check-share-copy {
   display: flex;
   min-height: 2.75rem;
+  padding-bottom: 0.85rem;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.8rem;
@@ -1137,6 +1268,11 @@
   margin-top: 2rem;
 }
 
+.check-snapshots-caption-wrap {
+  flex: 1 1 24rem;
+  max-width: 44rem;
+}
+
 .check-snapshots-caption {
   max-width: 44rem;
   color: var(--muted-foreground);
@@ -1178,6 +1314,20 @@
     min-height: 10.5rem;
   }
 
+  .check-lane {
+    gap: 0.4rem;
+    padding: 0.5rem 0.45rem;
+  }
+
+  .check-lane .candy-tile {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .check-lane-copy strong {
+    font-size: 0.82rem;
+  }
+
   .check-lane-copy small {
     display: none;
   }
@@ -1196,5 +1346,23 @@
   .stat-card:hover,
   .check-hop-body:hover {
     transform: none;
+  }
+
+  .check-collapse,
+  .check-collapse[data-open='true'],
+  .check-limits-collapse,
+  .check-limits-collapse[data-open='true'],
+  .check-smooth[data-animating='true'],
+  .check-fund-track,
+  .check-fund-floor,
+  .check-fund-ask,
+  .check-fund-ask-fill,
+  .check-limits .spend-limits > div {
+    transition: none;
+  }
+
+  .check-swap,
+  .check-limits .spend-limits > div {
+    animation: none;
   }
 }

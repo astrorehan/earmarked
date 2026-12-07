@@ -11,7 +11,7 @@ import { Icon, PolicyTile } from '@/components/ui'
 import { DEMO, formatAmount, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
 import { SPEND_LIMITS } from '@/lib/spending'
 import { Ambient } from './ambient'
-import { LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const ADVANCE_MS = 5600
 
@@ -226,7 +226,7 @@ export function WhatIfSection() {
           Try your own amount <Icon name="arrow" />
         </Link>
         <Link href={LIVE_PROGRAM_URL} className="quiet-link fx-arrow">
-          Inspect live v3 Program #1 <Icon name="arrow" size={16} />
+          Open live Fund #{LIVE_PROGRAM.id} <Icon name="arrow" size={16} />
         </Link>
       </div>
     </section>

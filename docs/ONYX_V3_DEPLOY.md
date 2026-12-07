@@ -91,7 +91,7 @@ To eliminate the "dead all-zero closed program" problem during judging, seed **t
 
 ### Program #1 · Active showcase
 - **Title:** `"Gno Core Q4 Shared Grant"`
-- **Reserve Floor ("Dana Darurat"):** `100000` ugnot (0.10 GNOT)
+- **Reserve Floor:** `100000` ugnot (0.10 GNOT)
 - **Schedule:** `periodBlocks = 200000`, `issueBlocks = 800000` (~3+ weeks active!), `maxHold = 200000`
 - **3 Policies:**
   1. `maintenance` (`maintenance/v3`) — periodCap `800000`, itemCap `600000`, `canBreachFloor = false`
