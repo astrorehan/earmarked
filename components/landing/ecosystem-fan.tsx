@@ -1,6 +1,6 @@
 'use client'
 
-// "Built on": the six Onyx packages as frosted-glass cards on a cover-flow ring. The front card turns slowly to the
+// "Built on": the live fund and the Onyx packages behind it as frosted-glass cards on a cover-flow ring. The front card turns slowly to the
 // next one, tilts toward the pointer, and tints the light behind the glass. The ring deals itself in when the section
 // scrolls into view and sinks away when it leaves. Phones get a swipeable row of the same cards.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
@@ -19,15 +19,15 @@ type StackCard = {
 }
 
 const ADVANCE_MS = 3600
-const v3Realms = realms(LIVE_PROGRAM.release)
-const budgetPackageURL = `${EXPLORER_URL}/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v2$source`
+const liveRealms = realms(LIVE_PROGRAM.release)
+const budgetPackageURL = `${EXPLORER_URL}/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4$source`
 
 const CARDS: StackCard[] = [
   {
-    name: 'Onyx Program #1',
-    kind: 'Live program',
-    role: 'Live v3 ledger for the Gno Core Q4 Shared Grant.',
-    href: explorerPath(v3Realms.treasury, LIVE_PROGRAM.id),
+    name: `Onyx Fund #${LIVE_PROGRAM.id}`,
+    kind: 'Live fund',
+    role: `Live v${LIVE_PROGRAM.release} ledger for the ${LIVE_PROGRAM.title}.`,
+    href: explorerPath(liveRealms.treasury, LIVE_PROGRAM.id),
     tone: 'stack-obsidian',
     tint: '#3c5a4e',
     logo: (
@@ -40,45 +40,54 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: 'Treasury v3',
+    name: `Treasury v${LIVE_PROGRAM.release}`,
     kind: 'Realm',
-    role: 'Holds GNOT, enforces the reserve floor, and settles claims.',
-    href: explorerPath(v3Realms.treasury),
+    role: 'Holds the money, keeps each earmark apart, enforces the reserve floor and refunds donors pro rata.',
+    href: explorerPath(liveRealms.treasury),
     tone: 'stack-emerald',
     tint: '#14a06c',
     logo: <BrandImage brand="earmarked" size={44} />,
   },
   {
-    name: 'Maintenance v3',
+    name: `Maintenance v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
     role: 'Two matching reviewer votes decide a milestone.',
-    href: explorerPath(v3Realms.maintenance),
+    href: explorerPath(liveRealms.maintenance),
     tone: 'stack-violet',
     tint: '#7444cc',
     logo: <span className="stack-icon-glyph stack-glyph-violet"><Icon name="layers" size={28} /></span>,
   },
   {
-    name: 'Reimbursements v3',
+    name: `Reimbursements v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
-    role: 'A clerk submits expenses and a separate finance officer decides.',
-    href: explorerPath(v3Realms.reimbursements),
+    role: 'A clerk submits expenses and a separate finance officer approves them in full or in part.',
+    href: explorerPath(liveRealms.reimbursements),
     tone: 'stack-amber',
     tint: '#ec9a2a',
     logo: <span className="stack-icon-glyph stack-glyph-amber"><Icon name="receipt" size={28} /></span>,
   },
   {
-    name: 'Optimistic v3',
+    name: `Escalation v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
-    role: 'Priority emergency spending with a Guardian veto window.',
-    href: explorerPath(v3Realms.optimistic),
+    role: 'Larger requests need more approvers, and splitting a bill to dodge a tier does not work.',
+    href: explorerPath(liveRealms.escalation),
+    tone: 'stack-slate',
+    tint: '#5b6b78',
+    logo: <span className="stack-icon-glyph stack-glyph-slate"><Icon name="checklist" size={28} /></span>,
+  },
+  {
+    name: `Optimistic v${LIVE_PROGRAM.release}`,
+    kind: 'Policy realm',
+    role: 'Emergency and AI agent proposals pay out unless a guardian vetoes them in time.',
+    href: explorerPath(liveRealms.optimistic),
     tone: 'stack-teal',
     tint: '#1f9aa5',
     logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="flash" size={28} /></span>,
   },
   {
-    name: 'Budget v2',
+    name: 'Budget v4',
     kind: 'Package',
-    role: 'Reusable Gno package for ledger accounting and spending limits.',
+    role: 'Reusable Gno package for ledger accounting, earmark buckets and spending limits.',
     href: budgetPackageURL,
     tone: 'stack-forest',
     tint: '#1c6b4c',
@@ -315,7 +324,7 @@ export function EcosystemFan() {
       </div>
 
       <p className="ecosystem-footnote mono">
-        All five packages are deployed and verified on Onyx testnet.{' '}
+        Every release {LIVE_PROGRAM.release} package is deployed and verified on Onyx testnet.{' '}
         <span>Every reservation, vote, and withdrawal is publicly auditable.</span>
       </p>
     </section>

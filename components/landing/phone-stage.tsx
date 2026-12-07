@@ -2,7 +2,7 @@ import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
 import { CURRENT_RELEASE, formatAmount, percentageOf, policyInfo } from '@/lib/budget'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const PHONE_WIDTH = 433
 const PHONE_HEIGHT = 882
@@ -19,8 +19,11 @@ const HEIGHT_PCT = (SCREEN_HEIGHT / PHONE_HEIGHT) * 100
 const RADIUS_H = (SCREEN_RADIUS / SCREEN_WIDTH) * 100
 const RADIUS_V = (SCREEN_RADIUS / SCREEN_HEIGHT) * 100
 
+// Everything free sits in a team's earmark or the general fund; the floor is the general money no routine team may use.
+const freeAboveFloor = (BigInt(LIVE_PROGRAM.balance.available) - BigInt(LIVE_PROGRAM.reserveFloor)).toString()
+
 const availableAmounts = [
-  { state: 'available', label: 'Free balance', amount: LIVE_FREE_BALANCE },
+  { state: 'available', label: 'Free balance', amount: freeAboveFloor },
   { state: 'reserve-floor', label: 'Protected floor', amount: LIVE_PROGRAM.reserveFloor },
 ]
 
@@ -30,10 +33,11 @@ const allocation = [
   { state: 'paid', amount: LIVE_PROGRAM.balance.paid },
 ]
 
+// Per-team figures from the same Onyx snapshot as LIVE_PROGRAM.
 const policyRows = [
-  { lane: 'maintenance', kind: 'maintenance', rule: '2-of-3 quorum', value: formatAmount(LIVE_PROGRAM.balance.reserved), status: 'ugnot held' },
-  { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance officer', value: formatAmount(LIVE_PROGRAM.balance.paid), status: 'ugnot paid' },
-  { lane: 'emergency', kind: 'optimistic', rule: 'Challenge-veto', value: 'Priority', status: 'Floor access' },
+  { lane: 'maintenance', kind: 'maintenance', rule: '2-of-3 quorum', value: formatAmount('300000'), status: 'ugnot held' },
+  { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance officer', value: formatAmount('400000'), status: 'ugnot earmarked' },
+  { lane: 'emergency', kind: 'optimistic', rule: 'Guardian veto', value: 'Priority', status: 'Floor access' },
 ] as const
 
 type FanCardData = {
@@ -52,8 +56,8 @@ type FanCardData = {
 const FAN_CARDS: FanCardData[] = [
   {
     key: 'funded',
-    title: `Program #${LIVE_PROGRAM.id}`,
-    sub: 'Sponsor deposit',
+    title: `Fund #${LIVE_PROGRAM.id}`,
+    sub: 'Donor deposits',
     value: formatAmount(LIVE_PROGRAM.balance.funded),
     meta: 'ugnot funded',
     x: -348,
@@ -70,7 +74,7 @@ const FAN_CARDS: FanCardData[] = [
     key: 'maintenance',
     title: 'Maintenance',
     sub: '2-of-3 quorum',
-    value: formatAmount(LIVE_PROGRAM.balance.reserved),
+    value: formatAmount('300000'),
     meta: 'ugnot held',
     x: -406,
     rot: -5.5,
@@ -82,8 +86,8 @@ const FAN_CARDS: FanCardData[] = [
     key: 'reimbursements',
     title: 'Reimbursements',
     sub: 'Finance officer',
-    value: formatAmount(LIVE_PROGRAM.balance.paid),
-    meta: 'ugnot paid',
+    value: formatAmount('400000'),
+    meta: 'ugnot earmarked',
     x: -336,
     rot: 1.4,
     top: 372,
@@ -93,7 +97,7 @@ const FAN_CARDS: FanCardData[] = [
   {
     key: 'available',
     title: 'Available',
-    sub: 'Shared balance',
+    sub: 'Free right now',
     value: formatAmount(LIVE_PROGRAM.balance.available),
     meta: 'ugnot available',
     x: 350,
@@ -109,7 +113,7 @@ const FAN_CARDS: FanCardData[] = [
   {
     key: 'reserve',
     title: 'Protected floor',
-    sub: 'Dana Darurat',
+    sub: 'For emergencies',
     value: formatAmount(LIVE_PROGRAM.reserveFloor),
     meta: 'ugnot protected',
     x: 398,
@@ -125,7 +129,7 @@ const FAN_CARDS: FanCardData[] = [
   {
     key: 'emergency',
     title: 'Emergency',
-    sub: 'Challenge-veto',
+    sub: 'Guardian veto',
     value: 'Priority',
     meta: 'Floor access',
     x: 336,
@@ -154,7 +158,7 @@ function PhoneScreen() {
         <strong className="phone-program-name">{LIVE_PROGRAM.title}</strong>
         <div className="phone-card-head">
           <span className="phone-kicker">Available balance</span>
-          <span className="phone-program-tag mono">Program #{LIVE_PROGRAM.id}</span>
+          <span className="phone-program-tag mono">Fund #{LIVE_PROGRAM.id}</span>
         </div>
 
         <div className="phone-balance-row">
@@ -198,8 +202,8 @@ function PhoneScreen() {
       </div>
 
       <div className="phone-section-bar">
-        <span className="phone-kicker">/ Policies</span>
-        <span className="phone-live-text">3 lanes</span>
+        <span className="phone-kicker">/ Teams</span>
+        <span className="phone-live-text">{LIVE_PROGRAM.teams} teams</span>
       </div>
 
       <div className="phone-policy-stack">
@@ -219,7 +223,7 @@ function PhoneScreen() {
       </div>
 
       <div className="phone-cta-bar">
-        <span>Inspect live Program #{LIVE_PROGRAM.id}</span>
+        <span>Open live Fund #{LIVE_PROGRAM.id}</span>
         <Icon name="arrow" size={13} />
       </div>
     </div>
@@ -341,7 +345,7 @@ export function HeroStage() {
       <Link
         href={LIVE_PROGRAM_URL}
         className="hero-phone-anchor"
-        aria-label={`Inspect live Program #${LIVE_PROGRAM.id}, ${LIVE_PROGRAM.title}`}
+        aria-label={`Open live Fund #${LIVE_PROGRAM.id}, ${LIVE_PROGRAM.title}`}
       >
         <div className="hero-phone-rise">
           <PhoneFrame>

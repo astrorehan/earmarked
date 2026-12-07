@@ -7,7 +7,7 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
-import { acceptSponsorTransfer, policyExplorerSuffix, proposeSponsorTransfer } from '@/lib/actions'
+import { acceptSponsorTransfer, createProgram, policyExplorerSuffix, proposeSponsorTransfer } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
   CURRENT_RELEASE,
@@ -543,6 +543,9 @@ export function ForMePage() {
   const attention = workspace ? programAttention(workspace, teams, roles, signer).filter((entry) => entry.yours) : []
   const held = workspace ? rolesOf(signer, workspace, teams, roles) : []
   const otherPrograms = (programs.data?.ids ?? []).filter((value) => value !== id)
+  // Onyx names this wallet in no current fund: say so and offer the first step instead of a guest's view of someone else's fund.
+  const firstFund = release === CURRENT_RELEASE && held.length === 0 &&
+    programs.data?.ids.length === 0 && !programs.data.next
   return (
     <WorkspacePage
       eyebrow="For me"
@@ -551,6 +554,21 @@ export function ForMePage() {
       actions={<ProgramActions />}
     >
       <div className="dash-stack">
+        {firstFund && (
+          <div className="dashboard-panel dash-connect">
+            <span className="dash-connect-mark"><Icon name="layers" size={28} /></span>
+            <div>
+              <h2>You don&apos;t have a fund yet</h2>
+              <p className="muted">
+                No fund on Onyx names this wallet. Create one and you become its treasurer, or ask a treasurer to add you
+                to a team. Until then you can look around {program?.title || `Fund #${id}`} as a guest.
+              </p>
+            </div>
+            <button type="button" className="button" aria-haspopup="dialog" onClick={() => requestAction(createProgram(CURRENT_RELEASE))}>
+              <Icon name="plus" size={18} /> Create a fund
+            </button>
+          </div>
+        )}
         <section className="dashboard-panel" aria-labelledby="mine-title">
           <PanelHeading id="mine-title" title={program?.title ? `On ${program.title}` : 'On this fund'} />
           {failure ? <ProgramUnavailable /> : !workspace ? <Skeleton label="Reading the fund…" /> : (

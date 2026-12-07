@@ -1,6 +1,6 @@
 'use client'
 
-// One ledger, taken apart: the live v3 Program #1 as a single bar with numbered pins, and a key beside it. Pointing at
+// One ledger, taken apart: the live showcase fund as a single bar with numbered pins, and a key beside it. Pointing at
 // a key row (or tapping it) lights its part of the bar and its pin; pointing at a part of the bar lights its row.
 import { useState, type CSSProperties } from 'react'
 import { LIVE_PROGRAM } from '@/components/landing/live-program'
@@ -19,13 +19,13 @@ const PARTS: { id: PartId; title: string; amount: string; text: string }[] = [
     id: 'funded',
     title: 'Funded',
     amount: funded,
-    text: 'Everything paid in: the opening deposit and every `Fund` top-up. It never shrinks.',
+    text: 'Everything paid in: the opening deposit and every `Fund` top-up, general or earmarked. It never shrinks.',
   },
   {
     id: 'available',
     title: 'Available',
     amount: available,
-    text: 'Free to reserve within each lane’s caps. A hold takes from it; a rejection, cancellation or expiry gives back.',
+    text: 'Free to reserve within each lane’s caps. Here 330,000 of it is earmarked for Reimbursements and the AI agent, so only those lanes can use it. A hold takes from it; a rejection, cancellation or expiry gives back.',
   },
   {
     id: 'floor',
@@ -37,7 +37,7 @@ const PARTS: { id: PartId; title: string; amount: string; text: string }[] = [
     id: 'reserved',
     title: 'Reserved',
     amount: reserved,
-    text: 'Held for an item awaiting its decision: Milestone #1, with one of two votes in. Approval moves it on.',
+    text: 'Held for items awaiting their decision, such as Milestone #1 with one of two votes in. Approval moves it on.',
   },
   {
     id: 'claimable',
@@ -49,7 +49,7 @@ const PARTS: { id: PartId; title: string; amount: string; text: string }[] = [
     id: 'paid',
     title: 'Paid',
     amount: paid,
-    text: 'Gone from the treasury in a withdrawal: Expense #1, paid to its recipient. Final.',
+    text: 'Gone from the treasury in a withdrawal: the AI agent’s proposal #1, collected by its payee. Final.',
   },
 ]
 
@@ -77,7 +77,7 @@ export function LedgerAnatomy() {
         <p className="docs-kicker">/ One ledger</p>
         <h2 className="docs-heading" id="anatomy-title">Every ugnot sits in exactly one place.</h2>
         <p>
-          v3 Program #1 on Onyx, as it stood at block {formatAmount(LIVE_PROGRAM.snapshotHeight)}. Point at a part to see
+          v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} on Onyx, as it stood at block {formatAmount(LIVE_PROGRAM.snapshotHeight)}. Point at a part to see
           what moves money in and out of it.
         </p>
       </div>
@@ -89,7 +89,7 @@ export function LedgerAnatomy() {
               <div className="la-card-top">
                 <span>
                   <span className="la-card-title">{LIVE_PROGRAM.title}</span>
-                  <span className="la-card-sub mono">v3 Program #{LIVE_PROGRAM.id} · Onyx</span>
+                  <span className="la-card-sub mono">v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} · Onyx</span>
                 </span>
                 <span className="la-pin" data-on={on('funded')} aria-hidden>1</span>
               </div>

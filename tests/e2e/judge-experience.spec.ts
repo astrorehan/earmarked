@@ -366,7 +366,7 @@ async function openLandingCheck(page: Page, width: number, height: number) {
 test('the landing CTA traces one recorded reimbursement from reservation to bank transfer on a phone', async ({ page }) => {
   await onyxFixture(page)
   const check = await openLandingCheck(page, 390, 844)
-  const trail = check.getByRole('region', { name: 'Reimbursements lane · Expense #1 · 300,000 ugnot' })
+  const trail = check.getByRole('region', { name: 'Reimbursements team · Expense #1 · 300,000 ugnot' })
   const dialog = page.getByRole('dialog', { name: 'On-chain transaction receipt' })
   const decoded = dialog.getByRole('region', { name: 'Decoded events' })
   const receipts = [
@@ -412,15 +412,15 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
   await expect(amount).toHaveValue('375000')
   await amount.fill('350000')
-  await expect(check.getByText(/Item cap exceeded/)).toBeVisible()
+  await expect(check.getByText(/Exceeds the limit per request/)).toBeVisible()
   await expect(check.getByText('0.35 GNOT · 350,000 ugnot')).toBeVisible()
-  await expect(check.locator('.spend-limits [data-highlight]')).toContainText(/Per item.*First limit exceeded/)
+  await expect(check.locator('.spend-limits [data-highlight]')).toContainText(/Limit per request.*First limit exceeded/)
   await check.getByRole('slider').focus()
   await page.keyboard.press('Home')
   await expect(amount).toHaveValue('50000')
   await check.getByRole('radio', { name: 'Maintenance' }).check()
   await check.getByLabel('Include 100,000 ugnot emergency reserve floor').check()
-  await expect(check.getByText(/Reserve floor protected/)).toBeVisible()
+  await expect(check.getByText(/Emergency reserve is protected for ordinary teams/)).toBeVisible()
 
   const payout = check.getByRole('link', { name: 'Inspect the 600,000 ugnot Maintenance payout' })
   await expect(payout).toHaveAttribute('href', transactionLink(DEMO.payoutTx))

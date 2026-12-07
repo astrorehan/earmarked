@@ -112,7 +112,9 @@
   margin-block: auto;
 }
 /* A re-read failed while the program stayed on screen: say how old the figures are and keep polling. */
-.workspace-stale {
+.workspace-stale,
+/* A fund the Earmarked team doesn't run: name its treasurer on every page a shared link can open. */
+.workspace-community {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -126,14 +128,37 @@
   font-size: 0.875rem;
   animation: panel-enter 0.35s var(--ease) both;
 }
-.workspace-stale > svg {
+.workspace-stale > svg,
+.workspace-community > svg {
   flex: none;
   color: var(--warning);
 }
-.workspace-stale > p {
+.workspace-stale > p,
+.workspace-community > p {
   min-width: 0;
   flex: 1 1 16rem;
   color: var(--muted-foreground);
+}
+/* Warns before money goes to a community fund. */
+.community-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--warning) 10%, var(--card));
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.community-note > svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--warning);
+}
+.workspace-community strong {
+  color: var(--foreground);
 }
 .workspace-stale .quiet-link {
   color: var(--foreground);
@@ -636,14 +661,16 @@
   overflow-wrap: normal;
   white-space: nowrap;
 }
-.directory-row .showcase-badge {
+.showcase-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  margin-block-start: 0.28rem;
   color: var(--success);
   font-size: 0.75rem;
   font-weight: 650;
+}
+.directory-row .showcase-badge {
+  margin-block-start: 0.28rem;
 }
 .wallet-balance {
   display: grid;

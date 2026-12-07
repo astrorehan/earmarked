@@ -482,7 +482,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: 'An Emergency lane is usually added with `canBreachFloor`, so it can draw on the general reserve floor that blocks every other lane. That floor is the protected emergency fund called **Dana Darurat**; it protects general money only and never blocks another lane’s earmarked funds.',
+            text: 'An Emergency lane is usually added with `canBreachFloor`, so it can draw on the general reserve floor that blocks every other lane. That floor protects general money only and never blocks another lane’s earmarked funds.',
           },
         ],
       },

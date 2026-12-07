@@ -3082,6 +3082,7 @@
 .stack-amber { --c1: #f4ae35; --c2: #b8560e; }
 .stack-teal { --c1: #29a4af; --c2: #0d4653; }
 .stack-forest { --c1: #21553f; --c2: #06130d; }
+.stack-slate { --c1: #6b7b88; --c2: #1d262e; }
 
 .ecosystem-card-top {
   display: flex;
@@ -3115,6 +3116,7 @@
 .stack-glyph-amber { color: #c86414; }
 .stack-glyph-teal { color: #137988; }
 .stack-glyph-emerald { color: #007a52; }
+.stack-glyph-slate { color: #3d4c58; }
 
 .ecosystem-card-index {
   color: rgb(255 255 255 / 0.66);

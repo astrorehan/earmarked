@@ -485,6 +485,26 @@ export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
   canceled: 'Canceled',
 }
 
+/**
+ * The funds the Earmarked team runs, as `release:id`. Anyone can open a fund on the same realms and share a link
+ * to it, so the app vouches only for these and labels every other fund a community fund. Each sponsor was checked
+ * on Onyx: the legacy deployer for versions 2-4 and the release 5 showcase sponsor for version 5.
+ */
+const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2'])
+
+export function isOfficialFund(release: Release, id: string) {
+  return OFFICIAL_FUNDS.has(`${release}:${id}`)
+}
+
+/** The two release 5 showcases: Fund #2 still takes requests, Fund #1 ran its whole life and settled. */
+export const SHOWCASES = {
+  live: { release: '5', program: '2' },
+  settled: { release: '5', program: '1' },
+} as const satisfies Record<string, { release: Release; program: string }>
+
+/** The fund a link without a fund number opens: the live showcase, or Fund #1 when the app runs an older release. */
+export const DEFAULT_PROGRAM: string = CURRENT_RELEASE === SHOWCASES.live.release ? SHOWCASES.live.program : '1'
+
 export const DEMO = {
   program: '1',
   release: '2',

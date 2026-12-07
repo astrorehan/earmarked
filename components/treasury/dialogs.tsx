@@ -9,7 +9,6 @@ import {
   ADENA_URL,
   CHAIN_ID,
   CURRENT_RELEASE,
-  DEMO,
   FAUCET_URL,
   explorerPath,
   findPolicy,
@@ -19,6 +18,7 @@ import {
   isExitWindowOpen,
   parseGnotToUgnot,
   isNonNegativeInt64,
+  isOfficialFund,
   isPositiveInt64,
   isRelease,
   LANES,
@@ -27,7 +27,7 @@ import {
   shortenAddress,
   STATUS_LABELS,
   transactionLink,
-  V3_DEMO,
+  SHOWCASES,
   type Cursor,
   type Directory,
   type Release,
@@ -90,7 +90,7 @@ export function SelectProgramDialog({
   const [cursor, setCursor] = useState<Cursor>()
   const [refresh, setRefresh] = useState(0)
   const [error, setError] = useState('')
-  const demoShortcutId = useId()
+  const showcaseId = useId()
   const directory = useTreasuryRead<Directory>(
     !mine ? `view=directory&release=${selected}${before ? `&before=${before}` : ''}` : null,
     refresh,
@@ -178,8 +178,8 @@ export function SelectProgramDialog({
                     ? 'You are the treasurer'
                     : shortenAddress(program.sponsor)}
                 </small>
-                {program.release === DEMO.release && program.id === DEMO.program && program.status === 'closed' && (
-                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Settled showcase</span>
+                {isOfficialFund(program.release, program.id) && (
+                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Official showcase</span>
                 )}
               </span>
               <span className="directory-balance">
@@ -277,26 +277,25 @@ export function SelectProgramDialog({
         </button>
       </form>
       <div className="showcase-shortcuts">
-        <button
-          className="button button-outline"
-          type="button"
-          aria-labelledby={`${demoShortcutId}-name`}
-          aria-describedby={`${demoShortcutId}-details`}
-          onClick={() => onSelect(V3_DEMO.release, V3_DEMO.program)}
-        >
-          <span>
-            <strong id={`${demoShortcutId}-name`}>Demo fund</strong>
-            <small id={`${demoShortcutId}-details`}>Live · Fund #{V3_DEMO.program}</small>
-          </span>
-          <Icon name="arrow" size={16} />
-        </button>
-        <button className="button button-outline" type="button" onClick={() => onSelect(DEMO.release, DEMO.program)}>
-          <span>
-            <strong>Settled showcase</strong>
-            <small>Closed · Fund #{DEMO.program}</small>
-          </span>
-          <Icon name="arrow" size={16} />
-        </button>
+        {([
+          { key: 'live', name: 'Live showcase', status: 'Active' },
+          { key: 'settled', name: 'Settled showcase', status: 'Closed' },
+        ] as const).map(({ key, name, status }) => (
+          <button
+            key={key}
+            className="button button-outline"
+            type="button"
+            aria-labelledby={`${showcaseId}-${key}-name`}
+            aria-describedby={`${showcaseId}-${key}-details`}
+            onClick={() => onSelect(SHOWCASES[key].release, SHOWCASES[key].program)}
+          >
+            <span>
+              <strong id={`${showcaseId}-${key}-name`}>{name}</strong>
+              <small id={`${showcaseId}-${key}-details`}>{status} · Fund #{SHOWCASES[key].program}</small>
+            </span>
+            <Icon name="arrow" size={16} />
+          </button>
+        ))}
       </div>
     </Dialog>
   )
@@ -662,6 +661,16 @@ export function ActionDialog({
         </p>
       )}
       <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
+        {action.communityTreasurer && action.communityTreasurer !== account.address && (
+          <p className="community-note" role="note">
+            <Icon name="alert" size={16} />
+            <span>
+              <strong>Community fund.</strong> The Earmarked team doesn&apos;t run it. Its treasurer,{' '}
+              <code className="mono" title={action.communityTreasurer}>{shortenAddress(action.communityTreasurer)}</code>, set the
+              rules for this money. Add money only if you know who that is.
+            </span>
+          </p>
+        )}
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
             {action.title === 'Create a fund'

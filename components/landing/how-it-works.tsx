@@ -22,7 +22,7 @@ function ReserveVisual() {
     <div className="bento-cream-sheet">
       <div className="bento-sheet-top">
         <div>
-          <p className="bento-sheet-title">Program #{LIVE_PROGRAM.id} ledger</p>
+          <p className="bento-sheet-title">Fund #{LIVE_PROGRAM.id} ledger</p>
           <p className="bento-sheet-sub mono">Onyx · v{LIVE_PROGRAM.release} · {LIVE_SNAPSHOT_LABEL}</p>
         </div>
         <span className="status-pill status-pill-sm candy-green">
@@ -36,7 +36,11 @@ function ReserveVisual() {
           <dd><Amount value={LIVE_PROGRAM.balance.available} /> <small className="mono">ugnot</small></dd>
         </div>
         <div className="bento-sheet-breakdown">
-          <dt><span className="amount-dot dot-green" aria-hidden /> Free to reserve</dt>
+          <dt><span className="amount-dot dot-green" aria-hidden /> Earmarked for one team</dt>
+          <dd className="mono">{formatAmount(LIVE_PROGRAM.earmarkedFree)} ugnot</dd>
+        </div>
+        <div className="bento-sheet-breakdown">
+          <dt><span className="amount-dot dot-green" aria-hidden /> General, free to reserve</dt>
           <dd className="mono">{formatAmount(LIVE_FREE_BALANCE)} ugnot</dd>
         </div>
         <div className="bento-sheet-breakdown bento-sheet-floor">
@@ -72,16 +76,17 @@ function PoliciesVisual() {
 }
 
 function PayoutVisual() {
+  const { agentPayout } = LIVE_PROGRAM
   const steps = [
-    { id: 'reserve', title: 'Requested on Reimbursements', meta: `${formatAmount(LIVE_PROGRAM.expense.requested)} ugnot requested` },
-    { id: 'approve', title: 'Finance officer approved', meta: 'Block 1,552,728' },
-    { id: 'withdraw', title: 'Recipient withdrew', meta: 'Block 1,552,729' },
+    { id: 'reserve', title: 'The AI agent proposed it', meta: `${formatAmount(agentPayout.amount)} ugnot · block ${formatAmount(agentPayout.proposedHeight)}` },
+    { id: 'approve', title: 'No veto, so a keeper settled it', meta: `Block ${formatAmount(agentPayout.settledHeight)}` },
+    { id: 'withdraw', title: 'The payee collected it', meta: `Block ${formatAmount(agentPayout.paidHeight)}` },
   ]
 
   return (
     <div className="bento-payout-stage">
       <div className="bento-device-card">
-        <p className="bento-device-kicker mono">REIMBURSEMENTS · EXPENSE #{LIVE_PROGRAM.expense.id}</p>
+        <p className="bento-device-kicker mono">AI AGENT · PROPOSAL #{agentPayout.id}</p>
         <ol className="mini-timeline">
           {steps.map((step, idx) => (
             <li key={step.id} className="mini-step">
@@ -103,10 +108,10 @@ function PayoutVisual() {
           <Icon name="check" size={18} />
         </span>
         <span className="bento-toast-copy">
-          <strong>Expense #{LIVE_PROGRAM.expense.id} paid</strong>
-          <small>Reimbursements · v3 Program #1</small>
+          <strong>Proposal #{agentPayout.id} paid</strong>
+          <small>AI agent · Fund #{LIVE_PROGRAM.id}</small>
         </span>
-        <Amount value={LIVE_PROGRAM.expense.paid} className="bento-toast-amount" />
+        <Amount value={agentPayout.amount} className="bento-toast-amount" />
       </div>
     </div>
   )
@@ -129,9 +134,9 @@ function EvidenceVisual() {
         <div className="story-commit-hash">
           <span className="bento-evidence-chip mono"><span className="amount-dot dot-green" /> SHA-256 commitment</span>
           <dl>
-            <div><dt>Program</dt><dd className="mono">#{LIVE_PROGRAM.id}</dd></div>
-            <div><dt>Lane</dt><dd className="mono">maintenance</dd></div>
-            <div><dt>Item</dt><dd className="mono">#1</dd></div>
+            <div><dt>Fund</dt><dd className="mono">#{LIVE_PROGRAM.id}</dd></div>
+            <div><dt>Team</dt><dd className="mono">maintenance</dd></div>
+            <div><dt>Request</dt><dd className="mono">#{LIVE_PROGRAM.milestone.id}</dd></div>
           </dl>
         </div>
       </div>
@@ -155,8 +160,8 @@ const STEPS: Step[] = [
     id: 'reserve',
     kicker: 'Reserve',
     icon: 'bank',
-    title: 'Reserve funds when work is submitted',
-    body: 'Treasury checks the shared balance, reserve floor, and each policy’s item and period caps in one transaction before locking funds.',
+    title: 'Reserve money when a request comes in',
+    body: 'In one transaction, Treasury checks the team’s earmark, the general fund, the reserve floor and the team’s limits per request and per period, then holds the money.',
     tint: '#0f7a52',
     visual: <ReserveVisual />,
   },
@@ -164,8 +169,8 @@ const STEPS: Step[] = [
     id: 'approve',
     kicker: 'Approve',
     icon: 'users',
-    title: 'Give each policy its own approval',
-    body: 'Two matching reviewer votes decide a milestone. A separate finance officer decides an expense. Emergency proposals can settle after the challenge window if no Guardian vetoes.',
+    title: 'Give each team its own approval',
+    body: 'Two matching reviewer votes decide a milestone. A separate finance officer decides an expense, in full or in part. Emergency and AI agent proposals settle after the challenge window if no guardian vetoes.',
     tint: '#6d45c2',
     visual: <PoliciesVisual />,
   },
@@ -178,7 +183,7 @@ const STEPS: Step[] = [
     tint: '#1f8f7a',
     visual: <EvidenceVisual />,
     link: (
-      <a className="bento-evidence-link fx-external" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/1`)}>
+      <a className="bento-evidence-link fx-external" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/${LIVE_PROGRAM.milestone.id}`)}>
         Inspect milestone votes <Icon name="external" size={15} />
       </a>
     ),
@@ -188,7 +193,7 @@ const STEPS: Step[] = [
     kicker: 'Pay',
     icon: 'wallet',
     title: 'Pay the recipient directly',
-    body: 'After approval, the recipient withdraws straight from Treasury. Rejected or expired reservations return immediately to the shared pool.',
+    body: 'After approval, the payee withdraws straight from Treasury. Rejected or expired holds go straight back to the bucket they came from.',
     tint: '#c97a1c',
     visual: <PayoutVisual />,
   },
@@ -214,15 +219,15 @@ export function HowItWorks() {
       <div className="chapter-inner">
         <div className="chapter-header">
           <h2 className="text-title">
-            Compose Quorum, Dual-Control, and Optimistic Emergency policies.
+            Give every team its own budget and its own way to approve.
           </h2>
           <div className="chapter-header-side">
             <p>
-              Fund a program once. Each realm approves its own requests, and Treasury accounts for
-              every reservation and payout against the same balance.
+              Fund it once, or let donors earmark money for one team. Each team’s policy approves its own
+              requests, and Treasury accounts for every hold and payout in the same ledger.
             </p>
             <Link href={LIVE_PROGRAM_URL} className="button button-outline button-pill pill-fx">
-              Inspect Program #1 <Icon name="arrow" size={16} />
+              Open live Fund #{LIVE_PROGRAM.id} <Icon name="arrow" size={16} />
             </Link>
           </div>
         </div>

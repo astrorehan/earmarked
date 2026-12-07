@@ -7,6 +7,7 @@ import {
   hasMultiAsset,
   isExitWindowOpen,
   isNonNegativeInt64,
+  isOfficialFund,
   isPolicyLane,
   isPolicyRealmPath,
   isPositiveInt64,
@@ -91,6 +92,8 @@ export type Action = {
   presets?: ReturnType<typeof standardPolicyPresets>
   tokenFunding?: { asset: string; program: string; release: MultiAssetRelease }
   fundContext?: { program: Program; unit: string }
+  /** The treasurer of a community fund this action sends money to. Official funds leave it unset. */
+  communityTreasurer?: string
   evidence?: { program: string; lane: PolicyLane; item?: string; commitment?: string }
   prepare: (values: string[]) => Call
 }
@@ -862,6 +865,7 @@ export function fundProgram(program: Program, defaultEarmark = ''): Action {
     fields,
     ...(token && hasMultiAsset(program.release) && { tokenFunding: { asset: token, program: program.id, release: program.release } }),
     ...(activeV5 && { fundContext: { program, unit } }),
+    ...(!isOfficialFund(program.release, program.id) && { communityTreasurer: program.sponsor }),
     prepare: (values) => {
       if (!asset || !isProgramAsset(asset)) throw new Error('Refresh the fund to read its currency.')
       if (activeV5) {
