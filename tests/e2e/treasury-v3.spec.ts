@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { V3_POLICY_PRESETS } from '../../lib/actions'
-import { CHAIN_ID, CURRENT_RELEASE, DEMO, explorerPath, realms, RELEASES, shortenAddress, transactionLink, V3_DEMO, type LanePolicy, type Release, type Reservation, type Workspace } from '../../lib/budget'
+import { CHAIN_ID, CURRENT_RELEASE, explorerPath, realms, RELEASES, shortenAddress, SHOWCASES, transactionLink, V3_DEMO, type LanePolicy, type Release, type Reservation, type Workspace } from '../../lib/budget'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const guardian = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -251,10 +251,13 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   const settled: Workspace = {
     height: '101', refund: null,
     program: {
-      ...workspace.program, id: DEMO.program, release: DEMO.release, title: undefined, status: 'closed',
-      reserveFloor: undefined, activeReservations: '0', policyList: undefined,
+      ...workspace.program, id: SHOWCASES.settled.program, release: SHOWCASES.settled.release, title: undefined, status: 'closed',
+      reserveFloor: undefined, activeReservations: '0', asset: 'ugnot', assetSymbol: 'ugnot',
       balance: { funded: '1000000', available: '0', reserved: '0', claimable: '0', paid: '1000000' },
-      policies: Object.fromEntries(policies.slice(0, 2).map((entry) => [entry.lane, { ...entry, path: realms('2')[entry.lane as 'maintenance' | 'reimbursements'] }])),
+      ...(() => {
+        const settledPolicies = policies.slice(0, 2).map((entry) => ({ ...entry, path: realms('5')[entry.lane as 'maintenance' | 'reimbursements'] }))
+        return { policies: Object.fromEntries(settledPolicies.map((entry) => [entry.lane, entry])), policyList: settledPolicies }
+      })(),
     },
     activity: { maintenance: emptyActivity, reimbursements: emptyActivity },
   }
@@ -274,7 +277,7 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   }, staleAmounts)
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
-    const current = query.get('release') === '2' ? settled : workspace
+    const current = query.get('release') === SHOWCASES.settled.release && query.get('program') === SHOWCASES.settled.program ? settled : workspace
     switch (query.get('view')) {
       case 'check': {
         const amount = query.get('amount')!
@@ -395,14 +398,17 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Gno Core Q4 Shared Grant' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
-  await picker.getByRole('button', { name: /Settled showcase.*Closed · Fund #1/ }).click()
-  await expect(page).toHaveURL('/treasury/check?program=1&release=2')
+  await expect(picker.getByRole('button', { name: 'Settled showcase', exact: true })).toHaveAccessibleDescription('Closed · Fund #1')
+  await picker.getByRole('button', { name: 'Settled showcase', exact: true }).click()
+  await expect(page).toHaveURL('/treasury/check?program=1&release=5')
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
-  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT'])
+  // A release 5 fund adds its earmark and general-fund rooms after the three shared limits.
+  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT', '0.00 GNOT', '0.00 GNOT'])
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Fund #1' }).click()
-  await picker.getByRole('button', { name: 'Demo fund', exact: true }).click()
-  await expect(page).toHaveURL('/treasury/check?program=1&release=3')
+  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription('Active · Fund #2')
+  await picker.getByRole('button', { name: 'Live showcase', exact: true }).click()
+  await expect(page).toHaveURL('/treasury/check?program=2&release=5')
 })
 
 test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {

@@ -496,6 +496,15 @@ export function isOfficialFund(release: Release, id: string) {
   return OFFICIAL_FUNDS.has(`${release}:${id}`)
 }
 
+/** The two release 5 showcases: Fund #2 still takes requests, Fund #1 ran its whole life and settled. */
+export const SHOWCASES = {
+  live: { release: '5', program: '2' },
+  settled: { release: '5', program: '1' },
+} as const satisfies Record<string, { release: Release; program: string }>
+
+/** The fund a link without a fund number opens: the live showcase, or Fund #1 when the app runs an older release. */
+export const DEFAULT_PROGRAM: string = CURRENT_RELEASE === SHOWCASES.live.release ? SHOWCASES.live.program : '1'
+
 export const DEMO = {
   program: '1',
   release: '2',

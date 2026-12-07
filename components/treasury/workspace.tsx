@@ -18,7 +18,7 @@ import { addPolicy, canFundProgram, createProgram, fundProgram, queueAddPolicy, 
 import {
   CHAIN_ID,
   CURRENT_RELEASE,
-  DEMO,
+  DEFAULT_PROGRAM,
   DOCS_URL,
   formatAmount,
   hasDynamicLanes,
@@ -145,7 +145,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
-  const id = params.get('program') ?? DEMO.program
+  const id = params.get('program') ?? DEFAULT_PROGRAM
   const version = params.get('release') ?? CURRENT_RELEASE
   const release = isRelease(version) ? version : CURRENT_RELEASE
   const validId = isPositiveInt64(id) && isRelease(version)
@@ -665,7 +665,7 @@ export function ProgramUnavailable() {
     )
   }
   // A missing default program has no better program to offer; a malformed link always does.
-  const onDemo = failure === 'missing' && id === DEMO.program && release === CURRENT_RELEASE
+  const onDemo = failure === 'missing' && id === DEFAULT_PROGRAM && release === CURRENT_RELEASE
   return (
     <div role="alert" className="problem-state" data-tone="info">
       <span className="problem-state-icon"><Icon name={failure === 'missing' ? 'search' : 'info'} /></span>
