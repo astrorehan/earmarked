@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, Status } from '@/components/ui'
 import { MAX_MEMO_BYTES, readFields, type Action, type Field } from '@/lib/actions'
-import { programAssetUnit } from '@/lib/assets'
+import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
   ADENA_URL,
   CHAIN_ID,
@@ -12,9 +12,11 @@ import {
   DEMO,
   FAUCET_URL,
   explorerPath,
+  findPolicy,
   formatAmount,
   formatBlocksDuration,
   formatGnot,
+  isExitWindowOpen,
   parseGnotToUgnot,
   isNonNegativeInt64,
   isPositiveInt64,
@@ -42,6 +44,7 @@ import {
   type TokenFundingState,
   type WalletAccount,
 } from '@/lib/wallet'
+import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
 import { readTreasury, useTreasuryRead } from './read'
 import { EvidenceInput } from './evidence'
 import { Address, Dialog } from './dialog'
@@ -128,7 +131,11 @@ export function SelectProgramDialog({
         </select>
       </label>
       {selected !== CURRENT_RELEASE && (
-        <p className="picker-note muted">Funds made with an earlier version of Earmarked. Onyx still keeps every one of them.</p>
+        <p className="picker-note muted">
+          {Number(selected) > Number(CURRENT_RELEASE)
+            ? `Funds made with version ${selected} of Earmarked (earmarks and pro-rata refunds).`
+            : 'Funds made with an earlier version of Earmarked. Onyx still keeps every one of them.'}
+        </p>
       )}
       {address && (
         <div className="activity-tabs" role="group" aria-label="Fund list">
@@ -340,7 +347,7 @@ export function WalletDialog({
   return (
     <Dialog title={account ? 'Your wallet' : 'Connect wallet'} onClose={onClose} busy={busy}>
       <p className="dialog-intro">
-        Sign program and payment transactions with Adena on Onyx testnet.
+        Sign fund and payment transactions with Adena on Onyx testnet.
       </p>
       <div className="wallet-tile">
         <BrandImage brand="adena" size={37} />
@@ -429,10 +436,42 @@ export function ActionDialog({
   const advanced = fields.filter((field) => field.kind === 'realm')
   const token = action.tokenFunding
   const tokenQuery = token ? new URLSearchParams({
-    view: 'token-funding', release: '4', program: token.program, address: account.address,
+    view: 'token-funding', release: token.release, program: token.program, address: account.address,
   }).toString() : null
   const funding = useTreasuryRead<TokenFundingState>(tokenQuery)
   const assetField = fields.find(({ kind }) => kind === 'asset')
+
+  const fundContext = action.fundContext
+  const selectedEarmark = fundContext
+    ? (fieldValues.earmark ?? fields.find((field) => field.name === 'earmark')?.defaultValue ?? '').trim()
+    : ''
+  const selectedPolicy = fundContext && selectedEarmark ? findPolicy(fundContext.program, selectedEarmark) : undefined
+  const fundBlockedByCaps = Boolean(
+    fundContext && selectedPolicy && isExitWindowOpen(selectedPolicy, fundContext.program.status),
+  )
+  const selectedBucket = fundContext
+    ? selectedEarmark
+      ? selectedPolicy?.earmark
+      : fundContext.program.general
+    : undefined
+  const fundAmountField = fundContext ? fields.find((field) => field.name === 'amount') : undefined
+  const rawFundAmount = fundAmountField ? (fieldValues.amount ?? fundAmountField.defaultValue ?? '').trim() : ''
+  const parsedFundAmount = (() => {
+    if (!fundContext || !fundAmountField || !rawFundAmount) return undefined
+    if (fundContext.unit === 'ugnot') {
+      const clean = rawFundAmount.replace(/[,\s]/g, '').replace(/gnot$/i, '')
+      return parseGnotToUgnot(clean) ?? undefined
+    }
+    return isPositiveInt64(rawFundAmount) ? rawFundAmount : undefined
+  })()
+  const leftoverPreview =
+    !fundBlockedByCaps && selectedBucket
+      ? previewPooledLeftovers(selectedBucket, parsedFundAmount)
+      : null
+  const leftoverNote =
+    fundContext && leftoverPreview
+      ? formatLeftoverPreviewNote(leftoverPreview, fundContext.unit, selectedEarmark)
+      : undefined
 
   /** The unit an amount field is in: the asset picked in the form, or the field's own. */
   const unitOf = (field: Field, read: (name: string) => string | undefined) =>
@@ -450,13 +489,24 @@ export function ActionDialog({
     form.forEach((value, key) => next.append(key, value))
     for (const field of fields) {
       if (!inGnot(field, read)) continue
-      const raw = String(form.get(field.name) ?? '').replace(/[,\s]/g, '').replace(/gnot$/i, '')
-      if (!raw) continue
       const label = gnotLabel(field.label)
+      const lowerLabel = label.toLowerCase().replace(/\(gnot\)/g, '(GNOT)')
+      const raw = String(form.get(field.name) ?? '').replace(/[,\s]/g, '').replace(/gnot$/i, '')
+      if (!raw) {
+        if (!field.optional) throw new Error(`Enter a valid ${lowerLabel}.`)
+        continue
+      }
       const ugnot = parseGnotToUgnot(raw)
       if (ugnot === null) throw new Error(`${label}: enter GNOT with up to 6 decimals, like 1.5.`)
-      if (field.max && BigInt(ugnot) > BigInt(field.max)) throw new Error(`${label} can be at most ${formatGnot(field.max)}.`)
-      if (field.min && BigInt(ugnot) < BigInt(field.min)) throw new Error(`${label} must be at least ${formatGnot(field.min)}.`)
+      if (!(field.allowZero ? isNonNegativeInt64(ugnot) : isPositiveInt64(ugnot))) {
+        throw new Error(`Enter a valid ${lowerLabel}.`)
+      }
+      if (field.max && BigInt(ugnot) > BigInt(field.max)) {
+        throw new Error(`${label} can be at most ${formatReadableAmount(field.max, 'ugnot')}.`)
+      }
+      if (field.min && BigInt(ugnot) < BigInt(field.min)) {
+        throw new Error(`${label} must be at least ${formatReadableAmount(field.min, 'ugnot')}.`)
+      }
       next.set(field.name, ugnot)
     }
     return next
@@ -489,7 +539,7 @@ export function ActionDialog({
     if (!formRef.current) return
     const form = new FormData(formRef.current)
     setFieldValues(Object.fromEntries(fields
-      .filter(({ kind }) => kind === 'amount' || kind === 'blocks' || kind === 'asset')
+      .filter(({ kind }) => kind === 'amount' || kind === 'blocks' || kind === 'asset' || kind === 'select')
       .map(({ name }) => [name, String(form.get(name) ?? '')]),
     ))
     updateCommand()
@@ -523,7 +573,7 @@ export function ActionDialog({
     let preview: string | undefined
     if (field.kind === 'amount' && unit === 'ugnot' && !gnot && isNonNegativeInt64(value)) preview = formatGnot(value)
     if (field.kind === 'blocks' && isPositiveInt64(value)) preview = `${formatBlocksDuration(value)} at ~2.5s/block`
-    const limit = (amount: string) => (gnot ? formatGnot(amount) : `${formatAmount(amount)} ${unit}`)
+    const limit = (amount: string) => formatReadableAmount(amount, unit)
 
     return (
       <label className="form-field" key={`${field.name}:${gnot ? 'gnot' : 'raw'}`}>
@@ -542,7 +592,9 @@ export function ActionDialog({
           autoComplete="off"
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
-        {field.kind === 'text' && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
+        {field.hint && <small className="muted">{field.hint}</small>}
+        {field.kind === 'text' && !field.hint && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
+        {field.kind === 'text' && field.hint && <small className="muted">Up to {MAX_MEMO_BYTES} UTF-8 bytes</small>}
         {field.min && <small className="muted">Minimum {field.kind === 'amount' ? limit(field.min) : formatAmount(field.min)}{field.kind === 'blocks' && ' blocks'}</small>}
         {field.max && (
           <small className="muted">
@@ -555,7 +607,7 @@ export function ActionDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current) return
+    if (pending.current || fundBlockedByCaps) return
     setError('')
     try {
       const call = action.prepare(
@@ -579,7 +631,7 @@ export function ActionDialog({
           }),
         )
       }
-      if (call.method === 'AddPolicy') {
+      if (call.method === 'AddPolicy' || call.method === 'QueueAddPolicy') {
         const [, lane, path] = call.args
         await readTreasury(new URLSearchParams({ view: 'adapter', release: call.release, lane, path }).toString())
       }
@@ -651,6 +703,16 @@ export function ActionDialog({
                 <input name={field.name} type="checkbox" value="true" disabled={busy} />
                 <span>{field.label}</span>
               </label>
+            ) : field.kind === 'select' ? (
+              <label className="form-field" key={field.name}>
+                <span>{field.label}</span>
+                <select name={field.name} defaultValue={field.defaultValue ?? ''} disabled={busy} required={!field.optional}>
+                  {(field.options ?? []).map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                {field.hint && <small className="muted">{field.hint}</small>}
+              </label>
             ) : renderField(field),
           )}
         {advanced.length > 0 && (
@@ -675,6 +737,16 @@ export function ActionDialog({
             ))}
           </details>
         )}
+        {fundBlockedByCaps && selectedPolicy && (
+          <p className="form-error" role="alert">
+            This team has a queued limit change (executable from block {formatAmount(selectedPolicy.pendingCapsETA!)}). Earmarked deposits are paused until it is applied or canceled.
+          </p>
+        )}
+        {leftoverNote && (
+          <p className="picker-note muted" role="status">
+            {leftoverNote}
+          </p>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -691,10 +763,10 @@ export function ActionDialog({
         {action.storageDepositEstimate && (
           <p className="dialog-intro">
             Budget about <strong>{action.storageDepositEstimate.range}</strong> for the refundable storage deposit based on local tests.
-            The deposit can vary. Your wallet pays the deposit and a separate gas fee. The program covers the expense.
+            The deposit can vary. Your wallet pays the deposit and a separate gas fee. The fund covers the expense.
             {' '}
             <a href={transactionLink(action.storageDepositEstimate.sampleTx)} target="_blank" rel="noreferrer" className="quiet-link">
-              Onyx example ({formatAmount(action.storageDepositEstimate.sampleUgnot)} ugnot)
+              Onyx example ({formatGnot(action.storageDepositEstimate.sampleUgnot)})
             </a>
           </p>
         )}
@@ -724,7 +796,7 @@ export function ActionDialog({
           ) : <p className="muted">{commandError || 'Complete the action fields to build the command.'}</p>}
         </details>
         <div className="dialog-footer">
-          <button className="button button-wide" disabled={busy} type="submit">
+          <button className="button button-wide" disabled={busy || fundBlockedByCaps} type="submit">
             {busy ? 'Waiting for Adena…' : 'Review in Adena'} <Icon name="wallet" />
           </button>
         </div>

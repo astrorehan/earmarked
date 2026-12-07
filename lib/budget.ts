@@ -12,34 +12,54 @@ export const MAX_SCHEDULE_BLOCKS = '2147483647'
 export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
 
-const namespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
-export const RELEASES = ['1', '2', '3', '4'] as const
+// Releases 1-4 live under the original deployer. Release 5 moved to a new deployer and the product name.
+const legacyNamespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
+const earmarkedNamespace = 'gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked'
+export const RELEASES = ['1', '2', '3', '4', '5'] as const
 export type Release = (typeof RELEASES)[number]
-export type DynamicRelease = '3' | '4'
+export type DynamicRelease = '3' | '4' | '5'
+export type MultiAssetRelease = '4' | '5'
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '4'
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '5'
 
 export function hasDynamicLanes(release: Release): release is DynamicRelease {
-  return release === '3' || release === '4'
+  return release === '3' || release === '4' || release === '5'
 }
 
-type RealmPaths = { treasury: string; maintenance: string; reimbursements: string; optimistic?: string }
+export function hasMultiAsset(release: Release): release is MultiAssetRelease {
+  return release === '4' || release === '5'
+}
 
+export function hasEarmarks(release: Release): release is '5' {
+  return release === '5'
+}
+
+type RealmPaths = {
+  treasury: string
+  maintenance: string
+  reimbursements: string
+  optimistic?: string
+  escalation?: string
+}
+
+export function realms(release: '5'): RealmPaths & { optimistic: string; escalation: string }
 export function realms(release: DynamicRelease): RealmPaths & { optimistic: string }
 export function realms(release: Release): RealmPaths
 export function realms(release: Release): RealmPaths {
+  const namespace = hasEarmarks(release) ? earmarkedNamespace : legacyNamespace
   return {
     treasury: `${namespace}/treasury/v${release}`,
     maintenance: `${namespace}/maintenance/v${release}`,
     reimbursements: `${namespace}/reimbursements/v${release}`,
     ...(hasDynamicLanes(release) && { optimistic: `${namespace}/optimistic/v${release}` }),
+    ...(hasEarmarks(release) && { escalation: `${namespace}/escalation/v${release}` }),
   }
 }
 
 export const LANES = ['maintenance', 'reimbursements'] as const
 export type Lane = (typeof LANES)[number]
 export type PolicyLane = string
-export type PolicyKind = Lane | 'optimistic' | 'custom'
+export type PolicyKind = Lane | 'optimistic' | 'escalation' | 'custom'
 export const POLICIES = {
   maintenance: {
     title: 'Maintenance',
@@ -62,6 +82,7 @@ export function knownPolicyKind(release: Release, lane: PolicyLane, path: string
   if (path === paths.reimbursements) return 'reimbursements'
   if (release === '4' && path === paths.reimbursements.replace('/v4', '/v5')) return 'reimbursements'
   if (path === paths.optimistic) return 'optimistic'
+  if (paths.escalation && path === paths.escalation) return 'escalation'
   return 'custom'
 }
 
@@ -70,6 +91,9 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
   if (isLane(kind)) return { ...POLICIES[kind], title }
   if (kind === 'optimistic') {
     return { title, item: 'Proposal', rule: 'Paid unless a guardian blocks it in time', color: 'green' }
+  }
+  if (kind === 'escalation') {
+    return { title, item: 'Request', rule: '3-tier approval by amount', color: 'teal' }
   }
   return { title, item: 'Reservation', rule: 'Its own custom rule', color: 'slate' }
 }
@@ -80,6 +104,25 @@ export type Ledger = {
   reserved: string
   claimable: string
   paid: string
+}
+
+export type Bucket = {
+  earmark: string
+  balance: Ledger
+  contributed: string
+  donors: number
+  refunded: string
+  lapsed: string
+  redeemable: boolean
+}
+
+export type PendingPolicy = {
+  lane: PolicyLane
+  path: string
+  periodCap: string
+  itemCap: string
+  canBreachFloor: boolean
+  eta: string
 }
 
 export type Policy = {
@@ -94,6 +137,10 @@ export type Policy = {
   pendingPeriodCap?: string
   pendingItemCap?: string
   pendingCapsETA?: string
+  frozen?: boolean
+  pendingUnfreezeETA?: string
+  retired?: boolean
+  earmark?: Bucket
 }
 
 export type LanePolicy = Policy & { lane: PolicyLane }
@@ -130,6 +177,9 @@ export type Program = {
   balance: Ledger
   policies: Record<PolicyLane, Policy>
   policyList?: LanePolicy[]
+  general?: Bucket
+  pendingPolicies?: PendingPolicy[]
+  unpaidClaims?: string
 }
 
 export function programPolicies(program: Program): LanePolicy[] {
@@ -160,6 +210,56 @@ export type Reservation = {
   memo?: string
   canExpire: boolean
   paid: boolean
+  requested?: string
+  fromEarmark?: string
+  fromGeneral?: string
+  note?: string
+  /** Release 5 optimistic items: the block their guardian review window ends; after it anyone can settle. */
+  challengeEnd?: string
+}
+
+/** True once an open optimistic item's review window has ended and anyone may settle it. */
+export function isSettleReady(item: Pick<Reservation, 'status' | 'canExpire' | 'challengeEnd'>, height: string) {
+  return Boolean(
+    item.status === 'reserved' && !item.canExpire && item.challengeEnd && height !== '0' &&
+      BigInt(height) >= BigInt(item.challengeEnd),
+  )
+}
+
+export type Stake = {
+  earmark: string
+  contributed: string
+  shareBps: number
+  estimate: string
+  redeemed: string
+  redeemable: boolean
+}
+
+export type DonorReceipt = {
+  donor: string
+  stakes: Stake[]
+}
+
+export type DonorEntry = {
+  donor: string
+  contributed: string
+  redeemed: string
+}
+
+export type DonorListPage = {
+  earmark: string
+  donors: DonorEntry[]
+  next: number | null
+}
+
+export type EscalationLimits = {
+  pettyLimit: string
+  standardLimit: string
+  pendingPetty: string
+  pendingStandard: string
+  pendingETA: string
+  /** Who queued the pending change. ExecuteLimits refuses it once the sponsor has changed. */
+  pendingBy?: string
 }
 
 export type Claim = Pick<Reservation, 'recipient' | 'amount' | 'paid'>
@@ -171,8 +271,21 @@ export type PolicyDetails = {
   kind?: PolicyKind
   challengeBlocks?: string
   guardians?: string[]
+  pettyApprover?: string
+  financeOfficer?: string
+  limits?: EscalationLimits
 }
 export type ProgramRoles = Partial<Record<PolicyLane, PolicyDetails>>
+
+export function policyApprovers(roles?: PolicyDetails): string[] {
+  if (!roles) return []
+  const list = [
+    ...(roles.guardians ?? roles.reviewers),
+    ...(roles.pettyApprover ? [roles.pettyApprover] : []),
+    ...(roles.financeOfficer ? [roles.financeOfficer] : []),
+  ]
+  return [...new Set(list.filter(Boolean))]
+}
 
 export type ItemDetails = {
   evidence: string
@@ -183,9 +296,24 @@ export type ItemDetails = {
   vetoedBy?: string
   vetoReason?: string
   settled?: boolean
+  approvedAmount?: string
+  reason?: string
+  tier?: number
+  exposure?: string
+  financeVote?: string
+  financeVoter?: string
 }
 
-export const SPEND_CONSTRAINTS = ['item_cap', 'period_cap', 'shared_balance', 'reserve_floor'] as const
+export const SPEND_CONSTRAINTS = [
+  'item_cap',
+  'period_cap',
+  'shared_balance',
+  'reserve_floor',
+  'earmarked_elsewhere',
+  'lane_frozen',
+  'lane_retired',
+  'exit_window',
+] as const
 export type SpendConstraint = (typeof SPEND_CONSTRAINTS)[number]
 export type SpendCheckResult = {
   allowed: boolean
@@ -197,6 +325,9 @@ export type SpendCheckResult = {
   itemRoom: string
   periodRoom: string
   poolRoom: string
+  earmarkRoom?: string
+  generalRoom?: string
+  elsewhereEarmarked?: string
   /** Program period that CheckSpend evaluated, read in the same evaluation. */
   period?: string
   /** Block height of the evaluation, omitted when Onyx could not confirm it. */
@@ -301,6 +432,13 @@ export type HistoryEvent = {
   period?: string
   actor?: string
   decision?: string
+  earmark?: string
+  requested?: string
+  released?: string
+  note?: string
+  reason?: string
+  tier?: string
+  exposure?: string
 }
 export type HistoryTransaction = Cursor & { hash: string; events: HistoryEvent[] }
 export type HistoryPage = {
@@ -465,9 +603,17 @@ export function isLane(value: unknown): value is Lane {
   return value === 'maintenance' || value === 'reimbursements'
 }
 
-export function isPolicyLane(value: unknown): value is PolicyLane {
-  return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(value) &&
-    value !== 'refund' && value !== 'period' && value !== 'check'
+const V5_RESERVED_LANES = new Set(['refund', 'period', 'check', 'donor', 'earmark', 'general', 'page'])
+
+export function isPolicyLane(value: unknown, release?: Release): value is PolicyLane {
+  if (typeof value !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value)) return false
+  if (release === '5') return !V5_RESERVED_LANES.has(value)
+  return value !== 'refund' && value !== 'period' && value !== 'check'
+}
+
+/** True while an active fund's team has a queued limit change (from QueuePolicyCaps until executed or canceled). */
+export function isExitWindowOpen(policy: Pick<Policy, 'pendingCapsETA'>, status: ProgramStatus = 'active') {
+  return Boolean(status === 'active' && policy.pendingCapsETA && policy.pendingCapsETA !== '0')
 }
 
 export function isPolicyRealmPath(value: string) {

@@ -11,6 +11,7 @@ import { formatBlocksDuration, percentageOf, STATUS_LABELS, findPolicy, type Pol
 import { evaluatePolicySpend } from '@/lib/spending'
 import type { Attention } from '../attention'
 import { ItemStatus } from '../details'
+import { PolicyTags } from '../earmarks'
 import { readyOptions, requestOptions } from '../new-request'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
@@ -134,10 +135,14 @@ export function teamBudget(program: Program, team: Team) {
 }
 
 const roomNotes = {
-  item_cap: 'The most one request may ask for',
+  item_cap: 'The most a single request may ask for',
   period_cap: "All that's left of this period's budget",
   shared_balance: 'All the shared fund has left',
   reserve_floor: 'The rest of the fund is the emergency reserve',
+  earmarked_elsewhere: 'The rest of the fund is earmarked for other teams',
+  lane_frozen: 'This team is frozen right now',
+  lane_retired: 'This team is retired',
+  exit_window: 'This team is paused until its queued limit change is applied or canceled',
 } as const
 
 /** The largest request a team could make right now, and the limit that sets it. A team's budget can be larger
@@ -150,12 +155,12 @@ export function teamRoom(program: Program, policy: Policy) {
 /** Why a team cannot commit anything, when the program no longer takes requests. */
 export function closedBudgetNote(program: Program) {
   if (program.status === 'draft') return 'Opens when the treasurer funds it'
-  if (program.pruned) return 'Fund closed and archived'
+  if (program.pruned) return 'Fund closed · records cleared'
   return program.status === 'issuance_closed' ? 'Closed to new requests' : 'Fund closed · no new requests'
 }
 
 export function TeamCard({ team, workspace, href }: { team: Team; workspace: Workspace; href: string }) {
-  const { program, activity } = workspace
+  const { program, activity, height } = workspace
   const unit = programAssetUnit(program)
   const { policy, open, cap, used, share } = teamBudget(program, team)
   const room = policy ? teamRoom(program, policy) : { max: '0', limit: 'period_cap' as const, note: '' }
@@ -172,6 +177,7 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
         </span>
         <Icon name="arrow" size={16} className="dash-team-arrow" />
       </span>
+      {policy && <PolicyTags policy={policy} height={height} status={program.status} release={program.release} />}
       {policy?.registered && open ? (
         <>
           <span className="dash-team-left">
@@ -188,6 +194,12 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
                 : <span className="muted">Nothing pending</span>}
             </span>
           </span>
+          {policy.earmark && (
+            <span className="dash-team-note">
+              <Icon name="wallet" size={14} /> Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
+              {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+            </span>
+          )}
           {policy.canBreachFloor && <span className="dash-team-note"><Icon name="shield" size={14} /> May use the emergency reserve</span>}
         </>
       ) : policy?.registered ? (
@@ -200,9 +212,17 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
             <span className="dash-team-note"><Icon name="lock" size={14} /> {closedBudgetNote(program)}</span>
             {pending > 0 && <Status tone="violet">{pending}{page?.next != null ? '+' : ''} pending</Status>}
           </span>
+          {policy.earmark && (
+            <span className="dash-team-note">
+              <Icon name="wallet" size={14} /> Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
+              {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+            </span>
+          )}
         </>
       ) : (
-        <span className="dash-team-setup"><Icon name="settings" size={15} /> Needs setting up before the fund opens</span>
+        <span className="dash-team-setup">
+          <Icon name="settings" size={15} /> {program.status === 'active' ? 'Needs setting up before taking requests' : 'Needs setting up before the fund opens'}
+        </span>
       )}
     </Link>
   )
@@ -259,7 +279,7 @@ export function RequestRows({ rows, unit, empty }: {
   unit: string
   empty: ReactNode
 }) {
-  const { openItem, address, program } = useTreasury()
+  const { openItem, address, program, workspace } = useTreasury()
   if (rows.length === 0) return <>{empty}</>
   return (
     <div className="activity-list dash-request-list">
@@ -275,7 +295,7 @@ export function RequestRows({ rows, unit, empty }: {
               {address === item.recipient ? ' · Your payment' : ''}
             </small>
           </span>
-          <span className="activity-state"><ItemStatus item={item} /></span>
+          <span className="activity-state"><ItemStatus item={item} height={workspace?.height} frozen={Boolean(program && findPolicy(program, team.lane)?.frozen)} /></span>
           <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
           <Icon name="arrow" size={17} className="activity-arrow" />
         </button>

@@ -34,7 +34,7 @@ const (
 	reimbursementLane    = "reimbursements"
 )
 
-var localActors = []string{"deployer", "sponsor-a", "sponsor-b", "clerk", "finance", "payee-a", "payee-b", "observer"}
+var localActors = []string{"deployer", "sponsor-a", "sponsor-b", "clerk", "finance", "payee-a", "payee-b", "observer", "donor-a", "donor-b"}
 
 type localChain struct {
 	t                        *testing.T

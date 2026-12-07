@@ -1,4 +1,4 @@
-import { formatAmount, formatGnot, type Program } from './budget'
+import { formatAmount, formatGnot, hasMultiAsset, type Program } from './budget'
 
 export function isBankDenom(value: string) {
   return /^[a-z/][a-z0-9_.:/-]{2,273}$/.test(value)
@@ -13,7 +13,7 @@ export function isProgramAsset(value: string) {
 }
 
 export function programDenom(program: Pick<Program, 'release' | 'asset'>) {
-  return program.release === '4' ? program.asset || undefined : 'ugnot'
+  return hasMultiAsset(program.release) ? program.asset || undefined : 'ugnot'
 }
 
 export function programAssetUnit(program: Pick<Program, 'release' | 'asset'>) {

@@ -6,13 +6,18 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
 import {
   hasDynamicLanes,
+  isExitWindowOpen,
   isItemFilter,
   knownPolicyKind,
+  policyApprovers,
   policyInfo,
   programPolicies,
   type ActivityPage,
   type ItemFilter,
+  type Policy,
+  type PolicyKind,
   type PolicyLane,
+  type Program,
   type ProgramRoles,
   type Reservation,
   type Workspace,
@@ -29,9 +34,24 @@ const filterLabels: Record<ItemFilter, string> = {
   review: 'Waiting for my decision',
   expiring: 'Ran out of time',
   claimable: 'Ready to collect',
-  mine: 'Paid to my wallet',
+  mine: 'Ready for me to collect',
   paid: 'Paid',
   closed: 'Not approved or out of time',
+}
+
+export function canSubmitShortcut(
+  program: Pick<Program, 'status' | 'release'>,
+  policy: Policy,
+  kind: PolicyKind,
+) {
+  return (
+    program.status === 'active' &&
+    policy.registered &&
+    !policy.frozen &&
+    !policy.retired &&
+    kind !== 'custom' &&
+    !(program.release === '5' && isExitWindowOpen(policy, program.status))
+  )
 }
 
 export function Activity({
@@ -58,9 +78,9 @@ export function Activity({
 }) {
   const { program, activity, refund } = workspace
   const unit = programAssetUnit(program)
-  const lanes = programPolicies(program).map(({ lane, path }) => {
-    const kind = policy[lane]?.kind ?? knownPolicyKind(program.release, lane, path)
-    return { lane, kind, info: policyInfo(lane, kind) }
+  const lanes = programPolicies(program).map((rule) => {
+    const kind = policy[rule.lane]?.kind ?? knownPolicyKind(program.release, rule.lane, rule.path)
+    return { lane: rule.lane, kind, policy: rule, info: policyInfo(rule.lane, kind) }
   })
   const laneKeys = lanes.map(({ lane }) => lane).join('\u0000')
   const [selectedLane, setLane] = useState<PolicyLane | undefined>(initialLane)
@@ -74,7 +94,7 @@ export function Activity({
   const offset = pages.at(-1)!
   const base = `program=${program.id}&release=${program.release}`
   const roles = lane === undefined ? undefined : policy[lane]
-  const canReviewLane = Boolean(address && (roles?.guardians ?? roles?.reviewers)?.includes(address))
+  const canReviewLane = Boolean(address && policyApprovers(roles).includes(address))
   const constraint =
     (filter === 'mine' && !address) || (filter === 'review' && !canReviewLane) ? 'all' : filter
   const fromWorkspace = offset === 0 && constraint === 'all'
@@ -91,9 +111,9 @@ export function Activity({
   const availableRoles = lanes.flatMap((entry) => {
     if (!address || (lockLane && entry.lane !== lane)) return []
     const roles = policy[entry.lane]
-    if (address === roles?.submitter && program.status === 'active')
+    if (address === roles?.submitter && canSubmitShortcut(program, entry.policy, entry.kind))
       return lockLane ? [] : [{ ...entry, review: false }]
-    if ((roles?.guardians ?? roles?.reviewers)?.includes(address) && program.activeReservations !== '0')
+    if (policyApprovers(roles).includes(address) && program.activeReservations !== '0')
       return [{ ...entry, review: true }]
     return []
   })
@@ -148,7 +168,7 @@ export function Activity({
         </small>
       </span>
       <span className="activity-state">
-        <ItemStatus item={item} />
+        <ItemStatus item={item} height={workspace.height} frozen={Boolean(entry.policy.frozen)} />
       </span>
       <CoinAmount className="activity-amount" value={item.amount} unit={unit} />
       <Icon name="arrow" size={17} className="activity-arrow" />
@@ -184,7 +204,7 @@ export function Activity({
             )}
           </div>
         )}
-      {program.pruned ? <EmptyState icon="receipt" title="Request records were pruned."><p>The final ledger stays on Onyx, and Transactions still lists every payout.</p></EmptyState> : <>
+      {program.pruned ? <EmptyState icon="receipt" title="Old request records were cleared."><p>The final ledger stays on Onyx, and Transactions still lists every payout.</p></EmptyState> : <>
       <div className="activity-controls">
         {!lockLane && <div className="activity-tabs policy-tabs" role="group" aria-label="Team">
           {lanes.length > 1 && (

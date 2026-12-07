@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
+	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
 )
 
 const proof = "29b3d9914b5af7272b4a89af0a9427ff6dc8ee75cf28739414fc2a46372fd38f"
@@ -29,7 +29,7 @@ func TestMilestoneQuorumDeadlockAndCancel(cur realm, t *testing.T) {
 	wantAbort(t, revive(func() { Configure(cross(cur), programID, lane, coordinator, reviewerList(r1, r1, r3), 2) }), "reviewers must be distinct")
 	Configure(cross(cur), programID, lane, coordinator, reviewerList(r1, r2, r3), 2)
 	wantAbort(t, revive(func() { Configure(cross(cur), programID, lane, coordinator, reviewerList(r1, r2, r3), 2) }),
-		"policy registration requires an unconfigured draft")
+		"policy registration requires an unregistered lane in a draft or active program")
 	if roles := GetRoles(programID, lane); roles.Lane != lane || roles.Coordinator != coordinator || roles.Reviewers[2] != r3 {
 		t.Fatalf("unexpected roles: %+v", roles)
 	}

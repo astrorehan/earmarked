@@ -3,8 +3,9 @@ package treasury
 import (
 	"chain"
 	"chain/runtime"
+	"strconv"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
+	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 )
 
 type capChange struct {
@@ -87,6 +88,12 @@ func QueuePolicyCaps(cur realm, programID int64, lane string, periodCap, itemCap
 	p := sponsorProgram(programID, callerAddress(cur))
 	height := p.requireActiveGovernance()
 	rule := p.rule(lane)
+	if rule.retired {
+		panic("lane is retired")
+	}
+	if rule.earmark.ledger.Reserved > 0 {
+		panic("open holds on this team's earmark must finish before a cap change")
+	}
 	requireCaps(periodCap, itemCap)
 	if p.govDelay == 0 {
 		p.setPolicyCaps(rule, periodCap, itemCap)
@@ -103,6 +110,9 @@ func ExecutePolicyCaps(cur realm, programID int64, lane string) {
 	callerAddress(cur)
 	p := mustProgram(programID)
 	rule := p.rule(lane)
+	if rule.retired {
+		panic("lane is retired")
+	}
 	pending := rule.pendingCaps
 	requireReady(pending.eta, p.requireActiveGovernance())
 	p.setPolicyCaps(rule, pending.periodCap, pending.itemCap)
@@ -119,10 +129,131 @@ func CancelPendingPolicyCaps(cur realm, programID int64, lane string) {
 	chain.Emit("PolicyCapsCanceled", "program", number(programID), "lane", lane)
 }
 
+func FreezeLane(cur realm, programID int64, lane string) {
+	p := sponsorProgram(programID, callerAddress(cur))
+	p.requireOpenProgram()
+	rule := p.rule(lane)
+	rule.frozen = true
+	rule.pendingUnfreezeETA = 0
+	chain.Emit("LaneFrozen", "program", number(programID), "lane", lane)
+}
+
+func QueueUnfreezeLane(cur realm, programID int64, lane string) int64 {
+	p := sponsorProgram(programID, callerAddress(cur))
+	height := p.requireOpenProgram()
+	rule := p.rule(lane)
+	if !rule.frozen {
+		panic("lane is not frozen")
+	}
+	if p.govDelay == 0 {
+		rule.frozen = false
+		rule.pendingUnfreezeETA = 0
+		chain.Emit("LaneUnfrozen", "program", number(programID), "lane", lane)
+		return height
+	}
+	eta := budget.Add(height, p.govDelay)
+	rule.pendingUnfreezeETA = eta
+	chain.Emit("LaneUnfreezeQueued", "program", number(programID), "lane", lane, "eta", number(eta))
+	return eta
+}
+
+func ExecuteUnfreezeLane(cur realm, programID int64, lane string) {
+	callerAddress(cur)
+	p := mustProgram(programID)
+	height := p.requireOpenProgram()
+	rule := p.rule(lane)
+	if !rule.frozen {
+		panic("lane is not frozen")
+	}
+	requireReady(rule.pendingUnfreezeETA, height)
+	rule.frozen = false
+	rule.pendingUnfreezeETA = 0
+	chain.Emit("LaneUnfrozen", "program", number(programID), "lane", lane)
+}
+
+func RetirePolicy(cur realm, programID int64, lane string) {
+	p := sponsorProgram(programID, callerAddress(cur))
+	p.requireOpenProgram()
+	rule := p.rule(lane)
+	if rule.retired {
+		panic("lane is already retired")
+	}
+	rule.retired = true
+	rule.pendingCaps = capChange{}
+	chain.Emit("PolicyRetired", "program", number(programID), "lane", lane)
+}
+
+func QueueAddPolicy(cur realm, programID int64, lane, policyPath string, periodCap, itemCap int64, canBreachFloor bool) int64 {
+	p := sponsorProgram(programID, callerAddress(cur))
+	height := p.requireActiveGovernance()
+	if len(p.policies)+len(p.pendingPolicies) >= maxPolicies {
+		panic("a program can have at most 8 policies")
+	}
+	budget.RequireLaneName(lane)
+	requirePolicyPath(policyPath, cur.PkgPath())
+	requireCaps(periodCap, itemCap)
+	if _, existing := p.findPendingPolicy(lane); p.findRule(lane) != nil || existing != nil {
+		panic("policy lane already added")
+	}
+	if p.govDelay == 0 {
+		p.appendPolicy(lane, policyPath, periodCap, itemCap, canBreachFloor)
+		return height
+	}
+	eta := budget.Add(height, p.govDelay)
+	addr := chain.PackageAddress(policyPath)
+	p.pendingPolicies = append(p.pendingPolicies, &pendingPolicy{
+		lane: lane, path: policyPath, addr: addr, periodCap: periodCap, itemCap: itemCap,
+		canBreachFloor: canBreachFloor, eta: eta,
+	})
+	chain.Emit("PolicyQueued", "program", number(programID), "lane", lane, "path", policyPath,
+		"address", string(addr), "period_cap", number(periodCap), "item_cap", number(itemCap),
+		"can_breach_floor", strconv.FormatBool(canBreachFloor), "eta", number(eta))
+	return eta
+}
+
+func ExecuteAddPolicy(cur realm, programID int64, lane string) {
+	callerAddress(cur)
+	p := mustProgram(programID)
+	height := p.requireActiveGovernance()
+	idx, pp := p.findPendingPolicy(lane)
+	if pp == nil {
+		panic("no governance change is queued")
+	}
+	requireReady(pp.eta, height)
+	p.removePendingPolicy(idx)
+	p.appendPolicy(pp.lane, pp.path, pp.periodCap, pp.itemCap, pp.canBreachFloor)
+}
+
+func CancelPendingPolicy(cur realm, programID int64, lane string) {
+	p := sponsorProgram(programID, callerAddress(cur))
+	idx, pp := p.findPendingPolicy(lane)
+	if pp == nil {
+		panic("no pending policy for lane")
+	}
+	p.removePendingPolicy(idx)
+	chain.Emit("PolicyAddCanceled", "program", number(programID), "lane", lane)
+}
+
+func (p *program) removePendingPolicy(idx int) {
+	copy(p.pendingPolicies[idx:], p.pendingPolicies[idx+1:])
+	last := len(p.pendingPolicies) - 1
+	p.pendingPolicies[last] = nil
+	p.pendingPolicies = p.pendingPolicies[:last]
+}
+
 func (p *program) requireActiveGovernance() int64 {
 	height := runtime.ChainHeight()
 	if p.statusAt(height) != Active {
 		panic("governance changes require an active program")
+	}
+	return height
+}
+
+func (p *program) requireOpenProgram() int64 {
+	height := runtime.ChainHeight()
+	status := p.statusAt(height)
+	if status != Active && status != IssuanceClosed {
+		panic("action requires an active or issuance-closed program")
 	}
 	return height
 }
@@ -156,7 +287,9 @@ func (p *program) setPolicyCaps(rule *policy, periodCap, itemCap int64) {
 
 func (p *program) clearPendingGovernance() {
 	p.pendingFloor, p.pendingFloorETA = 0, 0
+	p.pendingPolicies = nil
 	for _, rule := range p.policies {
 		rule.pendingCaps = capChange{}
+		rule.pendingUnfreezeETA = 0
 	}
 }

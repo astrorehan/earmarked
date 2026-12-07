@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { bech32 } from 'bech32'
 import { isBankDenom, isProgramAsset, isTokenAsset } from './assets'
-import { isPositiveInt64, realms, RELEASES, type ProofEvent, type ProofTransfer } from './budget'
+import { hasMultiAsset, isPositiveInt64, realms, RELEASES, type ProofEvent, type ProofTransfer } from './budget'
 import { isAddress, isOnyxRealmPath } from './wallet'
 
 const grc20Path = 'gno.land/p/nt/grc20/v0'
@@ -79,7 +79,8 @@ export async function eventTransfers(events: ProofEvent[], resolveAsset: Resolve
     if (!release) continue
     const { amount, program, asset } = attrs
     const funding = event.type === 'ProgramOpened' || event.type === 'ProgramFunded'
-    if (release === '4') {
+    const multiAsset = hasMultiAsset(release)
+    if (multiAsset) {
       if (event.type === 'TokenRegistered' && isTokenAsset(`grc20:${attrs.key ?? ''}`) && tokenOrigin(attrs.token ?? '')) {
         tokens.set(`${path}:grc20:${attrs.key}`, attrs.token)
       }
@@ -88,16 +89,20 @@ export async function eventTransfers(events: ProofEvent[], resolveAsset: Resolve
         assets.set(`${path}:${program}`, asset)
       }
     }
-    const withdrawal = event.type === 'Withdrawn'
+    const withdrawal = event.type === 'Withdrawn' || event.type === 'Redeemed'
     if (!(funding || withdrawal) || !isPositiveInt64(amount)) continue
-    const account = withdrawal ? attrs.recipient : attrs.funder ?? attrs.sender ?? attrs.from ?? attrs.sponsor
+    const account = event.type === 'Redeemed'
+      ? attrs.donor
+      : withdrawal
+        ? attrs.recipient
+        : attrs.funder ?? attrs.sender ?? attrs.from ?? attrs.sponsor
     if (!account || !isAddress(account)) continue
     const treasury = realmAddress(path)
     ledger.push({
       index, path, program,
       transfer: {
         source: 'ledger', amount,
-        denom: release !== '4' ? 'ugnot' : isProgramAsset(asset ?? '') ? asset : undefined,
+        denom: !multiAsset ? 'ugnot' : isProgramAsset(asset ?? '') ? asset : undefined,
         sender: withdrawal ? treasury : account,
         recipient: withdrawal ? account : treasury,
       },

@@ -1,0 +1,1527 @@
+import { spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import {
+  decideItem,
+  fundProgram,
+  MAX_MEMO_BYTES,
+  settleProposal,
+  submitItem,
+  treasuryAction,
+  vetoProposal,
+} from '../actions'
+import { isBankDenom, isProgramAsset, isTokenAsset, programDenom } from '../assets'
+import {
+  CHAIN_ID,
+  findPolicy,
+  hasDynamicLanes,
+  hasEarmarks,
+  hasMultiAsset,
+  isExitWindowOpen,
+  isNonNegativeInt64,
+  isPolicyLane,
+  knownPolicyKind,
+  realms,
+  RELEASES,
+  RPC_URL,
+  type PolicyKind,
+  type SpendConstraint,
+} from '../budget'
+import { generateNonce, proofDigest } from '../evidence'
+import { formatLeftoverPreviewNote, previewPooledLeftovers } from '../leftover-preview'
+import {
+  getDonor,
+  getExposure,
+  getItemDetails,
+  getPolicyDetails,
+  getProgram,
+  getSpendCheck,
+  getWorkspace,
+  OnyxError,
+} from '../onyx'
+import { evaluatePolicySpend } from '../spending'
+import { isAddress, isOnyxRealmPath, type Call } from '../wallet'
+import {
+  checkReviewEligibility,
+  effectiveProgramStatus,
+  isItemDeadlocked,
+  KEEPER_DUTIES,
+  type KeeperDuty,
+} from './authority'
+import {
+  appendSignLine,
+  buildTxlinkUrl,
+  formatError,
+  formatUnsignedCall,
+  programUnit,
+  readableAmount,
+  requireAmount,
+  requireItemId,
+  requireProgramId,
+  requireTeam,
+  resolveRelease,
+  SPEND_CONSTRAINT_EXPLANATIONS,
+  toolError,
+  toolSuccess,
+  type ToolResult,
+} from './format'
+
+export { buildTxlinkUrl, KEEPER_DUTIES, type KeeperDuty }
+
+/** Keeps pure text evidence payloads comfortably within serverless JSON-RPC limits. */
+export const MAX_EVIDENCE_TEXT_BYTES = 262_144
+
+const hex64Pattern = /^[a-f0-9]{64}$/
+const methodPattern = /^[A-Z][A-Za-z0-9_]{0,63}$/
+const keyNamePattern = /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/
+const invalidMemoPattern = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[|\[\]<>]/u
+
+const lightMethods = new Set([
+  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Veto', 'Withdraw', 'Redeem',
+  'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
+  'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
+])
+
+function gasForCall(method: string) {
+  if (lightMethods.has(method) || method.startsWith('Cancel')) {
+    return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
+  }
+  if (method === 'PruneClosed') {
+    return { gasFee: 35_000, gasWanted: 30_000_000, maxDeposit: '500000ugnot' }
+  }
+  return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
+}
+
+function validateMemo(value: string, label: string, required = false): string {
+  if (required && !value.trim()) {
+    throw new Error(`${label} is required.`)
+  }
+  if (new TextEncoder().encode(value).length > MAX_MEMO_BYTES) {
+    throw new Error(`${label} can be at most ${MAX_MEMO_BYTES} UTF-8 bytes.`)
+  }
+  if (invalidMemoPattern.test(value)) {
+    throw new Error(`${label} must be a single line of printable text without |, [, ], <, or >.`)
+  }
+  return value
+}
+
+export type PrepareOptions = {
+  siteUrl?: string
+}
+
+export async function handlePrepareFund(
+  args: {
+    fund: string
+    amount: string
+    earmark?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const amount = requireAmount(args.amount)
+    const earmark = args.earmark?.trim() ?? ''
+    if (earmark && !hasEarmarks(release)) {
+      return toolError(`Earmarked funding needs release 5 (requested release "${release}").`)
+    }
+
+    const program = await getProgram(release, id)
+    if (program.status !== 'draft' && program.status !== 'active') {
+      return toolError(`Fund #${id} is "${program.status}" and cannot be funded.`)
+    }
+    const opening = program.status === 'draft'
+    if (opening && earmark) {
+      return toolError('The opening deposit always goes to the general fund. Omit earmark when opening a draft.')
+    }
+    const asset = programDenom(program)
+    if (!asset || !isProgramAsset(asset)) {
+      return toolError(`Fund #${id} does not report a valid program asset.`)
+    }
+    const token = isTokenAsset(asset)
+
+    let call: Call
+    let paramNames: string[]
+    let targetBucket = program.general
+    if (hasEarmarks(release) && !opening) {
+      if (earmark) {
+        if (!isPolicyLane(earmark, '5')) return toolError(`"${earmark}" is not a valid team name for release 5.`)
+        const policy = findPolicy(program, earmark)
+        if (!policy) return toolError(`Team "${earmark}" does not exist in Fund #${id}.`)
+        if (policy.retired) return toolError(`Team "${earmark}" is retired and cannot receive earmarked funding.`)
+        if (isExitWindowOpen(policy, program.status)) {
+          return toolError(
+            `Team "${earmark}" has a queued limit change (executable from block ${policy.pendingCapsETA}); deposit after it is applied or canceled.`,
+          )
+        }
+        targetBucket = policy.earmark
+      }
+      call = {
+        realm: realms('5').treasury,
+        method: token ? 'FundToken' : 'Fund',
+        args: token ? [program.id, earmark, amount] : [program.id, earmark],
+        ...(!token && { amount, denom: asset }),
+        release: '5',
+        program: program.id,
+      }
+      paramNames = token ? ['programID', 'earmark', 'amount'] : ['programID', 'earmark']
+    } else {
+      call = fundProgram(program).prepare([amount])
+      paramNames = token ? ['programID', 'amount'] : ['programID']
+    }
+
+    const leftoverPreview =
+      hasEarmarks(release) && !opening && targetBucket
+        ? previewPooledLeftovers(targetBucket, amount)
+        : null
+    const leftoverNote = leftoverPreview ? formatLeftoverPreviewNote(leftoverPreview, asset, earmark) : undefined
+
+    const bucketLabel = opening
+      ? 'opening deposit (general fund)'
+      : earmark
+        ? `earmarked for team "${earmark}"`
+        : 'general fund'
+    const data = formatUnsignedCall(
+      call,
+      paramNames,
+      args.caller,
+      {
+        asset,
+        ...(hasEarmarks(release) && !opening && { earmark: earmark || 'general' }),
+        ...(token && { requiresTokenApproval: true }),
+        ...(leftoverPreview && leftoverNote && {
+          leftoverPreview: {
+            backing: leftoverPreview.backing.toString(),
+            contributed: leftoverPreview.live.toString(),
+            backingPercent: leftoverPreview.backingPercent,
+            immediateRefundEstimate: leftoverPreview.immediateRefund?.toString(),
+            note: leftoverNote,
+          },
+        }),
+      },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned ${call.method} call for Fund #${id} (release ${release}): ` +
+        `${readableAmount(amount, asset)} (${bucketLabel}).` +
+        (leftoverNote ? ` ${leftoverNote}` : '') +
+        (token ? ' Remember to approve the treasury realm on the GRC20 token first if allowance is insufficient.' : ''),
+      data.signUrl,
+    )
+
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareSubmitRequest(
+  args: {
+    fund: string
+    team: string
+    recipient: string
+    amount: string
+    holdBlocks: string
+    proofDigest: string
+    memo?: string
+    itemId?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const recipient = args.recipient.trim()
+    if (!isAddress(recipient)) return toolError('Enter a valid payee Gno address (g1...).')
+    const amount = requireAmount(args.amount)
+    const holdBlocks = requireAmount(args.holdBlocks, 'holdBlocks')
+    const digest = args.proofDigest.trim().toLowerCase()
+    if (!hex64Pattern.test(digest)) {
+      return toolError('Enter a 64-character lowercase hex SHA-256 proofDigest.')
+    }
+    const memo = validateMemo(args.memo ?? '', 'Memo')
+
+    const program = await getProgram(release, id)
+    if (program.status !== 'active') {
+      return toolError(`Fund #${id} is "${program.status}" and cannot accept new requests.`)
+    }
+    const policy = findPolicy(program, team)
+    if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+    if (!policy.registered) return toolError(`Team "${team}" is not registered yet.`)
+    if (policy.retired) return toolError(`Team "${team}" is retired and cannot accept new requests.`)
+    if (policy.frozen) return toolError(`Team "${team}" is frozen and cannot accept new requests until it is unfrozen.`)
+    if (hasEarmarks(release) && isExitWindowOpen(policy, program.status)) {
+      return toolError(
+        `Team "${team}" is paused in its exit window while a limit change is queued (executable from block ${policy.pendingCapsETA}); submit after it is applied or canceled.`,
+      )
+    }
+    if (BigInt(holdBlocks) > BigInt(program.maxHoldBlocks)) {
+      return toolError(`holdBlocks (${holdBlocks}) exceeds the fund maxHoldBlocks (${program.maxHoldBlocks}).`)
+    }
+
+    const roles = await getPolicyDetails(release, id, team)
+    const kind: PolicyKind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+    if (kind === 'custom') {
+      return toolError(`Team "${team}" uses a custom policy realm (${policy.path}); prepare calls directly against it.`)
+    }
+
+    // optimistic/v3 panics on holdBlocks <= challenge; v4 and v5 on holdBlocks < challenge + 2.
+    const minHold = roles.challengeBlocks ? BigInt(roles.challengeBlocks) + (hasMultiAsset(release) ? 2n : 1n) : 0n
+    if (kind === 'optimistic' && roles.challengeBlocks && BigInt(holdBlocks) < minHold) {
+      return toolError(`holdBlocks must be at least ${minHold} for this optimistic team.`)
+    }
+
+    if (kind === 'escalation' && roles.limits) {
+      const pettyLimit = BigInt(roles.limits.pettyLimit)
+      const standardLimit = BigInt(roles.limits.standardLimit)
+      const amt = BigInt(amount)
+      const isPetty = Boolean(roles.pettyApprover && recipient === roles.pettyApprover)
+      const isFinance = Boolean(roles.financeOfficer && recipient === roles.financeOfficer)
+      const eligibleReviewers = roles.reviewers.filter((r) => r !== recipient && r !== roles.submitter)
+      const lacksTier3Quorum = roles.quorum !== undefined && eligibleReviewers.length < roles.quorum
+
+      const needsExposure =
+        (isPetty && amt <= pettyLimit) ||
+        (isFinance && amt <= pettyLimit) ||
+        (lacksTier3Quorum && amt <= standardLimit)
+      const prior = needsExposure ? BigInt((await getExposure(id, team, recipient)).exposure) : 0n
+      const exposure = prior + amt
+      const tier = exposure <= pettyLimit ? 1 : exposure <= standardLimit ? 2 : 3
+
+      if (tier === 1 && isPetty) {
+        return toolError('Petty approver cannot be the recipient for a tier 1 request.')
+      }
+      if (tier >= 2 && isFinance) {
+        return toolError('Finance officer cannot be the recipient for a tier 2 or tier 3 request.')
+      }
+      if (tier === 3 && lacksTier3Quorum) {
+        return toolError('Choose a payee who leaves enough eligible reviewers to meet tier 3 quorum.')
+      }
+    }
+
+    const spend: {
+      allowed: boolean
+      bindingConstraint: SpendConstraint | ''
+      maxAllowed: string
+    } = hasDynamicLanes(release)
+      ? await getSpendCheck(release, id, team, amount)
+      : (() => {
+          const evaluated = evaluatePolicySpend(program, policy, BigInt(amount))
+          return {
+            allowed: evaluated.allowed,
+            bindingConstraint: evaluated.bindingConstraint ?? '',
+            maxAllowed: evaluated.maxAllowed.toString(),
+          }
+        })()
+    if (!spend.allowed) {
+      const constraint: SpendConstraint | null = spend.bindingConstraint || null
+      const info = constraint ? SPEND_CONSTRAINT_EXPLANATIONS[constraint] : null
+      const reason = constraint
+        ? `${constraint}${info ? `: ${info.label.toLowerCase()}` : ''}`
+        : 'spend limit exceeded'
+      return toolError(
+        `Team "${team}" cannot take ${readableAmount(amount, programUnit(program))} right now (${reason}). ` +
+          `The largest amount that fits is ${readableAmount(spend.maxAllowed, programUnit(program))}. Call check_spend for details.`,
+      )
+    }
+
+    const legacy = !hasDynamicLanes(release)
+    let call: Call
+    let paramNames: string[]
+
+    if (release === '5' || kind === 'escalation') {
+      const submitMethod: Record<Exclude<PolicyKind, 'custom'>, string> = {
+        maintenance: 'SubmitMilestone',
+        reimbursements: 'SubmitExpense',
+        optimistic: 'Propose',
+        escalation: 'Submit',
+      }
+      if (kind === 'reimbursements' && recipient === roles.reviewers[0]) {
+        return toolError('Choose a payee other than the finance approver.')
+      }
+      if (kind === 'optimistic' && roles.submitter === recipient) {
+        return toolError('Choose a payee other than the requester.')
+      }
+      if (
+        kind === 'maintenance' &&
+        roles.quorum !== undefined &&
+        roles.reviewers.filter((r) => r !== recipient).length < roles.quorum
+      ) {
+        return toolError('Choose a payee who leaves enough eligible reviewers to meet quorum.')
+      }
+      call = {
+        realm: policy.path,
+        method: submitMethod[kind],
+        args: [program.id, team, recipient, amount, holdBlocks, digest, memo],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'lane', 'recipient', 'amount', 'holdBlocks', 'proofDigest', 'memo']
+    } else {
+      const values = legacy
+        ? [requireItemId(args.itemId ?? ''), recipient, amount, holdBlocks, digest]
+        : [recipient, amount, holdBlocks, digest, memo]
+      call = submitItem(program, team, roles).prepare(values)
+      paramNames = legacy
+        ? ['programID', 'itemID', 'recipient', 'amount', 'holdBlocks', 'proofDigest']
+        : hasMultiAsset(release)
+          ? ['programID', 'lane', 'recipient', 'amount', 'holdBlocks', 'proofDigest', 'memo']
+          : ['programID', 'recipient', 'amount', 'holdBlocks', 'proofDigest', 'memo']
+    }
+
+    const data = formatUnsignedCall(call, paramNames, args.caller, { team, policyKind: kind }, options.siteUrl)
+    const summary = appendSignLine(
+      `Prepared unsigned ${call.method} call on "${team}" (${kind}, release ${release}) ` +
+        `in Fund #${id}: ${readableAmount(amount, programUnit(program))} to ${recipient}, hold ${holdBlocks} blocks.`,
+      data.signUrl,
+    )
+
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareReview(
+  args: {
+    fund: string
+    team: string
+    item: string
+    action: 'approve' | 'reject' | 'approve_partial' | 'veto' | 'settle'
+    evidence?: string
+    approvedAmount?: string
+    reason?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const itemId = requireItemId(args.item)
+
+    if (args.action === 'approve_partial' && !hasEarmarks(release)) {
+      return toolError(`Partial approval (approve_partial) requires release 5 (requested release "${release}").`)
+    }
+    if ((args.action === 'veto' || args.action === 'settle') && !hasDynamicLanes(release)) {
+      return toolError(`Action "${args.action}" requires release 3 or newer (requested release "${release}").`)
+    }
+
+    const [workspace, details, roles] = await Promise.all([
+      getWorkspace(release, id),
+      getItemDetails(release, id, team, itemId),
+      getPolicyDetails(release, id, team),
+    ])
+    const { program } = workspace
+    const height = BigInt(workspace.height || '0')
+    const policy = findPolicy(program, team)
+    if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+    const kind: PolicyKind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+    if (kind === 'custom') {
+      return toolError(`Team "${team}" uses a custom policy realm (${policy.path}).`)
+    }
+
+    if (details.vetoedBy) {
+      return toolError(`Proposal #${itemId} was vetoed by ${details.vetoedBy} and cannot be reviewed.`)
+    }
+    if (details.settled) {
+      return toolError(`Proposal #${itemId} is already settled.`)
+    }
+    if (details.reservation.status !== 'reserved') {
+      return toolError(`Request #${itemId} on team "${team}" is ${details.reservation.status}, not pending.`)
+    }
+    const deadline = BigInt(details.reservation.deadline)
+    if (details.reservation.canExpire || (height > 0n && height >= deadline)) {
+      return toolError(
+        `Request #${itemId} passed its deadline at block ${details.reservation.deadline}${height > 0n ? ` (current height is ${workspace.height})` : ''}. Expire it instead.`,
+      )
+    }
+    if (
+      policy.frozen &&
+      (args.action === 'approve' || args.action === 'approve_partial' || args.action === 'settle')
+    ) {
+      return toolError(
+        `Team "${team}" is frozen; requests cannot be ${args.action === 'settle' ? 'settled' : 'approved'} until it is unfrozen.`,
+      )
+    }
+
+    if (kind === 'optimistic' && args.action !== 'veto' && args.action !== 'settle') {
+      return toolError(`Optimistic team "${team}" supports actions "veto" or "settle" (got "${args.action}").`)
+    }
+    if (kind !== 'optimistic' && (args.action === 'veto' || args.action === 'settle')) {
+      return toolError(`Team "${team}" (${kind}) does not support action "${args.action}".`)
+    }
+    if (args.action === 'approve_partial' && kind !== 'reimbursements' && kind !== 'escalation') {
+      return toolError('Partial approval is only supported on release 5 reimbursements or escalation teams.')
+    }
+
+    const trimmedCaller = args.caller?.trim()
+    const validCaller = trimmedCaller && isAddress(trimmedCaller) ? trimmedCaller : undefined
+
+    if (kind === 'escalation' && args.action === 'approve_partial' && (details.tier ?? 1) === 3) {
+      if (validCaller && validCaller !== roles.financeOfficer) {
+        return toolError(
+          `Only the finance officer${roles.financeOfficer ? ` (${roles.financeOfficer})` : ''} can partially approve tier 3 requests.`,
+        )
+      }
+      if (details.financeVote) {
+        return toolError(
+          `Finance officer already voted on tier 3 request #${itemId}; partial approval is only available before the finance officer votes.`,
+        )
+      }
+    }
+
+    if (validCaller && args.action !== 'settle') {
+      if (kind === 'escalation' && details.financeVoter && details.financeVoter === validCaller) {
+        return toolError(`Caller ${validCaller} already voted on request #${itemId}.`)
+      }
+      const eligibility = checkReviewEligibility(
+        release,
+        kind,
+        { ...policy, lane: team },
+        roles,
+        details,
+        validCaller,
+        height,
+      )
+      if (!eligibility.eligible) {
+        if (eligibility.blockedReason) {
+          return toolError(
+            `Caller ${validCaller} cannot ${args.action} request #${itemId} on team "${team}": ${eligibility.blockedReason}`,
+          )
+        }
+        const tier = details.tier ?? 1
+        const roleHint =
+          kind === 'optimistic'
+            ? `not a guardian for optimistic team "${team}"`
+            : kind === 'maintenance'
+              ? `not a registered reviewer for team "${team}"`
+              : kind === 'reimbursements'
+                ? `not the finance officer for team "${team}"`
+                : tier === 1
+                  ? `not the petty approver for tier 1 requests on team "${team}"`
+                  : tier === 2
+                    ? `not the finance officer for tier 2 requests on team "${team}"`
+                    : `not the finance officer or a registered reviewer for tier 3 requests on team "${team}"`
+        return toolError(`Caller ${validCaller} is ${roleHint}.`)
+      }
+      if (!eligibility.actions.includes(args.action)) {
+        return toolError(
+          `Caller ${validCaller} (${eligibility.roleLabel}) cannot perform "${args.action}" on request #${itemId} on team "${team}" (allowed: ${eligibility.actions.join(', ')}).`,
+        )
+      }
+    }
+
+    const multiAsset = hasMultiAsset(release)
+    const providedEvidence = args.evidence?.trim().toLowerCase()
+    const commitment = details.evidence.toLowerCase()
+    if (providedEvidence) {
+      if (!hex64Pattern.test(providedEvidence)) {
+        return toolError('evidence must be a 64-character lowercase hex SHA-256 commitment.')
+      }
+      if (commitment && providedEvidence !== commitment) {
+        return toolError('Provided evidence commitment does not match the on-chain commitment for this item.')
+      }
+    }
+    const evidenceValue = providedEvidence || commitment
+
+    let call: Call
+    let paramNames: string[]
+
+    if (kind === 'optimistic') {
+      const challengeEnd = BigInt(details.challengeEnd ?? '0')
+      if (args.action === 'veto') {
+        if (challengeEnd > 0n && height > 0n && height >= challengeEnd) {
+          return toolError(
+            `Challenge window ended at block ${details.challengeEnd} (current height is ${workspace.height}); proposal #${itemId} can no longer be vetoed.`,
+          )
+        }
+        const reason = validateMemo(args.reason ?? '', 'Reason')
+        if (release === '5') {
+          call = {
+            realm: policy.path,
+            method: 'Veto',
+            args: [program.id, team, itemId, reason],
+            release,
+            program: program.id,
+          }
+        } else {
+          call = vetoProposal(program, details.reservation).prepare([reason])
+        }
+        paramNames = multiAsset ? ['programID', 'lane', 'itemID', 'reason'] : ['programID', 'itemID', 'reason']
+      } else if (args.action === 'settle') {
+        if (challengeEnd === 0n || height === 0n || height < challengeEnd) {
+          return toolError(
+            `Proposal #${itemId} cannot be settled yet: challenge window ends at block ${details.challengeEnd ?? '0'}${height > 0n ? ` (current height is ${workspace.height})` : ''}. Settle opens at block ${details.challengeEnd ?? '0'}.`,
+          )
+        }
+        if (release === '5') {
+          call = {
+            realm: policy.path,
+            method: 'Settle',
+            args: [program.id, team, itemId],
+            release,
+            program: program.id,
+          }
+        } else {
+          call = settleProposal(program, details.reservation).prepare([])
+        }
+        paramNames = multiAsset ? ['programID', 'lane', 'itemID'] : ['programID', 'itemID']
+      } else {
+        return toolError(`Optimistic team "${team}" supports actions "veto" or "settle" (got "${args.action}").`)
+      }
+    } else if (args.action === 'approve_partial') {
+      if (!hasEarmarks(release) || (kind !== 'reimbursements' && kind !== 'escalation')) {
+        return toolError('Partial approval is only supported on release 5 reimbursements or escalation teams.')
+      }
+      if (!evidenceValue) return toolError('No on-chain evidence commitment found for this item.')
+      const approvedAmount = requireAmount(args.approvedAmount ?? '', 'approvedAmount')
+      if (BigInt(approvedAmount) > BigInt(details.reservation.amount)) {
+        return toolError(`approvedAmount (${approvedAmount}) exceeds the reserved amount (${details.reservation.amount}).`)
+      }
+      const reason = validateMemo(
+        args.reason ?? '',
+        'Reason',
+        BigInt(approvedAmount) < BigInt(details.reservation.amount),
+      )
+      const method = kind === 'escalation' ? 'ReviewPartial' : 'DecidePartial'
+      call = {
+        realm: policy.path,
+        method,
+        args: [program.id, team, itemId, evidenceValue, approvedAmount, reason],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'lane', 'itemID', 'evidence', 'amount', 'reason']
+    } else if (args.action === 'approve' || args.action === 'reject') {
+      if (!evidenceValue) return toolError('No on-chain evidence commitment found for this item.')
+      const approve = args.action === 'approve'
+      if (release === '5' || kind === 'escalation') {
+        const method = kind === 'maintenance' ? 'Vote' : kind === 'escalation' ? 'Review' : 'Decide'
+        call = {
+          realm: policy.path,
+          method,
+          args: [program.id, team, itemId, evidenceValue, String(approve)],
+          release,
+          program: program.id,
+        }
+      } else {
+        call = decideItem(program, details.reservation, evidenceValue, approve, kind).prepare([evidenceValue])
+      }
+      paramNames = multiAsset
+        ? ['programID', 'lane', 'itemID', 'evidence', 'approve']
+        : ['programID', 'itemID', 'evidence', 'approve']
+    } else {
+      return toolError(`Team "${team}" (${kind}) does not support action "${args.action}".`)
+    }
+
+    const data = formatUnsignedCall(
+      call,
+      paramNames,
+      args.caller,
+      {
+        team,
+        item: itemId,
+        policyKind: kind,
+        action: args.action,
+      },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned ${call.method} (${args.action}) call for item #${itemId} on "${team}" (${kind}, release ${release}) ` +
+        `in Fund #${id}.` +
+        (kind !== 'optimistic' && !providedEvidence
+          ? ' Verify the receipt with verify_evidence before signing.'
+          : ''),
+      data.signUrl,
+    )
+
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareWithdraw(
+  args: {
+    fund: string
+    team: string
+    item: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const rawTeam = args.team.trim()
+    const isRefund = rawTeam === 'refund'
+    if (isRefund && hasEarmarks(release)) {
+      return toolError('Release 5 uses pro-rata Redeem instead of refund/0 Withdraw. Use prepare_redeem instead.')
+    }
+    const team = isRefund ? 'refund' : requireTeam(rawTeam, release)
+    const rawItem = args.item.trim()
+    const itemId = isRefund
+      ? (isNonNegativeInt64(rawItem) ? rawItem : (() => { throw new Error('Enter item "0" for a refund withdrawal.') })())
+      : requireItemId(rawItem)
+
+    const program = await getProgram(release, id)
+    let extra: Record<string, unknown> = { team, item: itemId }
+    let summaryDetail = ''
+
+    if (!isRefund) {
+      const policy = findPolicy(program, team)
+      if (!policy) {
+        return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+      }
+      if (!policy.registered) {
+        return toolError(`Team "${team}" is not registered yet.`)
+      }
+      let details: Awaited<ReturnType<typeof getItemDetails>>
+      try {
+        details = await getItemDetails(release, id, team, itemId)
+      } catch (error) {
+        if (error instanceof OnyxError && error.status === 404) {
+          return toolError(
+            error.message.includes('pruned')
+              ? error.message
+              : `Request #${itemId} on team "${team}" in Fund #${id} does not exist.`,
+          )
+        }
+        throw error
+      }
+      const { reservation } = details
+      if (!reservation) {
+        return toolError(`Request #${itemId} on team "${team}" in Fund #${id} does not exist.`)
+      }
+      if (reservation.paid) {
+        return toolError(`Claim #${itemId} on team "${team}" in Fund #${id} has already been paid.`)
+      }
+      if (reservation.status !== 'approved') {
+        return toolError(
+          `Request #${itemId} on team "${team}" is ${reservation.status}, not approved, so it cannot be withdrawn.`,
+        )
+      }
+      const trimmedCaller = args.caller?.trim()
+      if (trimmedCaller && isAddress(trimmedCaller) && trimmedCaller !== reservation.recipient) {
+        return toolError(
+          `Claim #${itemId} on team "${team}" is payable only to its recipient (${reservation.recipient}), not ${trimmedCaller}.`,
+        )
+      }
+      const asset = programDenom(program) ?? 'ugnot'
+      extra = {
+        team,
+        item: itemId,
+        amount: reservation.amount,
+        recipient: reservation.recipient,
+        asset,
+      }
+      summaryDetail = `: ${readableAmount(reservation.amount, programUnit(program))} to ${reservation.recipient}`
+    }
+
+    const call = treasuryAction(
+      program,
+      'Withdraw approved claim',
+      `Withdraw approved claim #${itemId} from ${team} in Fund #${id}.`,
+      'Withdraw',
+      [program.id, team, itemId],
+    ).prepare([])
+    const data = formatUnsignedCall(
+      call,
+      ['programID', 'lane', 'itemID'],
+      args.caller,
+      extra,
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned Withdraw call for Fund #${id} (release ${release}), ${team} #${itemId}${summaryDetail}.`,
+      data.signUrl,
+    )
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareRedeem(
+  args: {
+    fund: string
+    earmark?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasEarmarks(release)) {
+      return toolError(
+        `Redeem needs release 5 (requested release "${release}"). Use prepare_withdraw with team "refund" and item "0" on earlier releases.`,
+      )
+    }
+    const id = requireProgramId(args.fund)
+    const earmark = args.earmark?.trim() ?? ''
+    if (earmark && !isPolicyLane(earmark, '5')) {
+      return toolError(`"${earmark}" is not a valid earmark team name for release 5.`)
+    }
+    const program = await getProgram('5', id)
+    const policy = earmark ? findPolicy(program, earmark) : undefined
+    if (earmark && !policy) {
+      return toolError(`Team "${earmark}" does not exist in Fund #${id}.`)
+    }
+
+    const bucketView = earmark ? policy!.earmark : program.general
+    const bucket = earmark || 'general'
+    const bucketLabel = earmark ? `earmark "${earmark}"` : 'general fund'
+    const earlyExitEligible = Boolean(
+      earmark &&
+        program.status !== 'closed' &&
+        (policy!.retired || isExitWindowOpen(policy!, program.status)),
+    )
+
+    if (earlyExitEligible && BigInt(bucketView?.balance.reserved ?? '0') > 0n) {
+      return toolError(
+        `Cannot redeem from ${bucketLabel} in Fund #${id} yet: ${bucketView!.balance.reserved} is still reserved. Open holds must finish before an early exit.`,
+      )
+    }
+
+    if (!bucketView || !bucketView.redeemable) {
+      if (!earmark) {
+        if (program.status !== 'closed') {
+          return toolError(
+            `The general fund in Fund #${id} is not redeemable while the fund is "${program.status}". It becomes redeemable after the fund is closed (FinalizeClose).`,
+          )
+        }
+        return toolError(`The general fund in Fund #${id} has no refundable balance left to redeem.`)
+      }
+      if (program.status === 'closed' || earlyExitEligible) {
+        return toolError(`Earmark "${earmark}" in Fund #${id} has no refundable balance left to redeem.`)
+      }
+      return toolError(
+        `Earmark "${earmark}" in Fund #${id} is not redeemable right now. Earmarks become redeemable when the fund is closed, the team is retired, or a cap-change exit window is open.`,
+      )
+    }
+
+    const trimmedCaller = args.caller?.trim()
+    let estimate: string | undefined
+    if (trimmedCaller && isAddress(trimmedCaller)) {
+      const receipt = await getDonor(id, trimmedCaller)
+      const stake = receipt.stakes.find((s) => s.earmark === earmark)
+      if (!stake || BigInt(stake.contributed) === 0n) {
+        if (stake && BigInt(stake.redeemed) > 0n) {
+          return toolError(
+            `Caller ${trimmedCaller} has no live stake left in ${bucketLabel} of Fund #${id} (already redeemed ${stake.redeemed}).`,
+          )
+        }
+        return toolError(
+          `Caller ${trimmedCaller} has no live stake in ${bucketLabel} of Fund #${id}. Call get_donor_receipt to check your stakes.`,
+        )
+      }
+      if (program.status !== 'closed' && BigInt(stake.estimate) === 0n) {
+        return toolError(
+          `Caller ${trimmedCaller} has nothing to redeem right now from ${bucketLabel} in Fund #${id} (estimated payout is 0).`,
+        )
+      }
+      estimate = stake.estimate
+    }
+
+    const call: Call = {
+      realm: realms('5').treasury,
+      method: 'Redeem',
+      args: [program.id, earmark],
+      release: '5',
+      program: program.id,
+    }
+    const data = formatUnsignedCall(
+      call,
+      ['programID', 'earmark'],
+      args.caller,
+      {
+        earmark: bucket,
+        ...(estimate !== undefined && { estimate }),
+      },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned Redeem call for Fund #${id} (release 5), bucket "${bucket}"` +
+        (estimate !== undefined ? ` (estimated payout: ${readableAmount(estimate, programUnit(program))}).` : '.'),
+      data.signUrl,
+    )
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareKeeper(
+  args: {
+    fund: string
+    duty: KeeperDuty
+    team?: string
+    item?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const duty = args.duty
+    if (!KEEPER_DUTIES.includes(duty)) {
+      return toolError(`Choose a valid keeper duty: ${KEEPER_DUTIES.join(', ')}.`)
+    }
+
+    const workspace = await getWorkspace(release, id)
+    const { program } = workspace
+    const height = BigInt(workspace.height || '0')
+    const status = effectiveProgramStatus(program, height)
+    const treasuryRealm = realms(release).treasury
+    const multiAsset = hasMultiAsset(release)
+
+    let call: Call
+    let paramNames: string[]
+    let summaryBase: string
+    const extra: Record<string, unknown> = { duty, height: workspace.height }
+
+    switch (duty) {
+      case 'expire': {
+        if (!args.team?.trim() || !args.item?.trim()) {
+          return toolError('expire requires both team and item.')
+        }
+        const team = requireTeam(args.team, release)
+        const itemId = requireItemId(args.item)
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        const details = await getItemDetails(release, id, team, itemId)
+        const { reservation } = details
+        if (reservation.status !== 'reserved') {
+          return toolError(`Request #${itemId} on team "${team}" is ${reservation.status}, not pending.`)
+        }
+        const deadline = BigInt(reservation.deadline)
+        const due = reservation.canExpire || (height > 0n && height >= deadline)
+        if (!due) {
+          return toolError(`Deadline is block ${reservation.deadline}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'Expire',
+          args: [program.id, team, itemId],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane', 'itemID']
+        extra.team = team
+        extra.item = itemId
+        summaryBase = `Prepared unsigned Expire call for Fund #${id} (release ${release}), team "${team}" item #${itemId}.`
+        break
+      }
+
+      case 'settle': {
+        if (!hasDynamicLanes(release)) {
+          return toolError(`Settle requires release 3 or newer (requested release "${release}").`)
+        }
+        if (!args.team?.trim() || !args.item?.trim()) {
+          return toolError('settle requires both team and item.')
+        }
+        const team = requireTeam(args.team, release)
+        const itemId = requireItemId(args.item)
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        const [details, roles] = await Promise.all([
+          getItemDetails(release, id, team, itemId),
+          getPolicyDetails(release, id, team),
+        ])
+        const kind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+        if (kind !== 'optimistic') {
+          return toolError(`Settle only applies to optimistic teams ("${team}" is ${kind}).`)
+        }
+        if (details.vetoedBy) {
+          return toolError(`Proposal #${itemId} was vetoed by ${details.vetoedBy} and cannot be settled.`)
+        }
+        if (details.settled) {
+          return toolError(`Proposal #${itemId} is already settled.`)
+        }
+        if (details.reservation.status !== 'reserved') {
+          return toolError(`Proposal #${itemId} is ${details.reservation.status}, not pending.`)
+        }
+        if (policy.frozen) {
+          return toolError(`Team "${team}" is frozen; proposals cannot be settled until it is unfrozen.`)
+        }
+        const deadline = BigInt(details.reservation.deadline)
+        if (details.reservation.canExpire || (height > 0n && height >= deadline)) {
+          return toolError(
+            `Proposal #${itemId} passed its deadline at block ${details.reservation.deadline} (current height is ${workspace.height}). Expire it instead.`,
+          )
+        }
+        const challengeEnd = BigInt(details.challengeEnd ?? '0')
+        if (challengeEnd === 0n || height === 0n || height < challengeEnd) {
+          return toolError(`Challenge window ends at block ${details.challengeEnd ?? '0'}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: policy.path,
+          method: 'Settle',
+          args: multiAsset ? [program.id, team, itemId] : [program.id, itemId],
+          release,
+          program: program.id,
+        }
+        paramNames = multiAsset ? ['programID', 'lane', 'itemID'] : ['programID', 'itemID']
+        extra.team = team
+        extra.item = itemId
+        summaryBase = `Prepared unsigned Settle call for Fund #${id} (release ${release}), team "${team}" proposal #${itemId}.`
+        break
+      }
+
+      case 'resolve_deadlock': {
+        if (!hasDynamicLanes(release)) {
+          return toolError(`ResolveDeadlock requires release 3 or newer (requested release "${release}").`)
+        }
+        if (!args.team?.trim() || !args.item?.trim()) {
+          return toolError('resolve_deadlock requires both team and item.')
+        }
+        const team = requireTeam(args.team, release)
+        const itemId = requireItemId(args.item)
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        const [details, roles] = await Promise.all([
+          getItemDetails(release, id, team, itemId),
+          getPolicyDetails(release, id, team),
+        ])
+        const kind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+        if (kind !== 'maintenance' && kind !== 'escalation') {
+          return toolError(`ResolveDeadlock only applies to maintenance or escalation teams ("${team}" is ${kind}).`)
+        }
+        if (details.reservation.status !== 'reserved') {
+          return toolError(`Request #${itemId} on team "${team}" is ${details.reservation.status}, not pending.`)
+        }
+        const deadline = BigInt(details.reservation.deadline)
+        if (details.reservation.canExpire || (height > 0n && height >= deadline)) {
+          return toolError(
+            `Request #${itemId} reached its deadline at block ${details.reservation.deadline} (current height is ${workspace.height}). Expire it instead.`,
+          )
+        }
+        if (kind === 'escalation' && details.tier !== 3) {
+          return toolError(`Only tier 3 escalation requests can deadlock (request #${itemId} is tier ${details.tier ?? 1}).`)
+        }
+        if (!isItemDeadlocked(kind, roles, details)) {
+          return toolError(`Request #${itemId} on team "${team}" can still reach quorum and is not deadlocked.`)
+        }
+        call = {
+          realm: policy.path,
+          method: 'ResolveDeadlock',
+          args: multiAsset ? [program.id, team, itemId] : [program.id, itemId],
+          release,
+          program: program.id,
+        }
+        paramNames = multiAsset ? ['programID', 'lane', 'itemID'] : ['programID', 'itemID']
+        extra.team = team
+        extra.item = itemId
+        summaryBase = `Prepared unsigned ResolveDeadlock call for Fund #${id} (release ${release}), team "${team}" item #${itemId}.`
+        break
+      }
+
+      case 'execute_caps': {
+        if (!hasMultiAsset(release)) {
+          return toolError(`ExecutePolicyCaps requires release 4 or 5 (requested release "${release}").`)
+        }
+        if (!args.team?.trim()) return toolError('execute_caps requires team.')
+        const team = requireTeam(args.team, release)
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        if (status !== 'active') {
+          return toolError(`Fund #${id} is ${status}; queued cap changes require an active fund.`)
+        }
+        if (policy.retired) {
+          return toolError(`Team "${team}" is retired and cannot apply cap changes.`)
+        }
+        if (!policy.pendingCapsETA || policy.pendingCapsETA === '0') {
+          return toolError(`No limit change is queued for team "${team}".`)
+        }
+        const eta = BigInt(policy.pendingCapsETA)
+        if (height === 0n || height < eta) {
+          return toolError(`Limit change is timelocked until block ${policy.pendingCapsETA}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'ExecutePolicyCaps',
+          args: [program.id, team],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane']
+        extra.team = team
+        summaryBase = hasEarmarks(release)
+          ? `Prepared unsigned ExecutePolicyCaps call for Fund #${id} (release ${release}), team "${team}" to apply the new limits and unpause the team.`
+          : `Prepared unsigned ExecutePolicyCaps call for Fund #${id} (release ${release}), team "${team}".`
+        break
+      }
+
+      case 'execute_unfreeze': {
+        if (!hasEarmarks(release)) {
+          return toolError(`ExecuteUnfreezeLane requires release 5 (requested release "${release}").`)
+        }
+        if (!args.team?.trim()) return toolError('execute_unfreeze requires team.')
+        const team = requireTeam(args.team, '5')
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        if (status !== 'active' && status !== 'issuance_closed') {
+          return toolError(`Fund #${id} is ${status}; unfreezing requires an active or issuance-closed fund.`)
+        }
+        if (!policy.frozen) {
+          return toolError(`Team "${team}" is not frozen.`)
+        }
+        if (!policy.pendingUnfreezeETA || policy.pendingUnfreezeETA === '0') {
+          return toolError(`No unfreeze is queued for team "${team}".`)
+        }
+        const eta = BigInt(policy.pendingUnfreezeETA)
+        if (height === 0n || height < eta) {
+          return toolError(`Unfreeze is timelocked until block ${policy.pendingUnfreezeETA}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'ExecuteUnfreezeLane',
+          args: [program.id, team],
+          release: '5',
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane']
+        extra.team = team
+        summaryBase = `Prepared unsigned ExecuteUnfreezeLane call for Fund #${id} (release 5), team "${team}".`
+        break
+      }
+
+      case 'execute_add_policy': {
+        if (!hasEarmarks(release)) {
+          return toolError(`ExecuteAddPolicy requires release 5 (requested release "${release}").`)
+        }
+        if (!args.team?.trim()) return toolError('execute_add_policy requires team.')
+        const team = requireTeam(args.team, '5')
+        if (status !== 'active') {
+          return toolError(`Fund #${id} is ${status}; adding a queued team requires an active fund.`)
+        }
+        const pending = (program.pendingPolicies ?? []).find((p) => p.lane === team)
+        if (!pending) {
+          return toolError(`No queued team addition found for "${team}" in Fund #${id}.`)
+        }
+        const eta = BigInt(pending.eta)
+        if (height === 0n || height < eta) {
+          return toolError(`Adding team "${team}" is timelocked until block ${pending.eta}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'ExecuteAddPolicy',
+          args: [program.id, team],
+          release: '5',
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane']
+        extra.team = team
+        summaryBase = `Prepared unsigned ExecuteAddPolicy call for Fund #${id} (release 5), team "${team}".`
+        break
+      }
+
+      case 'execute_reserve_floor': {
+        if (!hasMultiAsset(release)) {
+          return toolError(`ExecuteReserveFloor requires release 4 or 5 (requested release "${release}").`)
+        }
+        if (status !== 'active') {
+          return toolError(`Fund #${id} is ${status}; reserve floor changes require an active fund.`)
+        }
+        if (!program.pendingFloorETA || program.pendingFloorETA === '0') {
+          return toolError(`No reserve floor change is queued for Fund #${id}.`)
+        }
+        const eta = BigInt(program.pendingFloorETA)
+        if (height === 0n || height < eta) {
+          return toolError(`Reserve floor change is timelocked until block ${program.pendingFloorETA}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'ExecuteReserveFloor',
+          args: [program.id],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID']
+        summaryBase = `Prepared unsigned ExecuteReserveFloor call for Fund #${id} (release ${release}).`
+        break
+      }
+
+      case 'execute_limits': {
+        if (!hasEarmarks(release)) {
+          return toolError(`ExecuteLimits requires release 5 (requested release "${release}").`)
+        }
+        if (!args.team?.trim()) return toolError('execute_limits requires team.')
+        const team = requireTeam(args.team, '5')
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        const roles = await getPolicyDetails('5', id, team)
+        if (roles.kind !== 'escalation' || !roles.limits) {
+          return toolError(`ExecuteLimits only applies to escalation teams ("${team}" is ${roles.kind ?? 'unknown'}).`)
+        }
+        if (!roles.limits.pendingETA || roles.limits.pendingETA === '0') {
+          return toolError(`No tier limit change is queued for team "${team}".`)
+        }
+        if (roles.limits.pendingBy && roles.limits.pendingBy !== program.sponsor) {
+          return toolError(
+            `Pending tier limits for team "${team}" were queued by a previous sponsor (${roles.limits.pendingBy}) and cannot be executed; only the current sponsor (${program.sponsor}) can cancel them.`,
+          )
+        }
+        const eta = BigInt(roles.limits.pendingETA)
+        if (height === 0n || height < eta) {
+          return toolError(`Tier limit change is timelocked until block ${roles.limits.pendingETA}; current height is ${workspace.height}.`)
+        }
+        call = {
+          realm: policy.path,
+          method: 'ExecuteLimits',
+          args: [program.id, team],
+          release: '5',
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane']
+        extra.team = team
+        summaryBase = `Prepared unsigned ExecuteLimits call for Fund #${id} (release 5), team "${team}".`
+        break
+      }
+
+      case 'finalize_close': {
+        if (status === 'closed') {
+          return toolError(`Fund #${id} is already closed.`)
+        }
+        if (status !== 'issuance_closed') {
+          return toolError(
+            status === 'active'
+              ? `Fund #${id} is still active until block ${program.issueEndHeight}; current height is ${workspace.height}. Close issuance or wait for the issuance window to end first.`
+              : `Fund #${id} is ${status} and cannot be finalized.`,
+          )
+        }
+        if (program.activeReservations !== '0') {
+          return toolError(
+            `Fund #${id} still has ${program.activeReservations} active reservation(s) that must finish before finalization.`,
+          )
+        }
+        call = {
+          realm: treasuryRealm,
+          method: 'FinalizeClose',
+          args: [program.id],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID']
+        summaryBase = `Prepared unsigned FinalizeClose call for Fund #${id} (release ${release}).`
+        break
+      }
+    }
+
+    const data = formatUnsignedCall(call, paramNames, args.caller, extra, options.siteUrl)
+    const summary = appendSignLine(summaryBase, data.signUrl)
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareEvidence(args: {
+  content: string
+  nonce?: string
+}): Promise<ToolResult> {
+  try {
+    const content = args.content
+    const bytes = new TextEncoder().encode(content)
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_EVIDENCE_TEXT_BYTES) {
+      return toolError(`Evidence text must be between 1 byte and ${MAX_EVIDENCE_TEXT_BYTES} UTF-8 bytes.`)
+    }
+    const rawNonce = args.nonce?.trim()
+    let nonce: string
+    if (rawNonce) {
+      if (!hex64Pattern.test(rawNonce)) {
+        return toolError('nonce must be 64 lowercase hex characters (32 bytes).')
+      }
+      nonce = rawNonce
+    } else {
+      nonce = generateNonce()
+    }
+    const digest = await proofDigest(new Blob([bytes]), nonce)
+    const reminder =
+      'Keep the exact text and nonce for reviewers so they can run verify_evidence before approving.'
+    const summary =
+      `Prepared salted SHA-256 proof digest for ${bytes.byteLength} UTF-8 bytes: ${digest}. ${reminder}`
+    return toolSuccess(summary, {
+      nonce,
+      proofDigest: digest,
+      byteLength: bytes.byteLength,
+      reminder,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export type GnokeyRunResult = {
+  exitCode: number
+  stdout: string
+  stderr: string
+}
+
+export type GnokeyRunner = (
+  bin: string,
+  args: string[],
+  stdinText: string,
+) => Promise<GnokeyRunResult>
+
+export type SignerConfig = {
+  agentKey: string
+  passwordFile?: string
+  gnokeyBin?: string
+  gnokeyHome?: string
+  rpcUrl?: string
+  runner?: GnokeyRunner
+}
+
+function defaultGnokeyRunner(bin: string, args: string[], stdinText: string): Promise<GnokeyRunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        child.kill('SIGTERM')
+        reject(new Error('gnokey timed out after 30 seconds.'))
+      }
+    }, 30_000)
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+    })
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ exitCode: code ?? 1, stdout, stderr })
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.write(stdinText)
+    child.stdin.end()
+  })
+}
+
+function redactSecret(text: string, secret: string): string {
+  if (!secret) return text
+  return text.replaceAll(secret, '[REDACTED]')
+}
+
+function extractTxHash(output: string): string | null {
+  const match = /\b(?:0x)?([a-fA-F0-9]{64})\b/.exec(output)
+  return match ? match[1].toLowerCase() : null
+}
+
+function buildGnokeyArgv(
+  params: {
+    realm: string
+    method: string
+    args: string[]
+    send?: string
+    simulate: 'only' | 'test'
+    agentKey: string
+    rpcUrl: string
+    gnokeyHome?: string
+  },
+): string[] {
+  const { gasFee, gasWanted, maxDeposit } = gasForCall(params.method)
+  return [
+    'maketx',
+    'call',
+    ...(params.gnokeyHome ? ['-home', params.gnokeyHome] : []),
+    '-remote',
+    params.rpcUrl,
+    '-chainid',
+    CHAIN_ID,
+    '-pkgpath',
+    params.realm,
+    '-func',
+    params.method,
+    ...params.args.flatMap((arg) => ['-args', arg]),
+    '-gas-fee',
+    `${gasFee}ugnot`,
+    '-gas-wanted',
+    String(gasWanted),
+    '-max-deposit',
+    maxDeposit,
+    ...(params.send ? ['-send', params.send] : []),
+    '-broadcast=true',
+    '-simulate',
+    params.simulate,
+    '-insecure-password-stdin',
+    params.agentKey,
+  ]
+}
+
+/** Every treasury and policy realm of every Earmarked release: the only realms the agent key may call. */
+function earmarkedRealmPaths(): Set<string> {
+  const paths = new Set<string>()
+  for (const release of RELEASES) {
+    for (const path of Object.values(realms(release))) if (path) paths.add(path)
+  }
+  return paths
+}
+
+export async function handleSignAndBroadcast(
+  args: {
+    realm: string
+    method: string
+    args: string[]
+    amount?: string
+    denom?: string
+    confirm?: boolean
+  },
+  config: SignerConfig,
+): Promise<ToolResult> {
+  try {
+    const agentKey = config.agentKey.trim()
+    if (!agentKey || !keyNamePattern.test(agentKey)) {
+      return toolError('EARMARKED_AGENT_KEY must name a valid local gnokey key.')
+    }
+    const realm = args.realm.trim()
+    if (!isOnyxRealmPath(realm)) {
+      return toolError('Enter a valid Onyx realm path (gno.land/r/...).')
+    }
+    if (!earmarkedRealmPaths().has(realm)) {
+      return toolError('The agent signer only calls Earmarked realms. Use a prepare_* tool to build the call.')
+    }
+    const method = args.method.trim()
+    if (!methodPattern.test(method)) {
+      return toolError('Enter a valid exported Gno function name.')
+    }
+
+    let send: string | undefined
+    if (args.amount !== undefined && args.amount.trim() !== '') {
+      const amount = requireAmount(args.amount)
+      const denom = args.denom?.trim() || 'ugnot'
+      if (!isBankDenom(denom) || denom.startsWith('grc20:')) {
+        return toolError('Attached coins must use a valid bank denom (for example, ugnot).')
+      }
+      send = `${amount}${denom}`
+    }
+
+    const passwordFile = config.passwordFile?.trim()
+    if (!passwordFile) {
+      return toolError(
+        'Set EARMARKED_AGENT_PASSWORD_FILE to a readable file containing the gnokey key password.',
+      )
+    }
+    let password: string
+    try {
+      const raw = await readFile(passwordFile, 'utf8')
+      password = raw.replace(/\r?\n$/, '')
+    } catch {
+      return toolError('Could not read EARMARKED_AGENT_PASSWORD_FILE.')
+    }
+
+    const bin = config.gnokeyBin?.trim() || 'gnokey'
+    const rpcUrl = config.rpcUrl?.trim() || RPC_URL
+    const runner = config.runner ?? defaultGnokeyRunner
+    const stdinText = `${password}\n`
+
+    const simArgv = buildGnokeyArgv({
+      realm,
+      method,
+      args: args.args,
+      send,
+      simulate: 'only',
+      agentKey,
+      rpcUrl,
+      gnokeyHome: config.gnokeyHome,
+    })
+
+    const simResult = await runner(bin, simArgv, stdinText)
+    const simulation = {
+      exitCode: simResult.exitCode,
+      stdout: redactSecret(simResult.stdout.trim(), password),
+      stderr: redactSecret(simResult.stderr.trim(), password),
+    }
+
+    if (simResult.exitCode !== 0) {
+      return toolError(
+        `Simulation failed for ${realm}.${method} (exit ${simResult.exitCode}). Transaction was not broadcast.\n` +
+          (simulation.stderr || simulation.stdout || 'No output from gnokey.'),
+      )
+    }
+
+    if (args.confirm !== true) {
+      const summary =
+        `Simulation succeeded for ${realm}.${method} with key "${agentKey}". ` +
+        'Not broadcast because confirm is not true. Re-run with confirm: true to broadcast.'
+      return toolSuccess(summary, {
+        simulated: true,
+        broadcasted: false,
+        agentKey,
+        realm,
+        method,
+        args: args.args,
+        ...(send && { send }),
+        simulation,
+      })
+    }
+
+    const broadcastArgv = buildGnokeyArgv({
+      realm,
+      method,
+      args: args.args,
+      send,
+      simulate: 'test',
+      agentKey,
+      rpcUrl,
+      gnokeyHome: config.gnokeyHome,
+    })
+    const castResult = await runner(bin, broadcastArgv, stdinText)
+    const broadcast = {
+      exitCode: castResult.exitCode,
+      stdout: redactSecret(castResult.stdout.trim(), password),
+      stderr: redactSecret(castResult.stderr.trim(), password),
+    }
+    if (castResult.exitCode !== 0) {
+      return toolError(
+        `Broadcast failed for ${realm}.${method} (exit ${castResult.exitCode}).\n` +
+          (broadcast.stderr || broadcast.stdout || 'No output from gnokey.'),
+      )
+    }
+    const txHash = extractTxHash(`${broadcast.stdout}\n${broadcast.stderr}`)
+    const summary =
+      `Broadcasted ${realm}.${method} with key "${agentKey}" on ${CHAIN_ID}` +
+      (txHash ? ` (tx ${txHash}).` : '.')
+    return toolSuccess(summary, {
+      simulated: true,
+      broadcasted: true,
+      txHash,
+      agentKey,
+      realm,
+      method,
+      args: args.args,
+      ...(send && { send }),
+      simulation,
+      broadcast,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}

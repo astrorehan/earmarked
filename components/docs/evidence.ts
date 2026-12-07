@@ -1,15 +1,46 @@
 // Recorded facts the docs cite: deployed packages, Onyx transactions and measured results. Every figure and hash here
 // comes from docs/ONYX.md, docs/release-verification.md or docs/local-qa.md; tests/docs.test.ts checks the hashes.
-import { CHAIN_ID, EXPLORER_URL, REPO_URL, RPC_URL, explorerPath, realms, transactionLink, V3_DEMO } from '@/lib/budget'
+import {
+  CHAIN_ID, EXPLORER_URL, REPO_URL, RPC_URL, V3_DEMO,
+  explorerPath, hasEarmarks, realms, transactionLink, type Release,
+} from '@/lib/budget'
 
-export const DEPLOYER = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
-export const PACKAGE_NAMESPACE = `gno.land/p/${DEPLOYER}/shared_budget`
-export const REALM_NAMESPACE = `gno.land/r/${DEPLOYER}/shared_budget`
+export const LEGACY_DEPLOYER = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+export const RELEASE5_DEPLOYER = 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6'
+
+/** Historical deployer for releases 1–4; use `deployerForRelease` for release-aware links. */
+export const DEPLOYER = LEGACY_DEPLOYER
+
+export function deployerForRelease(release: Release): string {
+  return hasEarmarks(release) ? RELEASE5_DEPLOYER : LEGACY_DEPLOYER
+}
+
+export function packageNamespace(release: Release): string {
+  return hasEarmarks(release)
+    ? `gno.land/p/${RELEASE5_DEPLOYER}/earmarked`
+    : `gno.land/p/${LEGACY_DEPLOYER}/shared_budget`
+}
+
+export function realmNamespace(release: Release): string {
+  return hasEarmarks(release)
+    ? `gno.land/r/${RELEASE5_DEPLOYER}/earmarked`
+    : `gno.land/r/${LEGACY_DEPLOYER}/shared_budget`
+}
+
+/** Historical namespaces for releases 1–4. */
+export const PACKAGE_NAMESPACE = packageNamespace('4')
+export const REALM_NAMESPACE = realmNamespace('4')
+
+/** Release 5 namespaces under the new earmarked deployer. */
+export const PACKAGE_NAMESPACE_V5 = packageNamespace('5')
+export const REALM_NAMESPACE_V5 = realmNamespace('5')
 
 export const V3 = realms('3')
 export const V4 = realms('4')
+export const V5 = realms('5')
 export const V4_REIMBURSEMENTS_V5 = `${REALM_NAMESPACE}/reimbursements/v5`
 export const BUDGET_V3 = `${PACKAGE_NAMESPACE}/budget/v3`
+export const BUDGET_V4 = `${PACKAGE_NAMESPACE_V5}/budget/v4`
 
 /** The deployed source snapshots, matched file by file with `vm/qfile` on 3 December 2026. */
 export const SNAPSHOTS = {
@@ -25,6 +56,42 @@ export type RecordedTx = { block: string; hash: string }
 
 /** A link to the raw Onyx receipt, labelled with its block. */
 export const txLink = (tx: RecordedTx) => `[${tx.block}](${transactionLink(tx.hash)})`
+
+/** The release 5 contract suite as deployed on Onyx on 7 December 2026 (blocks 1,670,512 to 1,670,597). */
+export const V5_PACKAGES: { name: string; path: string; kind: string; deploy: RecordedTx }[] = [
+  {
+    name: 'Budget v4', path: BUDGET_V4, kind: 'Pure package',
+    deploy: { block: '1,670,512', hash: 'c2085b7c572c28361c5e7e8e567d8bf7789d39075bc4374cc823a54d5a715c55' },
+  },
+  {
+    name: 'Treasury v5', path: V5.treasury, kind: 'Realm',
+    deploy: { block: '1,670,526', hash: '1c60b5a98c629527dc2cdbb3f4a4470bcca1928fa7ae182159b9b5f9ce152f35' },
+  },
+  {
+    name: 'Maintenance v5', path: V5.maintenance, kind: 'Policy realm',
+    deploy: { block: '1,670,535', hash: '81c16510c60a388ae37629b15554f7bc399e328d89f0ebeea7499dde01ced43c' },
+  },
+  {
+    name: 'Reimbursements v5', path: V5.reimbursements, kind: 'Policy realm',
+    deploy: { block: '1,670,544', hash: '792db2667724d45227da4adfb4bce4e31882452ab932bb9ea25778e0da804af0' },
+  },
+  {
+    name: 'Optimistic v5', path: V5.optimistic, kind: 'Policy realm',
+    deploy: { block: '1,670,560', hash: 'f4cde3033dfbd5ea6df420e43ff62e67c5641ddaa207615e2ce8d892b7ef9b57' },
+  },
+  {
+    name: 'Escalation v5', path: V5.escalation, kind: 'Policy realm',
+    deploy: { block: '1,670,572', hash: '58e2449b71df5cb4aacc336ce8a33532903dbc87ed81a5b7c7746be3a5cbad1c' },
+  },
+  {
+    name: 'Custom Policy v5', path: `${REALM_NAMESPACE_V5}/custom_policy/v5`, kind: 'Example realm',
+    deploy: { block: '1,670,584', hash: 'eb8a18a26e231ef14152834ac9b611ec92f20a202e6ffde82a8a9c1ac524561f' },
+  },
+  {
+    name: 'DAO Sponsor v5', path: `${REALM_NAMESPACE_V5}/dao_sponsor/v5`, kind: 'Example realm',
+    deploy: { block: '1,670,597', hash: '71c47a8d2804d24067ac6167d54075aea306a601041dcf333a0db293be3165a3' },
+  },
+]
 
 /** The v4 suite as deployed on Onyx, with the block and transaction of each deployment. */
 export const V4_PACKAGES: { name: string; path: string; kind: string; deploy: RecordedTx }[] = [
@@ -113,6 +180,40 @@ export const RECORDED = {
     { block: '1,562,818', hash: 'e70b2f354c25f3fe77c3915756dc8d62c963eb33ea2b7a22612b2bb14cd0d1ec' },
     { block: '1,562,819', hash: '8950de0a17abb25bb9831fae70f141adba35f65081e9325bfb9ead24f09d6be5' },
   ],
+  // Release 5 Program A (Fund #1, settled showcase).
+  v5DecidePartial: [
+    { block: '1,670,625', hash: '8686415401919d6d6094334469d7211f82df6b1fe3ca38633b4db41407955bc7' },
+    { block: '1,670,626', hash: '08845babe9a0aecd2f04d4b685c0ddc78ef2d0a7b92f851f998f20e60360407a' },
+    { block: '1,670,627', hash: '707e9092cdfe126747fc59ed78d48ffb84d02db2a395c3648a8a8d2a60f8403d' },
+  ],
+  v5EscalationTier3: [
+    { block: '1,670,630', hash: '343b9b71f80fe239062de45e9f800e9095ced62e57a7b4b7dc39ed5893df8b90' },
+    { block: '1,670,631', hash: 'ad86533a2f0a2de576f433414e5a01e64e3a4a4f180998484d51687f30cc0f3d' },
+    { block: '1,670,632', hash: 'd0f7250d6e1f74cb7636073f363901c967f39e5a0d9f6c76ccb235bf74480cce' },
+    { block: '1,670,633', hash: 'e7a51ca1b1ba9b644f3b5e232067c0123f8f478bfb026c889fe3a0ec50eb9acc' },
+  ],
+  v5FreezeUnfreeze: [
+    { block: '1,670,636', hash: '53269dff7268d0303ed39e5fd285609308b85d4cf9872a28659a17274ea23a23' },
+    { block: '1,670,638', hash: 'd62d985e719d89e7fd4e586ad3bd9d682884e37fd05dc05ec6266ae54d692992' },
+    { block: '1,670,644', hash: '11150c9ca014f17fdeefb3cc882c3962f0733e44ad0e40c4724a8e8c0b3ca57f' },
+  ],
+  v5Redeem: [
+    { block: '1,670,645', hash: '1e1afba664f2ab3c35f3fd84ad82dadfc5b8fc91a612d90f04ab1e677d8ec772' },
+    { block: '1,670,646', hash: '957f7ded75aa5950361c63e7a410e0fe1e5c6c95f650d7c54e9c92a2f9c6463d' },
+    { block: '1,670,647', hash: '731678947f11291be38f83d11920baf514279a03207b576c7e35c6272cc01a05' },
+    { block: '1,670,648', hash: '128cf5dff7d6951e968dc51c745f250eeda54a5e3feea1774889671c9b4ea0e7' },
+  ],
+  // Release 5 Program B (Fund #2, live active showcase, agent team).
+  v5AgentSettled: [
+    { block: '1,670,687', hash: '88cb4c6db97a6f0209448c13101b999ea9c4c7edd6ffa39bacb15bc5a5f1deaf' },
+    { block: '1,670,719', hash: 'dd514692f84308484f4c2bc7bd767f73f7de5ab26ae85dd189c1379588706262' },
+    { block: '1,670,720', hash: '592588aad8e983ab3a8bdca70955aa659d5861a082ba0213a7337e02284de8cd' },
+  ],
+  v5AgentVetoed: [
+    { block: '1,670,689', hash: '9000fc6bbbad30f19e3b296a14db64c1eec68ca93c59349c13ec700cfd285b9d' },
+    { block: '1,670,690', hash: 'c0c36141b1318c3833a1e6a3b129f212840146ef7ec2e2363314a1d6b797bcfd' },
+  ],
+  v5AgentOpen: { block: '1,670,721', hash: '608ee251abe40e7e6f7f26f86b31bbba20ca31caca35cbb7f008697807ee7b2d' },
 } satisfies Record<string, RecordedTx | RecordedTx[]>
 
 /** Read-only spending checks rendered by the v4 Treasury realm itself, at `:program/check/<lane>/<amount>`. */
@@ -121,12 +222,25 @@ export const LIVE_CHECKS = {
   emergency: explorerPath(V4.treasury, '1/check/emergency/150000'),
 }
 
+/** Read-only spending checks rendered by the live v5 Treasury realm on Program B (Fund #2). */
+export const LIVE_CHECKS_V5 = {
+  earmarkedElsewhere: explorerPath(V5.treasury, '2/check/maintenance/300000'),
+  reserveFloor: explorerPath(V5.treasury, '2/check/maintenance/150000'),
+  reimbursementsPass: explorerPath(V5.treasury, '2/check/reimbursements/300000'),
+  emergencyPass: explorerPath(V5.treasury, '2/check/emergency/150000'),
+  agentItemCap: explorerPath(V5.treasury, '2/check/agent/80000'),
+}
+
 export const LEDGERS = {
   v3Program1: explorerPath(V3.treasury, '1'),
   v3Program2: explorerPath(V3.treasury, '2'),
   v4Program1: explorerPath(V4.treasury, '1'),
   v4Program2: explorerPath(V4.treasury, '2'),
   v4Program3: explorerPath(V4.treasury, '3'),
+  v5Directory: explorerPath(V5.treasury),
+  v5Program1: explorerPath(V5.treasury, '1'),
+  v5Program2: explorerPath(V5.treasury, '2'),
+  v5Program2Agent: explorerPath(V5.optimistic, '2/agent'),
 }
 
 export const NETWORK = { chain: CHAIN_ID, rpc: `${RPC_URL}:443`, explorer: EXPLORER_URL }

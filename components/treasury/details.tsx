@@ -4,19 +4,37 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Amount, CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import {
+  acceptSponsorTransfer,
   addPolicy,
   canFundProgram,
   cancelItem,
+  cancelPendingEscalationLimits,
+  cancelPendingPolicy,
   cancelPendingPolicyCaps,
   cancelPendingReserveFloor,
   configurePolicy,
   decideItem,
+  decidePartialItem,
+  executeAddPolicy,
+  executeEscalationLimits,
   executePolicyCaps,
   executeReserveFloor,
+  executeUnfreezeLane,
+  freezeLane,
   fundProgram,
+  hasOpenEarmarkHolds,
+  isRequestDeadlocked,
+  policyExplorerSuffix,
+  proposeSponsorTransfer,
   pruneClosed,
+  queueAddPolicy,
+  queueEscalationLimits,
   queuePolicyCaps,
   queueReserveFloor,
+  queueUnfreezeLane,
+  resolveDeadlock,
+  retirePolicy,
+  rotateEscalationRoles,
   rotateGuardian,
   rotateReviewer,
   rotateRoles,
@@ -27,7 +45,7 @@ import {
   vetoProposal,
   type Action,
 } from '@/lib/actions'
-import { formatProgramAmount, programDenom } from '@/lib/assets'
+import { formatReadableAmount, programAssetUnit, programDenom } from '@/lib/assets'
 import {
   canOpenProgram,
   explorerPath,
@@ -35,6 +53,9 @@ import {
   formatAmount,
   formatBlocksDuration,
   hasDynamicLanes,
+  hasMultiAsset,
+  isExitWindowOpen,
+  isSettleReady,
   knownPolicyKind,
   MAX_POLICIES,
   percentageOf,
@@ -53,6 +74,7 @@ import {
 } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Address, Dialog } from './dialog'
+import { PolicyTags } from './earmarks'
 import { EvidenceBanner, EvidenceInput } from './evidence'
 import { QuorumStepper } from './quorum'
 import { useTreasuryRead } from './read'
@@ -72,8 +94,12 @@ function isGovernanceReady(height: string, eta?: string) {
   return Boolean(eta && eta !== '0' && height !== '0' && BigInt(height) >= BigInt(eta))
 }
 
+function readableAmount(value: string, program: Program) {
+  return formatReadableAmount(value, programAssetUnit(program))
+}
+
 function ProgramAmount({ value, program }: { value: string; program: Program }) {
-  return programDenom(program) === 'ugnot' ? <CoinAmount value={value} /> : <span>{formatProgramAmount(value, program)}</span>
+  return programDenom(program) === 'ugnot' ? <CoinAmount value={value} /> : <span>{readableAmount(value, program)}</span>
 }
 
 function Facts({ rows }: { rows: { label: string; value: ReactNode }[] }) {
@@ -109,9 +135,18 @@ const ITEM_LABELS = {
   canceled: 'Canceled',
 } as const
 
-export function ItemStatus({ item }: { item: Reservation }) {
+// Keeps a shortened address on one line, so a narrow row wraps before it rather than at its ellipsis.
+function VoterAddress({ address }: { address: string }) {
+  return <span className="voter-address" title={address}>{shortenAddress(address)}</span>
+}
+
+export function ItemStatus({ item, height = '0', frozen = false }: { item: Reservation; height?: string; frozen?: boolean }) {
   if (item.paid) return <Status tone="green">Paid</Status>
   if (item.canExpire) return <Status tone="amber">Out of time</Status>
+  // A frozen team cannot finalize anything, so a settle-ready proposal waits for the unfreeze.
+  if (isSettleReady(item, height)) return frozen ? <Status tone="muted">Team frozen</Status> : <Status tone="amber">Ready to finalize</Status>
+  // Only optimistic items carry a review window end: they pay out unless a guardian vetoes, so nobody approves them.
+  if (item.status === 'reserved' && item.challengeEnd) return <Status tone="violet">In review window</Status>
   const tone = { reserved: 'violet', approved: 'amber', rejected: 'red', expired: 'amber', canceled: 'muted' } as const
   return <Status tone={tone[item.status]}>{ITEM_LABELS[item.status]}</Status>
 }
@@ -135,16 +170,22 @@ export function ProgramDialog({
   const [error, setError] = useState('')
   const pending = useRef(false)
   const sponsor = address === program.sponsor && !sponsorRealm
-  const v4 = program.release === '4'
+  const isPendingSponsor = Boolean(program.release === '5' && address && program.pendingSponsor === address)
+  const multiAsset = hasMultiAsset(program.release)
+  const v5 = program.release === '5'
   const laneRelease = hasDynamicLanes(program.release)
   const policies = programPolicies(program)
+  const pendingPolicies = program.pendingPolicies ?? []
   const nextLane = policies.find((policy) => !policy.registered)?.lane
   const draftReady = canOpenProgram(program)
-  const timelocked = v4 && program.govDelay !== '0'
-  const pendingFloor = v4 && program.pendingFloorETA !== undefined && program.pendingFloorETA !== '0'
+  const timelocked = multiAsset && program.govDelay !== '0'
+  const pendingFloor = multiAsset && program.pendingFloorETA !== undefined && program.pendingFloorETA !== '0'
   const floorReady = pendingFloor && isGovernanceReady(height, program.pendingFloorETA)
   const canPrune = laneRelease && sponsor && program.status === 'closed' && !program.pruned &&
-    program.balance.claimable === '0' && program.activeReservations === '0'
+    (v5 ? (program.unpaidClaims ?? '0') === '0' : program.balance.claimable === '0') &&
+    program.activeReservations === '0'
+  const canQueueAdd = v5 && sponsor && program.status === 'active' &&
+    policies.length + pendingPolicies.length < MAX_POLICIES
 
   async function quickAddPolicies() {
     if (!onQuickAddPolicies || pending.current || quickAddStatus) return
@@ -166,7 +207,7 @@ export function ProgramDialog({
       <Status tone={program.status === 'active' ? 'green' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
-      {program.pruned && <Status>Pruned</Status>}
+      {program.pruned && <Status>Records cleared</Status>}
       {sponsorRealm && (
         <p className="muted">
           A DAO acts as the treasurer here, through its realm.{' '}
@@ -217,7 +258,8 @@ export function ProgramDialog({
       <Facts
         rows={[
           { label: 'Treasurer', value: <Address address={program.sponsor} /> },
-          ...(v4 ? [{ label: 'Currency', value: programDenom(program) === 'ugnot' ? 'GNOT' : programDenom(program) ?? 'Unknown' }] : []),
+          ...(program.pendingSponsor ? [{ label: 'Pending treasurer', value: <Address address={program.pendingSponsor} /> }] : []),
+          ...(multiAsset ? [{ label: 'Currency', value: programDenom(program) === 'ugnot' ? 'GNOT' : programDenom(program) ?? 'Unknown' }] : []),
           ...(program.reserveFloor !== undefined ? [{ label: 'Emergency reserve', value: <ProgramAmount value={program.reserveFloor} program={program} /> }] : []),
           ...(pendingFloor ? [
             { label: 'Queued emergency reserve', value: <ProgramAmount value={program.pendingFloor ?? '0'} program={program} /> },
@@ -229,7 +271,9 @@ export function ProgramDialog({
           },
           {
             label: 'Takes requests until block',
-            value: program.issueEndHeight === '0' ? 'No end date' : <Amount value={program.issueEndHeight} />,
+            value: program.issueEndHeight === '0'
+              ? program.status === 'draft' ? 'Starts when the fund opens' : 'No end date'
+              : <Amount value={program.issueEndHeight} />,
           },
           { label: 'Each budget period', value: formatBlocksDuration(program.periodBlocks) },
           { label: 'Longest wait for a decision', value: formatBlocksDuration(program.maxHoldBlocks) },
@@ -289,7 +333,42 @@ export function ProgramDialog({
           Cancel emergency reserve change
         </button>
       )}
-      {address && program.status === 'issuance_closed' && program.activeReservations === '0' && (
+      {canQueueAdd && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queueAddPolicy(program))}>
+          {program.govDelay === '0' ? 'Add a team' : 'Queue adding a team'}
+        </button>
+      )}
+      {pendingPolicies.length > 0 && (
+        <div className="setup-steps">
+          <h3>Queued teams</h3>
+          {pendingPolicies.map((entry) => {
+            const ready = isGovernanceReady(height, entry.eta)
+            return (
+              <div key={entry.lane} className="stake-row">
+                <div className="stake-head">
+                  <strong>{policyInfo(entry.lane).title}</strong>
+                  <Status tone={ready ? 'green' : 'amber'}>
+                    {ready ? 'Ready' : `Block ${formatAmount(entry.eta)}`}
+                  </Status>
+                </div>
+                <div className="dialog-shortcuts">
+                  {ready && program.status === 'active' && (
+                    <button type="button" className="button button-small" onClick={() => onAction(executeAddPolicy(program, entry.lane))}>
+                      Add team now
+                    </button>
+                  )}
+                  {sponsor && (
+                    <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingPolicy(program, entry.lane))}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {program.status === 'issuance_closed' && program.activeReservations === '0' && (
         <button
           type="button"
           className="button button-wide"
@@ -298,7 +377,9 @@ export function ProgramDialog({
               treasuryAction(
                 program,
                 'Close the fund',
-                `Close Fund #${program.id}. What is left goes back to the treasurer, and approved payments can still be collected.`,
+                v5
+                  ? `Close Fund #${program.id}. Unspent money unlocks for funders to redeem pro rata, and approved payments can still be collected.`
+                  : `Close Fund #${program.id}. What is left goes back to the treasurer, and approved payments can still be collected.`,
                 'FinalizeClose',
                 [program.id],
               ),
@@ -310,12 +391,24 @@ export function ProgramDialog({
       )}
       {program.status === 'issuance_closed' && program.activeReservations !== '0' && (
         <p className="muted">
-          Once every waiting request is decided or runs out of time, the fund can close and the treasurer can collect what is left.
+          {v5
+            ? 'Once every waiting request is decided or runs out of time, the fund can close and funders can redeem what is left.'
+            : 'Once every waiting request is decided or runs out of time, the fund can close and the treasurer can collect what is left.'}
         </p>
       )}
       {canPrune && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(pruneClosed(program))}>
           Clear old request records
+        </button>
+      )}
+      {isPendingSponsor && (
+        <button type="button" className="button button-wide" onClick={() => onAction(acceptSponsorTransfer(program))}>
+          Accept treasurer role
+        </button>
+      )}
+      {v5 && sponsor && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(proposeSponsorTransfer(program))}>
+          Transfer treasurer role
         </button>
       )}
       <a className="quiet-link" href={explorerPath(realms(program.release).treasury, program.id)}>
@@ -336,7 +429,8 @@ export function PolicyDialog({
   revision,
 }: Context & { lane: PolicyLane }) {
   const policy = findPolicy(program, lane)
-  const v4 = program.release === '4'
+  const multiAsset = hasMultiAsset(program.release)
+  const v5 = program.release === '5'
   const laneRelease = hasDynamicLanes(program.release)
   const knownKind = policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom'
   const details = useTreasuryRead<PolicyDetails>(
@@ -348,25 +442,45 @@ export function PolicyDialog({
   const kind = details.data?.kind ?? knownKind
   const info = policyInfo(lane, kind)
   if (!policy) return <Dialog title={info.title} onClose={onClose}><p>This team could not be found.</p></Dialog>
-  const explorerSuffix = v4 && policy.registered && knownKind !== 'custom' ? `${program.id}/${lane}` : program.id
+  const explorerSuffix = policyExplorerSuffix(program, policy, lane)
   const sponsor = address === program.sponsor && !sponsorRealm
   const canConfigure =
-    !policy.registered && program.status === 'draft' && sponsor
+    !policy.registered && (program.status === 'draft' || (v5 && program.status === 'active' && !policy.retired)) && sponsor
   const canSubmit = Boolean(
-    policy.registered && kind !== 'custom' && address && !details.loading && details.data?.submitter === address && program.status === 'active',
+    policy.registered && !policy.frozen && !policy.retired && kind !== 'custom' && address && !details.loading &&
+    details.data?.submitter === address && program.status === 'active',
   )
   const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
-  const pendingCaps = v4 && policy.pendingCapsETA !== undefined && policy.pendingCapsETA !== '0'
+  const pendingCaps = multiAsset && program.status === 'active' && policy.pendingCapsETA !== undefined && policy.pendingCapsETA !== '0'
   const capsReady = pendingCaps && isGovernanceReady(height, policy.pendingCapsETA)
+  const exitOpen = v5 && isExitWindowOpen(policy, program.status)
+  const unfreezeQueued = Boolean(v5 && policy.frozen && policy.pendingUnfreezeETA && policy.pendingUnfreezeETA !== '0')
+  const unfreezeReady = unfreezeQueued && isGovernanceReady(height, policy.pendingUnfreezeETA)
+  const canManageStatus = v5 && (program.status === 'active' || program.status === 'issuance_closed')
   const percent = percentageOf(policy.used, policy.periodCap)
+  const earmarkHasOpenHolds = hasOpenEarmarkHolds(program, policy)
   const detailsData = details.data
-  const rule = v4 && kind === 'maintenance'
+  const limits = detailsData?.limits
+  const pendingLimits = Boolean(v5 && kind === 'escalation' && limits && limits.pendingETA !== '0')
+  const limitsStale = Boolean(pendingLimits && limits?.pendingBy && limits.pendingBy !== program.sponsor)
+  const limitsReady = pendingLimits && !limitsStale && isGovernanceReady(height, limits?.pendingETA)
+  const rule = multiAsset && kind === 'maintenance'
     ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} approvers say yes` : 'Approvers vote'
     : info.rule
-  const missingSettlementWindow = v4 && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
-  const roleNames = { maintenance: 'Requester', reimbursements: 'Requester', optimistic: 'Requester', custom: 'Requester' }
-  const rotations = { maintenance: rotateReviewer, reimbursements: rotateRoles, optimistic: rotateGuardian }
-  const rotateLabels = { maintenance: 'Replace an approver', reimbursements: 'Replace people', optimistic: 'Replace a guardian' }
+  const missingSettlementWindow = multiAsset && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
+  const roleNames = { maintenance: 'Requester', reimbursements: 'Requester', optimistic: 'Requester', escalation: 'Requester', custom: 'Requester' }
+  const rotateAction = () => {
+    if (kind === 'maintenance') return rotateReviewer(program, lane, detailsData?.reviewers.length)
+    if (kind === 'reimbursements') return rotateRoles(program, lane)
+    if (kind === 'optimistic') return rotateGuardian(program, lane)
+    return rotateEscalationRoles(program, lane, detailsData)
+  }
+  const rotateLabels = {
+    maintenance: 'Replace an approver',
+    reimbursements: 'Replace people',
+    optimistic: 'Replace a guardian',
+    escalation: 'Replace people',
+  }
 
   return (
     <Dialog title={info.title} onClose={onClose}>
@@ -380,16 +494,17 @@ export function PolicyDialog({
           {policy.registered ? 'Set up' : 'Needs setting up'}
         </Status>
       </div>
+      <PolicyTags policy={policy} height={height} status={program.status} release={program.release} />
       {policy.canBreachFloor && <Status tone="amber">May use the emergency reserve</Status>}
       {!program.pruned && <div className="policy-cap" data-lane={kind}>
         <p className="label-mono">Used this period</p>
         <div className="period-cap-values">
           <ProgramAmount value={policy.used} program={program} />
-          <small className="muted">of {formatProgramAmount(policy.periodCap, program)}</small>
+          <small className="muted">of {readableAmount(policy.periodCap, program)}</small>
         </div>
         <progress className="policy-meter" value={percent} max={100} aria-label="Share of this period's budget used" />
         <p className="muted">
-          Limit per request {formatProgramAmount(policy.itemCap, program)}
+          Limit per request {readableAmount(policy.itemCap, program)}
         </p>
       </div>}
       {pendingCaps && (
@@ -397,7 +512,15 @@ export function PolicyDialog({
           rows={[
             { label: 'New budget per period', value: <ProgramAmount value={policy.pendingPeriodCap ?? '0'} program={program} /> },
             { label: 'New limit per request', value: <ProgramAmount value={policy.pendingItemCap ?? '0'} program={program} /> },
-            { label: 'Can take effect at block', value: <Amount value={policy.pendingCapsETA!} /> },
+            { label: capsReady ? 'Ready since block' : 'Can take effect at block', value: <Amount value={policy.pendingCapsETA!} /> },
+            ...(exitOpen
+              ? [{
+                  label: 'Exit window',
+                  value: capsReady
+                    ? 'Team is paused. Earmark donors can take their share back until someone applies or cancels the change.'
+                    : `Team is paused. Earmark donors can take their share back until the change is applied (from block ${formatAmount(policy.pendingCapsETA!)}) or canceled.`,
+                }]
+              : []),
           ]}
         />
       )}
@@ -414,8 +537,20 @@ export function PolicyDialog({
               label: roleNames[kind],
               value: <Address address={detailsData.submitter} />,
             },
+            ...(kind === 'escalation' && detailsData.pettyApprover ? [{
+              label: 'Petty approver (Tier 1)',
+              value: <Address address={detailsData.pettyApprover} />,
+            }] : []),
+            ...(kind === 'escalation' && detailsData.financeOfficer ? [{
+              label: 'Finance approver (Tiers 2–3)',
+              value: <Address address={detailsData.financeOfficer} />,
+            }] : []),
             ...detailsData.reviewers.map((reviewer, index) => ({
-              label: kind === 'maintenance' ? `Approver ${index + 1}` : 'Finance approver',
+              label: kind === 'maintenance'
+                ? `Approver ${index + 1}`
+                : kind === 'escalation'
+                  ? `Tier 3 reviewer ${index + 1}`
+                  : 'Finance approver',
               value: <Address address={reviewer} />,
             })),
             ...(detailsData.guardians ?? []).map((guardian, index) => ({
@@ -425,6 +560,20 @@ export function PolicyDialog({
             ...(detailsData.challengeBlocks ? [{
               label: 'Review window', value: formatBlocksDuration(detailsData.challengeBlocks),
             }] : []),
+            ...(kind === 'escalation' && detailsData.limits ? [
+              { label: 'Tier 1 limit (petty)', value: <ProgramAmount value={detailsData.limits.pettyLimit} program={program} /> },
+              { label: 'Tier 2 limit (standard)', value: <ProgramAmount value={detailsData.limits.standardLimit} program={program} /> },
+              { label: 'Tier 3 quorum', value: `${detailsData.quorum ?? 2} of ${detailsData.reviewers.length} reviewers + finance` },
+            ] : []),
+          ]}
+        />
+      )}
+      {pendingLimits && detailsData?.limits && (
+        <Facts
+          rows={[
+            { label: 'Queued Tier 1 limit', value: <ProgramAmount value={detailsData.limits.pendingPetty} program={program} /> },
+            { label: 'Queued Tier 2 limit', value: <ProgramAmount value={detailsData.limits.pendingStandard} program={program} /> },
+            { label: 'Can take effect at block', value: <Amount value={detailsData.limits.pendingETA} /> },
           ]}
         />
       )}
@@ -451,16 +600,30 @@ export function PolicyDialog({
             {kind === 'optimistic' ? 'Propose spending' : `Submit ${info.item.toLowerCase()}`}
           </button>
         ) : (
-          <p className="muted">This team has nothing left to ask for right now.</p>
+          <p className="muted">
+            {exitOpen
+              ? 'This team is paused until its queued limit change is applied or canceled.'
+              : 'This team has nothing left to ask for right now.'}
+          </p>
         ))}
-      {v4 && sponsor && policy.registered && !program.pruned && program.status === 'active' && kind !== 'custom' && (
-        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queuePolicyCaps(program, lane))}>
-          {program.govDelay === '0' ? 'Change team budget' : 'Queue team budget change'}
-        </button>
+      {multiAsset && sponsor && policy.registered && !policy.retired && !program.pruned && program.status === 'active' && kind !== 'custom' && (
+        <>
+          <button
+            type="button"
+            className="button button-outline button-wide"
+            disabled={earmarkHasOpenHolds}
+            onClick={() => onAction(queuePolicyCaps(program, lane))}
+          >
+            {program.govDelay === '0' ? 'Change team budget' : 'Queue team budget change'}
+          </button>
+          {earmarkHasOpenHolds && (
+            <p className="muted">Open holds on this team&apos;s earmark must finish first.</p>
+          )}
+        </>
       )}
       {capsReady && program.status === 'active' && (
         <button type="button" className="button button-wide" onClick={() => onAction(executePolicyCaps(program, lane))}>
-          Apply team budget change
+          {v5 ? 'Apply new limits and unpause team' : 'Apply team budget change'}
         </button>
       )}
       {pendingCaps && sponsor && (
@@ -468,10 +631,47 @@ export function PolicyDialog({
           Cancel team budget change
         </button>
       )}
+      {v5 && kind === 'escalation' && sponsor && policy.registered && !policy.retired && !program.pruned && program.status === 'active' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queueEscalationLimits(program, lane, detailsData?.limits))}>
+          {program.govDelay === '0' ? 'Change tier limits' : 'Queue tier limits change'}
+        </button>
+      )}
+      {limitsReady && program.status === 'active' && (
+        <button type="button" className="button button-wide" onClick={() => onAction(executeEscalationLimits(program, lane))}>
+          Apply tier limits
+        </button>
+      )}
+      {limitsStale && (
+        <p className="muted">Queued by a previous treasurer, so it can&apos;t take effect. Cancel it or queue new limits.</p>
+      )}
+      {pendingLimits && sponsor && (
+        <button type="button" className="quiet-link" onClick={() => onAction(cancelPendingEscalationLimits(program, lane))}>
+          Cancel tier limits change
+        </button>
+      )}
+      {canManageStatus && sponsor && !policy.frozen && !policy.retired && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(freezeLane(program, lane))}>
+          Freeze team
+        </button>
+      )}
+      {canManageStatus && sponsor && policy.frozen && !unfreezeQueued && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(queueUnfreezeLane(program, lane))}>
+          {program.govDelay === '0' ? 'Unfreeze team' : 'Queue unfreeze'}
+        </button>
+      )}
+      {canManageStatus && unfreezeReady && (
+        <button type="button" className="button button-wide" onClick={() => onAction(executeUnfreezeLane(program, lane))}>
+          Apply unfreeze
+        </button>
+      )}
+      {canManageStatus && sponsor && !policy.retired && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(retirePolicy(program, lane))}>
+          Retire team
+        </button>
+      )}
       {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' &&
-        (!v4 || (detailsData && !details.loading)) && (
-        <button type="button" className="button button-outline button-wide" onClick={() =>
-          onAction(rotations[kind](program, lane, detailsData?.reviewers.length))}>
+        (!multiAsset || (detailsData && !details.loading)) && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(rotateAction())}>
           {rotateLabels[kind]}
         </button>
       )}
@@ -528,28 +728,71 @@ export function ItemDialog({
     )
   }
   const item = data.reservation
-  const v4 = program.release === '4'
+  const multiAsset = hasMultiAsset(program.release)
+  const v5 = program.release === '5'
+  const laneFrozen = Boolean(policy?.frozen)
   const daoRecipient = sponsorRealm && item.recipient === program.sponsor
   const openHold = item.status === 'reserved' && !item.canExpire
   const pending = openHold && !details.loading && !details.error
   const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
-  const reimbursementV5 = v4 && policy?.path === realms('4').reimbursements.replace(/\/v4$/, '/v5')
+  const reimbursementV5 = v5 || (program.release === '4' && policy?.path === realms('4').reimbursements.replace(/\/v4$/, '/v5'))
   const blockedClerk = kind === 'reimbursements' && Boolean(address && data.submittedBy === address)
-  const canReview =
+  const canReviewStandard =
     pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
     (!reimbursementV5 || Boolean(data.submittedBy)) && !blockedClerk &&
     address !== item.recipient &&
     reviewerIndex >= 0 &&
     data.votes[reviewerIndex] === '' &&
     !data.voters?.includes(address ?? '')
+  const canPartialReimbursement = v5 && kind === 'reimbursements' && canReviewStandard && !laneFrozen
+
+  const tier = data.tier
+  const isPetty = Boolean(address && roles.data?.pettyApprover === address)
+  const isFinance = Boolean(address && roles.data?.financeOfficer === address)
+  const escalationVoted = (addr?: string) =>
+    Boolean(addr && (data.financeVoter === addr || data.voters?.includes(addr)))
+  const canEscalatePetty = Boolean(
+    pending && !roles.loading && kind === 'escalation' && tier === 1 && isPetty &&
+    address !== item.recipient && address !== data.submittedBy,
+  )
+  const canEscalateFinance = Boolean(
+    pending && !roles.loading && kind === 'escalation' &&
+    (tier === 2 || (tier === 3 && !data.financeVote)) &&
+    isFinance && address !== item.recipient &&
+    address !== data.submittedBy &&
+    !escalationVoted(address),
+  )
+  const canEscalateReviewer = Boolean(
+    pending && !roles.loading && kind === 'escalation' && tier === 3 &&
+    address !== item.recipient && address !== data.submittedBy &&
+    reviewerIndex >= 0 &&
+    data.votes[reviewerIndex] === '' && !escalationVoted(address),
+  )
+  const deadlocked = Boolean(
+    hasDynamicLanes(program.release) && pending && !roles.loading &&
+    isRequestDeadlocked(kind, roles.data, data, item.recipient),
+  )
+  const canEscalatePartial = !deadlocked && (canEscalatePetty || canEscalateFinance) && !laneFrozen
+  const canReview = !deadlocked && (canReviewStandard || canEscalatePetty || canEscalateFinance || canEscalateReviewer)
+
   const canCancel = hasDynamicLanes(program.release) && pending && !roles.loading && kind !== 'custom' &&
-    Boolean(address && roles.data?.submitter === address) && data.votes.every((vote) => !vote)
+    Boolean(address && roles.data?.submitter === address) && !data.financeVote && data.votes.every((vote) => !vote)
   const challengeOpen = data.challengeEnd !== undefined && height !== '0' && BigInt(height) < BigInt(data.challengeEnd)
   const canVeto = pending && !roles.loading && challengeOpen && Boolean(address && roles.data?.guardians?.includes(address))
-  const canSettle = pending && kind === 'optimistic' && data.challengeEnd !== undefined && height !== '0' &&
+  const canSettle = pending && kind === 'optimistic' && !laneFrozen && data.challengeEnd !== undefined && height !== '0' &&
     !challengeOpen && !data.settled && !data.vetoedBy && Boolean(address)
   const claimable = item.status === 'approved' && !item.paid
   const canWithdraw = claimable && address === item.recipient && !daoRecipient
+
+  const isPartial = Boolean(item.requested && item.requested !== '0' && item.requested !== item.amount)
+  const decisionNote = item.note || data.reason
+  const hasFundingSplit = Boolean(v5 && ((item.fromEarmark && item.fromEarmark !== '0') || (item.fromGeneral && item.fromGeneral !== '0')))
+  const tierNames: Record<number, string> = { 1: 'Tier 1 · Petty', 2: 'Tier 2 · Standard', 3: 'Tier 3 · Major' }
+  const requestedAmount = BigInt(item.requested && item.requested !== '0' ? item.requested : item.amount)
+  const exposureAmount = data.exposure ? BigInt(data.exposure) : undefined
+  const priorExposure = exposureAmount !== undefined && exposureAmount > requestedAmount
+    ? exposureAmount - requestedAmount
+    : 0n
 
   return (
     <Dialog title={title} onClose={onClose}>
@@ -559,16 +802,46 @@ export function ItemDialog({
           <strong>{info.title}</strong>
           <small>Fund #{program.id}</small>
         </span>
-        <ItemStatus item={item} />
+        <ItemStatus item={data.challengeEnd ? { ...item, challengeEnd: data.challengeEnd } : item} height={height} frozen={laneFrozen} />
       </div>
+      {laneFrozen && pending && (
+        <p className="muted">
+          This team is frozen. Approvals are paused; rejections, cancellations, expiries, and withdrawals still work.
+        </p>
+      )}
       <Facts
         rows={[
           ...(item.memo ? [{ label: 'What it is for', value: item.memo }] : []),
           { label: 'Payee', value: <Address address={item.recipient} /> },
-          {
-            label: 'Amount',
-            value: <ProgramAmount value={item.amount} program={program} />,
-          },
+          ...(isPartial ? [
+            { label: 'Requested', value: <ProgramAmount value={item.requested!} program={program} /> },
+            { label: 'Approved', value: <ProgramAmount value={item.amount} program={program} /> },
+          ] : [
+            { label: 'Amount', value: <ProgramAmount value={item.amount} program={program} /> },
+          ]),
+          ...(!isPartial && data.approvedAmount && data.approvedAmount !== '0' ? [
+            { label: 'Proposed partial amount', value: <ProgramAmount value={data.approvedAmount} program={program} /> },
+          ] : []),
+          ...(decisionNote ? [{ label: 'Decision note', value: decisionNote }] : []),
+          ...(hasFundingSplit ? [{
+            label: 'Funding source',
+            value: `${readableAmount(item.fromEarmark ?? '0', program)} from earmark · ${readableAmount(item.fromGeneral ?? '0', program)} from general`,
+          }] : []),
+          ...(tier ? [{ label: 'Approval tier', value: tierNames[tier] ?? `Tier ${tier}` }] : []),
+          ...(data.exposure ? [{
+            label: 'Period exposure',
+            value: (
+              <>
+                <ProgramAmount value={data.exposure} program={program} />
+                <small className="muted">
+                  {' '}
+                  {priorExposure > 0n
+                    ? `(${tierNames[tier ?? 1] ?? `Tier ${tier}`} because this payee already had ${readableAmount(priorExposure.toString(), program)} filed this period — anti-splitting rule)`
+                    : '(total filed for this payee this period — splitting requests adds to the same exposure)'}
+                </small>
+              </>
+            ),
+          }] : []),
           { label: 'Counts against', value: item.period === program.period ? "This period's budget" : <>The budget of period <Amount value={item.period} /></> },
           ...(data.challengeEnd !== undefined ? [{ label: 'Review window', value: untilBlock(data.challengeEnd, height, 'Ended') }] : []),
           ...(data.vetoedBy ? [{ label: 'Blocked by', value: <Address address={data.vetoedBy} /> }] : []),
@@ -580,11 +853,12 @@ export function ItemDialog({
       {data.evidence && <EvidenceBanner label="Receipt fingerprint on Onyx" value={data.evidence} />}
       {kind === 'optimistic' && openHold && data.evidence && (
         <details className="advanced-settings proposal-evidence">
-          <summary>Check the receipt before blocking</summary>
+          <summary>{challengeOpen ? 'Check the receipt before blocking' : 'Check the receipt'}</summary>
           <EvidenceInput key={data.evidence} context={{ program: program.id, lane, item: item.id, commitment: data.evidence }} />
         </details>
       )}
       {details.error && <p role="alert" className="form-error">{details.error}</p>}
+      {pending && address && roles.loading && <Skeleton label="Checking your role on this team…" variant="chip" />}
       {roles.error && (
         <p role="alert" className="form-error">
           {roles.error}
@@ -592,9 +866,9 @@ export function ItemDialog({
       )}
       {kind === 'maintenance' && (
         <QuorumStepper
-          quorum={v4 ? roles.data?.quorum ?? null : 2}
+          quorum={multiAsset ? roles.data?.quorum ?? null : 2}
           resolved={item.status !== 'reserved' || item.canExpire}
-          slots={Array.from({ length: v4 ? roles.data?.reviewers.length ?? data.votes.length : 3 }, (_, index) => {
+          slots={Array.from({ length: multiAsset ? roles.data?.reviewers.length ?? data.votes.length : 3 }, (_, index) => {
             const reviewer = roles.data?.reviewers[index]
             return {
               address: reviewer,
@@ -607,6 +881,58 @@ export function ItemDialog({
           })}
         />
       )}
+      {kind === 'escalation' && (
+        <>
+          <div className="decision-row">
+            <p className="label-mono">{tier === 1 ? 'Petty approver decision' : 'Finance approver decision'}</p>
+            <ul className="decision-votes">
+              <li>
+                <span>
+                  {tier === 1 ? 'Petty approver' : 'Finance approver'}
+                  {tier === 1 && roles.data?.pettyApprover && <> · <VoterAddress address={roles.data.pettyApprover} /></>}
+                  {tier !== 1 && roles.data?.financeOfficer && <> · <VoterAddress address={roles.data.financeOfficer} /></>}
+                  {(tier === 1 ? roles.data?.pettyApprover === address : roles.data?.financeOfficer === address) && address ? ' · You' : ''}
+                </span>
+                <Status
+                  tone={
+                    (data.financeVote === 'approved' || (tier !== 3 && item.status === 'approved'))
+                      ? 'green'
+                      : (data.financeVote === 'rejected' || (tier !== 3 && item.status === 'rejected'))
+                        ? 'red'
+                        : 'muted'
+                  }
+                >
+                  {data.financeVote === 'approved' || (tier !== 3 && item.status === 'approved')
+                    ? 'Approved'
+                    : data.financeVote === 'rejected' || (tier !== 3 && item.status === 'rejected')
+                      ? 'Rejected'
+                      : item.status === 'reserved'
+                        ? 'Pending'
+                        : 'No decision'}
+                </Status>
+              </li>
+            </ul>
+          </div>
+          {tier === 3 && (
+            <QuorumStepper
+              seat="Reviewer"
+              quorum={roles.data?.quorum ?? null}
+              resolved={item.status !== 'reserved' || item.canExpire}
+              slots={Array.from({ length: roles.data?.reviewers.length ?? data.votes.length }, (_, index) => {
+                const reviewer = roles.data?.reviewers[index]
+                return {
+                  address: reviewer,
+                  vote: data.votes[index],
+                  signer: data.voters?.[index],
+                  blocked: !data.votes[index] && Boolean(reviewer && (reviewer === item.recipient || reviewer === data.submittedBy)),
+                  alreadyVoted: Boolean(!data.votes[index] && reviewer && escalationVoted(reviewer)),
+                  current: Boolean(address && reviewer === address),
+                }
+              })}
+            />
+          )}
+        </>
+      )}
       {kind === 'reimbursements' && (
         <div className="decision-row">
           <p className="label-mono">Finance decision</p>
@@ -614,7 +940,7 @@ export function ItemDialog({
             {data.votes.map((vote, index) => (
               <li key={index}>
                 <span>
-                  Finance approver{roles.data?.reviewers[index] && ` · ${shortenAddress(roles.data.reviewers[index])}`}
+                  Finance approver{roles.data?.reviewers[index] && <> · <VoterAddress address={roles.data.reviewers[index]} /></>}
                   {roles.data?.reviewers[index] === address && address ? ' · You' : ''}
                 </span>
                 <Status
@@ -635,21 +961,41 @@ export function ItemDialog({
       )}
       {canReview && (
         <div className="dialog-shortcuts">
-          {[true, false].map((approve) => (
+          {!laneFrozen && (
             <button
-              className={`button ${approve ? '' : 'button-outline'}`}
+              className="button"
               type="button"
-              key={String(approve)}
-              onClick={() => onAction(decideItem(program, item, data.evidence, approve, kind))}
+              onClick={() => onAction(decideItem(program, item, data.evidence, true, kind))}
             >
-              {kind === 'maintenance'
-                ? `Vote to ${approve ? 'approve' : 'reject'}`
-                : approve
-                  ? 'Approve'
-                  : 'Reject'}
+              {kind === 'maintenance' || canEscalateReviewer
+                ? 'Vote to approve'
+                : 'Approve'}
             </button>
-          ))}
+          )}
+          {(canPartialReimbursement || canEscalatePartial) && (
+            <button
+              className="button button-outline"
+              type="button"
+              onClick={() => onAction(decidePartialItem(program, item, data.evidence, kind))}
+            >
+              Approve partial
+            </button>
+          )}
+          <button
+            className="button button-outline"
+            type="button"
+            onClick={() => onAction(decideItem(program, item, data.evidence, false, kind))}
+          >
+            {kind === 'maintenance' || canEscalateReviewer
+              ? 'Vote to reject'
+              : 'Reject'}
+          </button>
         </div>
+      )}
+      {deadlocked && address && (
+        <button type="button" className="button button-wide" onClick={() => onAction(resolveDeadlock(program, item, kind))}>
+          Release deadlocked request
+        </button>
       )}
       {canVeto && (
         <button type="button" className="button button-wide" onClick={() => onAction(vetoProposal(program, item))}>
@@ -675,7 +1021,7 @@ export function ItemDialog({
               treasuryAction(
                 program,
                 'Release expired request',
-                `Return ${formatProgramAmount(item.amount, program)} to the fund. Anyone can do this once a request runs out of time.`,
+                `Return ${readableAmount(item.amount, program)} to the fund. Anyone can do this once a request runs out of time.`,
                 'Expire',
                 [program.id, lane, item.id],
               ),
@@ -694,7 +1040,7 @@ export function ItemDialog({
               treasuryAction(
                 program,
                 'Collect payment',
-                `Send ${formatProgramAmount(item.amount, program)} to the payee.`,
+                `Send ${readableAmount(item.amount, program)} to the payee.`,
                 'Withdraw',
                 [program.id, lane, item.id],
               ),
@@ -770,7 +1116,7 @@ export function RefundDialog({
               treasuryAction(
                 program,
                 'Collect leftover',
-                `Send ${formatProgramAmount(refund.amount, program)} back to the treasurer.`,
+                `Send ${readableAmount(refund.amount, program)} back to the treasurer.`,
                 'Withdraw',
                 [program.id, 'refund', '0'],
               ),

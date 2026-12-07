@@ -908,7 +908,8 @@ select.plan-input:disabled {
 /* A team's approval path: requester, deciders, payee, with an arrow between each. */
 .team-path {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* The middle step holds the deciders' avatar stack, so it gets the most room. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 0.5rem;
   margin: 0 0 1rem;
   padding: 0;
@@ -917,6 +918,7 @@ select.plan-input:disabled {
 .team-path li {
   position: relative;
   display: grid;
+  min-width: 0;
   justify-items: center;
   align-content: start;
   gap: 0.3rem;
@@ -1495,7 +1497,8 @@ select.plan-input:disabled {
   .dash-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-  .dash-facts-list > div {
+  .dash-facts-list > div,
+  .dash-settings-grid .dash-facts-list > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
   }
@@ -1535,5 +1538,188 @@ select.plan-input:disabled {
   }
   .dash-refresh[data-loading] > svg {
     animation: none;
+  }
+}
+
+/* Release 5: earmarks, donor receipts, donor directory, escalation matrix, and spend split */
+.earmark-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.earmark-list,
+.stake-list,
+.donor-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.earmark-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto auto;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: var(--ws-well);
+  box-shadow: var(--ws-sunk);
+}
+.earmark-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.earmark-title {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.earmark-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.earmark-metrics,
+.stake-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.25rem;
+  margin: 0;
+}
+.earmark-metrics > div,
+.stake-metrics > div {
+  display: grid;
+  gap: 0.1rem;
+}
+.earmark-metrics dt,
+.stake-metrics dt {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+.earmark-metrics dd,
+.stake-metrics dd {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.earmark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.earmark-donor-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.stake-row {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: var(--ws-well);
+  box-shadow: var(--ws-sunk);
+}
+.stake-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.donor-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 0.85rem;
+  border-top: 1px solid var(--border);
+}
+.donor-list-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.donor-list-amounts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+.matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+}
+.matrix-table th,
+.matrix-table td {
+  padding: 0.55rem 0.65rem;
+  border-top: 1px solid var(--border);
+  text-align: left;
+}
+.matrix-table th {
+  border-top: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+.matrix-table td {
+  overflow-wrap: anywhere;
+}
+/* Stack the approval matrix on phones so long amounts and rules never push the page sideways. */
+@media (max-width: 640px) {
+  .matrix-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .matrix-table,
+  .matrix-table tbody,
+  .matrix-table tr,
+  .matrix-table td {
+    display: block;
+    width: 100%;
+  }
+  .matrix-table tr {
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .matrix-table td {
+    padding: 0.15rem 0;
+    border-top: 0;
+  }
+}
+.spend-earmark-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.65rem 1rem;
+  margin-top: 0.35rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+.spend-earmark-split > div {
+  display: grid;
+  gap: 0.15rem;
+}
+.spend-earmark-split dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .earmark-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

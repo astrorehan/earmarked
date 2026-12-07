@@ -1,5 +1,6 @@
 import {
   hasDynamicLanes,
+  hasMultiAsset,
   isLane,
   isNonNegativeInt64,
   isPolicyLane,
@@ -19,7 +20,7 @@ import { OnyxError } from './onyx'
 
 const INDEXER = 'https://indexer.onyx.testnets.gno.land/graphql/query'
 const TRANSACTIONS_PER_PAGE = 15
-const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 1552677, '4': 1562614 }
+const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 1552677, '4': 1562614, '5': 1670512 }
 
 type ChainEvent = {
   type?: string
@@ -108,8 +109,11 @@ function attributes(event: ChainEvent) {
 
 export function historyActor(type: string, attrs: Record<string, string>) {
   const actor = attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient ??
-    attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk
-  return type === 'ProgramFunded' ? attrs.funder ?? actor : actor
+    attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk ?? attrs.donor ??
+    attrs.requester ?? attrs.petty_approver ?? attrs.finance_officer
+  if (type === 'ProgramFunded') return attrs.funder ?? actor
+  if (type === 'Redeemed') return attrs.donor ?? actor
+  return actor
 }
 
 export async function getHistory(program: Program, cursor?: Cursor): Promise<HistoryPage> {
@@ -130,9 +134,10 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
       if (!event.type || !event.pkg_path || !paths.includes(event.pkg_path)) continue
       const attrs = attributes(event)
       if (attrs.program !== program.id) continue
-      const eventLane = hasDynamicLanes(program.release) ? isPolicyLane(attrs.lane) : isLane(attrs.lane)
+      const eventLane = hasDynamicLanes(program.release) ? isPolicyLane(attrs.lane, program.release) : isLane(attrs.lane)
       const lane = eventLane || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
       const amount = attrs.amount ?? attrs.refund ?? attrs.reserve_floor
+      const earmark = Object.hasOwn(attrs, 'earmark') ? attrs.earmark : undefined
       events.push({
         type: event.type,
         lane,
@@ -141,6 +146,13 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
         period: isNonNegativeInt64(attrs.period) ? attrs.period : undefined,
         actor: historyActor(event.type, attrs),
         decision: attrs.decision,
+        ...(earmark !== undefined && { earmark }),
+        ...(isNonNegativeInt64(attrs.requested) && { requested: attrs.requested }),
+        ...(isNonNegativeInt64(attrs.released) && { released: attrs.released }),
+        ...(attrs.note && { note: attrs.note }),
+        ...(attrs.reason && { reason: attrs.reason }),
+        ...(attrs.tier && { tier: attrs.tier }),
+        ...(isNonNegativeInt64(attrs.exposure) && { exposure: attrs.exposure }),
       })
     }
     return events.length ? [{ hash, height: tx.block_height, index: tx.index, events }] : []
@@ -148,16 +160,25 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
   return { transactions, indexedHeight, next }
 }
 
+function argHasAddress(arg: string, address: string) {
+  return arg === address || arg.split(',').some((part) => part.trim() === address)
+}
+
 export async function getWalletPrograms(
   release: Release,
   address: string,
   cursor?: Cursor,
 ): Promise<WalletPrograms> {
-  const { treasury, maintenance, reimbursements, optimistic } = realms(release)
+  const { treasury, maintenance, reimbursements, optimistic, escalation } = realms(release)
+  const multiAsset = hasMultiAsset(release)
   const rotations = [
     { path: maintenance, type: 'ReviewerRotated', roles: ['reviewer'] },
     { path: reimbursements, type: 'RolesRotated', roles: ['clerk', 'finance'] },
     ...(optimistic ? [{ path: optimistic, type: 'GuardianRotated', roles: ['guardian'] }] : []),
+    ...(multiAsset ? [{ path: maintenance, type: 'CoordinatorRotated', roles: ['coordinator'] }] : []),
+    ...(multiAsset && optimistic ? [{ path: optimistic, type: 'ProposerRotated', roles: ['proposer'] }] : []),
+    ...(multiAsset ? [{ path: treasury, type: 'SponsorTransferred', roles: ['sponsor'] }] : []),
+    ...(escalation ? [{ path: escalation, type: 'EscalationRolesRotated', roles: ['requester', 'petty_approver', 'finance'] }] : []),
   ]
   const { items, next } = await indexedTransactions(
     release,
@@ -167,9 +188,14 @@ export async function getWalletPrograms(
         withEvent(treasury, 'Reserved', 'recipient', address),
         {
           ...withEvent(treasury, 'PolicyRegistered'),
-          messages: { value: { MsgCall: { func: { eq: 'Configure' }, args: { eq: address } } } },
+          messages: { value: { MsgCall: { func: { eq: 'Configure' }, args: { like: address } } } },
         },
         ...rotations.flatMap(({ path, type, roles }) => roles.map((role) => withEvent(path, type, role, address))),
+        ...(escalation ? [{
+          ...withEvent(escalation, 'EscalationRolesRotated'),
+          messages: { value: { MsgCall: { func: { eq: 'RotateRoles' }, args: { like: address } } } },
+        }] : []),
+        ...(release === '5' ? [withEvent(treasury, 'ProgramFunded', 'funder', address)] : []),
       ],
     },
     cursor,
@@ -182,17 +208,29 @@ export async function getWalletPrograms(
       if (!isPositiveInt64(attrs.program)) continue
       const rotation = rotations.some(({ path, type, roles }) =>
         event.pkg_path === path && event.type === type && roles.some((role) => attrs[role] === address),
+      ) || Boolean(
+        escalation &&
+        event.pkg_path === escalation &&
+        event.type === 'EscalationRolesRotated' &&
+        tx.messages?.some(
+          ({ value }) =>
+            value?.func === 'RotateRoles' &&
+            value.pkg_path === escalation &&
+            value.args?.[0] === attrs.program &&
+            value.args.slice(1).some((arg) => argHasAddress(arg, address)),
+        ),
       )
       const treasuryEvent = event.pkg_path === treasury && (
         (event.type === 'ProgramCreated' && attrs.sponsor === address) ||
         (event.type === 'Reserved' && attrs.recipient === address) ||
+        (release === '5' && event.type === 'ProgramFunded' && attrs.funder === address) ||
         (event.type === 'PolicyRegistered' &&
           tx.messages?.some(
             ({ value }) =>
               value?.func === 'Configure' &&
               value.pkg_path === attrs.path &&
               value.args?.[0] === attrs.program &&
-              value.args.slice(1).includes(address),
+              value.args.slice(1).some((arg) => argHasAddress(arg, address)),
           ))
       )
       if (rotation || treasuryEvent) ids.add(attrs.program)

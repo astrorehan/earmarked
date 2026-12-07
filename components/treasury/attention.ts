@@ -1,6 +1,11 @@
 import {
   findPolicy,
   formatBlocksDuration,
+  hasEarmarks,
+  isSettleReady,
+  hasMultiAsset,
+  policyApprovers,
+  policyInfo,
   type PolicyDetails,
   type PolicyKind,
   type ProgramRoles,
@@ -27,7 +32,8 @@ export type Attention = {
 const waitingOn: Record<PolicyKind, string> = {
   maintenance: 'needs approval',
   reimbursements: 'needs the finance approver',
-  optimistic: 'is in its review window',
+  optimistic: 'pays out unless a guardian blocks it',
+  escalation: 'needs tier approval',
   custom: 'needs a decision',
 }
 
@@ -44,7 +50,7 @@ function whenQueued(target: string, height: string) {
 }
 
 function deciders(roles?: PolicyDetails) {
-  return roles?.guardians ?? roles?.reviewers ?? []
+  return policyApprovers(roles)
 }
 
 /**
@@ -68,13 +74,48 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         open: 'policy',
       })
     }
-    if (policy?.pendingCapsETA && policy.pendingCapsETA !== '0') {
+    if (program.status === 'active' && !policy?.retired && policy?.pendingCapsETA && policy.pendingCapsETA !== '0') {
+      const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(policy.pendingCapsETA)
+      if (program.release === '5') {
+        list.push({
+          key: `caps:${team.lane}`,
+          tone: 'amber',
+          title: ready
+            ? `${team.title} is paused for a ready budget change`
+            : `${team.title} is paused for a queued budget change`,
+          detail: ready
+            ? 'New requests and earmarked deposits are paused. Anyone can apply the new limits to unpause this team, or the treasurer can cancel them.'
+            : `${whenQueued(policy.pendingCapsETA, workspace.height)}. New requests and earmarked deposits are paused while earmark donors can exit.`,
+          yours: ready ? Boolean(signer) : sponsor,
+          team,
+          open: 'policy',
+        })
+      } else {
+        list.push({
+          key: `caps:${team.lane}`,
+          tone: ready ? 'amber' : 'muted',
+          title: `${team.title} budget change is queued`,
+          detail: whenQueued(policy.pendingCapsETA, workspace.height),
+          yours: ready ? Boolean(signer) : sponsor,
+          team,
+          open: 'policy',
+        })
+      }
+    }
+    if (
+      (program.status === 'active' || program.status === 'issuance_closed') &&
+      policy?.frozen &&
+      policy.pendingUnfreezeETA &&
+      policy.pendingUnfreezeETA !== '0'
+    ) {
+      const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(policy.pendingUnfreezeETA)
+      const permissionless = hasEarmarks(program.release)
       list.push({
-        key: `caps:${team.lane}`,
-        tone: 'muted',
-        title: `${team.title} budget change is queued`,
-        detail: whenQueued(policy.pendingCapsETA, workspace.height),
-        yours: sponsor,
+        key: `unfreeze:${team.lane}`,
+        tone: ready ? 'amber' : 'muted',
+        title: `${team.title} unfreeze is queued`,
+        detail: whenQueued(policy.pendingUnfreezeETA, workspace.height),
+        yours: ready && permissionless ? Boolean(signer) : sponsor,
         team,
         open: 'policy',
       })
@@ -94,6 +135,32 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           item,
           open: 'item',
         })
+      } else if (team.kind === 'optimistic' && isSettleReady(item, workspace.height) && policy?.frozen) {
+        // Finalizing is blocked while the team is frozen; the unfreeze entry above says what unblocks it.
+        list.push({
+          key: `settle-frozen:${team.lane}:${item.id}`,
+          tone: 'muted',
+          title: `${name} is waiting for the unfreeze`,
+          detail: `${memo}No guardian blocked it, but nobody can finalize it while ${team.title} is frozen.`,
+          yours: false,
+          team,
+          item,
+          open: 'item',
+        })
+      } else if (team.kind === 'optimistic' && isSettleReady(item, workspace.height)) {
+        list.push({
+          key: `settle:${team.lane}:${item.id}`,
+          tone: 'amber',
+          title: `${name} is ready to finalize`,
+          detail: `${memo}No guardian blocked it in the review window. Anyone can finalize it now${(() => {
+            const left = untilBlock(item.deadline, workspace.height)
+            return left ? `, within ${left}.` : '.'
+          })()}`,
+          yours: Boolean(signer),
+          team,
+          item,
+          open: 'item',
+        })
       } else if (item.status === 'reserved') {
         const canDecide = Boolean(signer && deciders(laneRoles).includes(signer) &&
           (team.kind === 'optimistic' || item.recipient !== signer))
@@ -103,6 +170,13 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           title: `${name} ${waitingOn[team.kind]}`,
           detail: (() => {
             const left = untilBlock(item.deadline, workspace.height)
+            if (team.kind === 'optimistic') {
+              // With the review window's end known, say how long guardians have; otherwise say what holds in both phases.
+              const review = item.challengeEnd ? untilBlock(item.challengeEnd, workspace.height) : undefined
+              if (review) return `${memo}Guardians can block it for ${review}. Then anyone can finalize it.`
+              const time = left === undefined ? '' : left ? ` ${left} left.` : ' Time is up.'
+              return `${memo}Guardians can block it during the review window. After that, anyone can finalize it.${time}`
+            }
             return `${memo}${left === undefined ? 'Waiting for a decision' : left ? `${left} left to decide` : 'Time is up'}`
           })(),
           yours: canDecide,
@@ -134,15 +208,31 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       open: 'refund',
     })
   }
-  if (program.pendingFloorETA && program.pendingFloorETA !== '0') {
+  if (program.status === 'active' && program.pendingFloorETA && program.pendingFloorETA !== '0') {
+    const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(program.pendingFloorETA)
+    const permissionless = hasMultiAsset(program.release)
     list.push({
       key: 'floor',
-      tone: 'muted',
+      tone: ready ? 'amber' : 'muted',
       title: 'Emergency reserve change is queued',
       detail: whenQueued(program.pendingFloorETA, workspace.height),
-      yours: sponsor,
+      yours: ready && permissionless ? Boolean(signer) : sponsor,
       open: 'program',
     })
+  }
+  if (program.status === 'active') {
+    const permissionless = hasEarmarks(program.release)
+    for (const queued of program.pendingPolicies ?? []) {
+      const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(queued.eta)
+      list.push({
+        key: `pending-policy:${queued.lane}`,
+        tone: ready ? 'amber' : 'muted',
+        title: `${policyInfo(queued.lane).title} is queued to be added`,
+        detail: whenQueued(queued.eta, workspace.height),
+        yours: ready && permissionless ? Boolean(signer) : sponsor,
+        open: 'program',
+      })
+    }
   }
   if (program.status === 'issuance_closed' && program.activeReservations === '0') {
     list.push({
@@ -178,7 +268,7 @@ export function fundPeople(workspace: Workspace, teams: Team[], roles: ProgramRo
     const details = roles[team.lane]
     if (!details) continue
     addresses.add(details.submitter)
-    for (const address of details.guardians ?? details.reviewers) addresses.add(address)
+    for (const address of policyApprovers(details)) addresses.add(address)
   }
   const paying = teams
     .flatMap((team) => workspace.activity[team.lane]?.items ?? [])
@@ -214,7 +304,13 @@ export function rolesOf(address: string, workspace: Workspace, teams: Team[], ro
     if (details.submitter === address) {
       held.push({ role: 'Requester', team })
     }
-    if (details.guardians) {
+    if (team.kind === 'escalation') {
+      if (details.pettyApprover === address) held.push({ role: 'Petty approver', team })
+      if (details.financeOfficer === address) held.push({ role: 'Finance approver', team })
+      details.reviewers.forEach((reviewer, index) => {
+        if (reviewer === address) held.push({ role: `Reviewer ${index + 1}`, team })
+      })
+    } else if (details.guardians) {
       details.guardians.forEach((guardian, index) => {
         if (guardian === address) held.push({ role: `Guardian ${index + 1}`, team })
       })

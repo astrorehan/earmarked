@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fundPeople } from '../components/treasury/attention'
+import { fundPeople, programAttention } from '../components/treasury/attention'
 import { readyOptions, requestOptions } from '../components/treasury/new-request'
 import type { Team } from '../components/treasury/workspace'
-import { realms, type LanePolicy, type ProgramRoles, type Reservation, type Workspace } from '../lib/budget'
+import { isSettleReady, realms, type LanePolicy, type ProgramRoles, type Reservation, type Workspace } from '../lib/budget'
 
 const sponsor = 'g1sponsor'
 const coordinator = 'g1coordinator'
@@ -100,4 +100,166 @@ test('requestOptions explains teams that cannot take requests yet', () => {
     'Takes requests through its own rules on Onyx',
   ])
   assert.equal(requestOptions(withCustom, teams, {}, clerk, false)[2].closed, 'Who asks could not be read')
+})
+
+test('programAttention marks queued unfreeze, reserve floor, and pending policy ready/yours/tone accurately', () => {
+  const v5Paths = realms('5')
+  const v5Policies: LanePolicy[] = [
+    {
+      lane: 'maintenance',
+      path: v5Paths.maintenance,
+      periodCap: '800000',
+      itemCap: '600000',
+      used: '0',
+      registered: true,
+      frozen: true,
+      pendingUnfreezeETA: '200',
+    },
+    {
+      lane: 'travel',
+      path: v5Paths.reimbursements,
+      periodCap: '500000',
+      itemCap: '300000',
+      used: '0',
+      registered: true,
+      frozen: false,
+      pendingUnfreezeETA: '200', // not frozen -> must not emit unfreeze item
+    },
+  ]
+  const v5Teams: Team[] = [
+    { lane: 'maintenance', kind: 'maintenance', title: 'Maintenance', item: 'Milestone', rule: '2 of 3 approvers say yes' },
+    { lane: 'travel', kind: 'reimbursements', title: 'Travel', item: 'Expense', rule: 'The finance approver decides' },
+  ]
+  const makeV5Workspace = (height: string, status: Workspace['program']['status'] = 'active'): Workspace => ({
+    height,
+    refund: null,
+    program: {
+      id: '9',
+      release: '5',
+      sponsor,
+      status,
+      asset: 'ugnot',
+      reserveFloor: '100000',
+      pendingFloor: '150000',
+      pendingFloorETA: '200',
+      pendingPolicies: [
+        { lane: 'grants', path: v5Paths.escalation, periodCap: '500000', itemCap: '200000', canBreachFloor: false, eta: '200' },
+      ],
+      startHeight: '100',
+      issueEndHeight: '1900',
+      periodBlocks: '300',
+      maxHoldBlocks: '300',
+      period: '0',
+      activeReservations: '0',
+      balance: { funded: '1000000', available: '1000000', reserved: '0', claimable: '0', paid: '0' },
+      policies: {},
+      policyList: v5Policies,
+    },
+    activity: { maintenance: { items: [], next: null }, travel: { items: [], next: null } },
+  })
+
+  // Before ETA (height 150 < 200): muted, yours=true only for sponsor, not non-sponsor
+  const beforeSponsor = programAttention(makeV5Workspace('150'), v5Teams, roles, sponsor)
+  const beforeOther = programAttention(makeV5Workspace('150'), v5Teams, roles, clerk)
+  assert.equal(beforeSponsor.some((a) => a.key === 'unfreeze:travel'), false)
+  for (const key of ['unfreeze:maintenance', 'floor', 'pending-policy:grants']) {
+    const sItem = beforeSponsor.find((a) => a.key === key)
+    const oItem = beforeOther.find((a) => a.key === key)
+    assert.ok(sItem, `expected ${key} before ETA`)
+    assert.equal(sItem.tone, 'muted')
+    assert.equal(sItem.yours, true)
+    assert.equal(oItem?.tone, 'muted')
+    assert.equal(oItem?.yours, false)
+  }
+
+  // At/after ETA (height 200 >= 200): amber and yours=true for any signed-in user (permissionless on v5)
+  const readyOther = programAttention(makeV5Workspace('200'), v5Teams, roles, clerk)
+  const readyAnon = programAttention(makeV5Workspace('200'), v5Teams, roles)
+  for (const key of ['unfreeze:maintenance', 'floor', 'pending-policy:grants']) {
+    const oItem = readyOther.find((a) => a.key === key)
+    const aItem = readyAnon.find((a) => a.key === key)
+    assert.ok(oItem, `expected ${key} when ready`)
+    assert.equal(oItem.tone, 'amber')
+    assert.equal(oItem.yours, true)
+    assert.equal(aItem?.tone, 'amber')
+    assert.equal(aItem?.yours, false)
+  }
+
+  // issuance_closed still shows queued unfreeze, but closed hides it
+  const issuanceClosed = programAttention(makeV5Workspace('200', 'issuance_closed'), v5Teams, roles, clerk)
+  assert.equal(issuanceClosed.some((a) => a.key === 'unfreeze:maintenance'), true)
+  const closed = programAttention(makeV5Workspace('200', 'closed'), v5Teams, roles, clerk)
+  assert.equal(closed.some((a) => a.key === 'unfreeze:maintenance'), false)
+
+  // Release 4 reserve floor is also permissionless once ready; older release (< 4) stays sponsor-only
+  const v4Ready = workspace(policies)
+  v4Ready.height = '200'
+  v4Ready.program.pendingFloor = '150000'
+  v4Ready.program.pendingFloorETA = '200'
+  const v4Floor = programAttention(v4Ready, teams, roles, clerk).find((a) => a.key === 'floor')
+  assert.equal(v4Floor?.tone, 'amber')
+  assert.equal(v4Floor?.yours, true)
+
+  const v3Ready = workspace(policies)
+  v3Ready.height = '200'
+  v3Ready.program.release = '3'
+  v3Ready.program.pendingFloor = '150000'
+  v3Ready.program.pendingFloorETA = '200'
+  const v3FloorOther = programAttention(v3Ready, teams, roles, clerk).find((a) => a.key === 'floor')
+  const v3FloorSponsor = programAttention(v3Ready, teams, roles, sponsor).find((a) => a.key === 'floor')
+  assert.equal(v3FloorOther?.yours, false)
+  assert.equal(v3FloorSponsor?.yours, true)
+})
+
+test('an optimistic proposal past its review window is ready to finalize for anyone', () => {
+  const v5Paths = realms('5')
+  const agent: LanePolicy = {
+    lane: 'agent', path: v5Paths.optimistic, periodCap: '150000', itemCap: '50000', used: '30000', registered: true,
+  }
+  const teams: Team[] = [
+    { lane: 'agent', kind: 'optimistic', title: 'Agent', item: 'Proposal', rule: 'Paid unless a guardian blocks it in time' },
+  ]
+  const proposal: Reservation = {
+    id: '3', lane: 'agent', recipient: payee, amount: '30000', status: 'reserved', period: '0',
+    deadline: '1000', memo: 'Faucet refill', canExpire: false, paid: false, challengeEnd: '600',
+  }
+  const at = (height: string, item: Reservation = proposal): Workspace => ({
+    height,
+    refund: null,
+    program: {
+      id: '2', release: '5', sponsor, status: 'active', asset: 'ugnot', startHeight: '100', issueEndHeight: '1900',
+      periodBlocks: '300', maxHoldBlocks: '900', period: '0', activeReservations: '1',
+      balance: { funded: '150000', available: '120000', reserved: '30000', claimable: '0', paid: '0' },
+      policies: {}, policyList: [agent],
+    },
+    activity: { agent: { items: [item], next: null } },
+  })
+
+  assert.equal(isSettleReady(proposal, '599'), false)
+  assert.equal(isSettleReady(proposal, '600'), true)
+  assert.equal(isSettleReady(proposal, '0'), false)
+  assert.equal(isSettleReady({ ...proposal, challengeEnd: undefined }, '900'), false)
+  assert.equal(isSettleReady({ ...proposal, canExpire: true }, '900'), false)
+
+  const during = programAttention(at('500'), teams, {}, clerk)
+  assert.equal(during.some((a) => a.key === 'settle:agent:3'), false)
+  assert.match(during.find((a) => a.key === 'decide:agent:3')!.detail, /Guardians can block it for .+\. Then anyone can finalize it\./)
+
+  const after = programAttention(at('600'), teams, {}, clerk)
+  const settle = after.find((a) => a.key === 'settle:agent:3')
+  assert.ok(settle)
+  assert.equal(settle.tone, 'amber')
+  assert.equal(settle.yours, true)
+  assert.match(settle.title, /Agent proposal #3 is ready to finalize/)
+  assert.equal(after.some((a) => a.key === 'decide:agent:3'), false)
+
+  // A frozen team cannot finalize, so the proposal waits for the unfreeze instead of asking anyone to act.
+  const frozen = at('600')
+  frozen.program.policyList = [{ ...agent, frozen: true }]
+  const whileFrozen = programAttention(frozen, teams, {}, clerk)
+  assert.equal(whileFrozen.some((a) => a.key === 'settle:agent:3'), false)
+  const waiting = whileFrozen.find((a) => a.key === 'settle-frozen:agent:3')
+  assert.ok(waiting)
+  assert.equal(waiting.yours, false)
+  assert.match(waiting.title, /waiting for the unfreeze/)
 })

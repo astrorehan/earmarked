@@ -5,8 +5,8 @@ import (
 	"chain/banker"
 	"chain/runtime/unsafe"
 
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/maintenance/v4"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
 )
 
 const lane = "maintenance"
@@ -29,7 +29,7 @@ func CreateAndOpen(cur realm, title, policyPath string, coordinator address, rev
 	return id
 }
 
-// Contribute funds any active native program from this realm's balance.
+// Contribute funds any active native program's general bucket from this realm's balance.
 // The executor can deposit coins into this realm in the same call.
 func Contribute(cur realm, programID, amount int64) {
 	requireExecutor(cur)
@@ -38,7 +38,7 @@ func Contribute(cur realm, programID, amount int64) {
 		unsafe.OriginSend()
 	}
 	funds := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	treasury.FundFromBanker(cross(cur), programID, funds, amount)
+	treasury.FundFromBanker(cross(cur), programID, "", funds, amount)
 }
 
 func RotateCoordinator(cur realm, programID int64, newCoordinator address) {
@@ -51,11 +51,16 @@ func CloseIssuance(cur realm, programID int64) {
 	treasury.CloseIssuance(cross(cur), programID)
 }
 
-// Withdraw collects an approved claim payable to this realm.
-// For a sponsor refund, pass lane "refund" and item ID 0 after finalization.
+// Withdraw collects an approved item claim payable to this realm.
 func Withdraw(cur realm, programID int64, lane string, itemID int64) {
 	requireExecutor(cur)
 	treasury.Withdraw(cross(cur), programID, lane, itemID)
+}
+
+// Redeem collects this realm's pro-rata refund from a bucket (pass "" for the general fund).
+func Redeem(cur realm, programID int64, earmark string) int64 {
+	requireExecutor(cur)
+	return treasury.Redeem(cross(cur), programID, earmark)
 }
 
 func requireExecutor(cur realm) {

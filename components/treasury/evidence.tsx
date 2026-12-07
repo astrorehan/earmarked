@@ -171,6 +171,10 @@ export function EvidenceInput({
                 ? 'Check receipt and code'
                 : 'Make the fingerprint'}
           </button>
+          {!working && !file && <small className="muted">Choose a receipt file or use the sample first.</small>}
+          {!working && file && verifying && !nonce && (
+            <small className="muted">Enter the secret code from the requester to check the file.</small>
+          )}
           {verifying && (
             <button
               type="button"

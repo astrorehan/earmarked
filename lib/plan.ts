@@ -1,4 +1,4 @@
-import { formatGnot, parseGnotToUgnot, type PolicyLane, type Reservation } from './budget'
+import { formatGnot, isPositiveInt64, parseGnotToUgnot, type PolicyLane, type Reservation } from './budget'
 
 /**
  * A team's budget plan: what the treasurer expects each team to ask for, period by period. Onyx keeps the caps and
@@ -148,15 +148,17 @@ function csvCell(value: string) {
   return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
-export function planToCSV(matches: PlanMatch[]) {
-  const rows = [[...CSV_COLUMNS, 'Status', 'Request'].join(',')]
+export function planToCSV(matches: PlanMatch[], unit = 'ugnot') {
+  const isGnot = unit === 'ugnot'
+  const columns = isGnot ? [...CSV_COLUMNS] : ['What', 'Team', 'Who asks', 'Period', `Amount (${unit})`]
+  const rows = [[...columns, 'Status', 'Request'].map(csvCell).join(',')]
   for (const { line, status, request } of matches) {
     rows.push([
       line.item,
       line.team,
       line.owner ?? '',
       String(line.period),
-      formatGnot(line.amount).replace(/ GNOT$/, '').replace(/,/g, ''),
+      isGnot ? formatGnot(line.amount).replace(/ GNOT$/, '').replace(/,/g, '') : line.amount,
       PLAN_STATUS_LABELS[status],
       request ? `#${request.id}` : '',
     ].map(csvCell).join(','))
@@ -196,17 +198,35 @@ const headerKeys: Record<string, keyof PlanLine> = {
   amount: 'amount', 'amount (gnot)': 'amount', gnot: 'amount',
 }
 
+function headerKeyFor(cell: string, unit: string): keyof PlanLine | undefined {
+  const key = cell.trim().toLowerCase()
+  if (headerKeys[key]) return headerKeys[key]
+  if (unit !== 'ugnot') {
+    const lowerUnit = unit.toLowerCase()
+    if (key === lowerUnit || key === `amount (${lowerUnit})`) return 'amount'
+  }
+  return undefined
+}
+
 export type ImportResult = { lines: PlanLine[]; skipped: number; problems: string[] }
 
 /**
- * Reads plan lines from spreadsheet text. Teams match by lane name or title, amounts are GNOT, and a period may be
- * blank (the current one), a number, or "this"/"next". Rows that cannot become a line are counted and explained.
+ * Reads plan lines from spreadsheet text. Teams match by lane name or title, amounts use GNOT for ugnot funds or
+ * whole asset units otherwise, and a period may be blank (the current one), a number, or "this"/"next". Rows that
+ * cannot become a line are counted and explained.
  */
-export function importPlan(text: string, teams: { lane: PolicyLane; title: string }[], currentPeriod: number, existing: PlanLine[] = []): ImportResult {
+export function importPlan(
+  text: string,
+  teams: { lane: PolicyLane; title: string }[],
+  currentPeriod: number,
+  existing: PlanLine[] = [],
+  unit = 'ugnot',
+): ImportResult {
   const rows = parseTable(text)
   const problems: string[] = []
   if (rows.length === 0) return { lines: [], skipped: 0, problems: ['The text has no rows.'] }
-  const header = rows[0].map((cell) => headerKeys[cell.trim().toLowerCase()])
+  const isGnot = unit === 'ugnot'
+  const header = rows[0].map((cell) => headerKeyFor(cell, unit))
   const hasHeader = header.filter(Boolean).length >= 2
   const columns: (keyof PlanLine | undefined)[] = hasHeader ? header : ['item', 'team', 'owner', 'period', 'amount']
   const body = hasHeader ? rows.slice(1) : rows
@@ -216,6 +236,7 @@ export function importPlan(text: string, teams: { lane: PolicyLane; title: strin
     const key = value.trim().toLowerCase()
     return teams.find(({ lane, title }) => lane === key || title.toLowerCase() === key)?.lane
   }
+  const unitSuffix = !isGnot ? new RegExp(`${unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : null
   body.forEach((cells, index) => {
     const value = (key: keyof PlanLine) => {
       const column = columns.indexOf(key)
@@ -223,14 +244,30 @@ export function importPlan(text: string, teams: { lane: PolicyLane; title: strin
     }
     const rowNumber = index + (hasHeader ? 2 : 1)
     const team = teamOf(value('team'))
-    const amount = parseGnotToUgnot(value('amount').replace(/[,\s]/g, '').replace(/gnot$/i, ''))
+    const rawAmount = value('amount').replace(/[,\s]/g, '')
+    let amount: string | null
+    if (isGnot) {
+      const parsed = parseGnotToUgnot(rawAmount.replace(/gnot$/i, ''))
+      amount = parsed !== null && isPositiveInt64(parsed) ? parsed : null
+    } else {
+      const stripped = rawAmount.replace(unitSuffix!, '').replace(/^0+(?=\d)/, '')
+      amount = isPositiveInt64(stripped) ? stripped : null
+    }
     const when = value('period').toLowerCase()
     const period = when === '' || when.startsWith('this') ? currentPeriod
       : when.startsWith('next') ? currentPeriod + 1
         : /^[0-9]+$/.test(when) ? Number(when) : NaN
     if (lines.length + existing.length >= MAX_PLAN_LINES) { skipped++; return }
     if (!team) { skipped++; problems.push(`Row ${rowNumber}: no team called “${value('team')}”.`); return }
-    if (!amount || amount === '0') { skipped++; problems.push(`Row ${rowNumber}: the amount “${value('amount')}” is not a GNOT amount.`); return }
+    if (!amount || amount === '0') {
+      skipped++
+      problems.push(
+        isGnot
+          ? `Row ${rowNumber}: the amount “${value('amount')}” is not a GNOT amount.`
+          : `Row ${rowNumber}: the amount “${value('amount')}” is not a whole number of ${unit}.`,
+      )
+      return
+    }
     if (!Number.isInteger(period)) { skipped++; problems.push(`Row ${rowNumber}: the period “${value('period')}” is not a number, “this” or “next”.`); return }
     const line = cleanLine({ id: newLineId([...existing, ...lines]), item: value('item'), team, period, amount, owner: value('owner') })
     if (line) lines.push(line)

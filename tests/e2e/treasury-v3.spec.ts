@@ -217,7 +217,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await page.getByRole('button', { name: 'Review in Adena' }).click()
   await expect(page.getByRole('main').getByText('Records cleared', { exact: true })).toBeVisible()
   await page.getByRole('navigation', { name: 'Quick navigation' }).getByRole('link', { name: 'Requests' }).click()
-  await expect(page.getByText('Request records were pruned.')).toBeVisible()
+  await expect(page.getByText('Old request records were cleared.')).toBeVisible()
 
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: /^Switch fund/ }).click()

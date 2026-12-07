@@ -19,7 +19,7 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
 
   const explorer = page.getByRole('region', { name: 'Request explorer' })
   const tabs = explorer.getByRole('tab')
-  await expect(tabs).toHaveText(['Maintenance', 'Reimbursements', 'Emergency', 'Spending check', 'Close & refund'])
+  await expect(tabs).toHaveText(['Maintenance', 'Reimbursements', 'Emergency', 'AI agent', 'Spending check', 'Close & refund'])
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   const panel = explorer.getByRole('tabpanel')
   await expect(panel).toHaveAccessibleName('Maintenance')
@@ -57,7 +57,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   const reader = page.getByRole('region', { name: 'The full reference, on one page.' })
   const search = reader.getByRole('searchbox', { name: 'Search the docs' })
   const count = reader.getByRole('complementary').getByRole('status')
-  await expect(count).toHaveText('24 sections')
+  await expect(count).toHaveText('34 sections')
 
   await page.keyboard.press('/')
   await expect(search).toBeFocused()
@@ -75,7 +75,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   await expect(reader.getByRole('heading', { level: 3, name: /Storage reclaimed/ })).toBeVisible()
 
   await search.fill('')
-  await expect(count).toHaveText('24 sections')
+  await expect(count).toHaveText('34 sections')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const guide = reader.getByRole('article', { name: 'Using Earmarked, start to finish' })
   await guide.getByRole('button', { name: 'Copy Guide as Markdown' }).click()
@@ -109,10 +109,10 @@ test('on a phone the docs fit the width and the Sections menu jumps to a section
   await menu.click()
   await expect(menu).toHaveAttribute('aria-expanded', 'true')
   const list = page.locator('.dx-sections-pop').getByRole('navigation', { name: 'Sections' })
-  await list.getByRole('link', { name: 'The four limits' }).click()
+  await list.getByRole('link', { name: 'The spending limits' }).click()
   await expect(menu).toHaveAttribute('aria-expanded', 'false')
   await expect(page).toHaveURL(/#four-limits$/)
-  const heading = page.getByRole('heading', { level: 3, name: /The four limits/ })
+  const heading = page.getByRole('heading', { level: 3, name: /The spending limits/ })
   await expect(heading).toBeInViewport()
   // The heading clears both the floating header and the sticky search bar.
   const bar = await page.locator('.dx-sidebar').boundingBox()

@@ -79,6 +79,30 @@ export function SpendMeters({ check, amount, onChain, unit = 'ugnot', inGnot = f
           </div>
         )
       })}
+      {check.earmarkRoom !== undefined && check.generalRoom !== undefined && (
+        <div className="spend-earmark-split">
+          <div>
+            <dt><span className="spend-limit-label">Earmarked for this team</span></dt>
+            <dd title={inGnot ? formatAssetAmount(check.earmarkRoom.toString(), unit) : undefined}>
+              {inGnot ? formatGnot(check.earmarkRoom.toString()) : formatAssetAmount(check.earmarkRoom.toString(), unit)}
+            </dd>
+          </div>
+          <div>
+            <dt><span className="spend-limit-label">General fund room</span></dt>
+            <dd title={inGnot ? formatAssetAmount(check.generalRoom.toString(), unit) : undefined}>
+              {inGnot ? formatGnot(check.generalRoom.toString()) : formatAssetAmount(check.generalRoom.toString(), unit)}
+            </dd>
+          </div>
+          {check.elsewhereEarmarked !== undefined && check.elsewhereEarmarked > 0n && (
+            <div>
+              <dt><span className="spend-limit-label">Earmarked for other teams</span></dt>
+              <dd title={inGnot ? formatAssetAmount(check.elsewhereEarmarked.toString(), unit) : undefined}>
+                {inGnot ? formatGnot(check.elsewhereEarmarked.toString()) : formatAssetAmount(check.elsewhereEarmarked.toString(), unit)}
+              </dd>
+            </div>
+          )}
+        </div>
+      )}
     </dl>
   )
 }
@@ -101,8 +125,14 @@ export function SpendResult({ check, amount, description, closed, updating, unit
       <div className="spend-result-heading">
         <strong title={inGnot && !closed && !check.allowed ? formatAssetAmount(shortfall, unit) : undefined}>
           {closed ?? (check.allowed
-            ? `Fits all ${check.limits.length === 4 ? 'four' : 'three'} limits`
-            : `Short by ${inGnot ? formatGnot(shortfall) : formatAssetAmount(shortfall, unit)}`)}
+            ? `Fits all ${check.limits.length === 4 ? 'four' : check.limits.length === 3 ? 'three' : check.limits.length} limits`
+            : check.bindingConstraint === 'lane_frozen'
+              ? 'Team is frozen'
+              : check.bindingConstraint === 'lane_retired'
+                ? 'Team is retired'
+                : check.bindingConstraint === 'exit_window'
+                  ? 'Team is paused for a queued limit change'
+                : `Short by ${inGnot ? formatGnot(shortfall) : formatAssetAmount(shortfall, unit)}`)}
         </strong>
         {updating && <span className="spend-updating">Updating on Onyx…</span>}
       </div>
@@ -111,10 +141,17 @@ export function SpendResult({ check, amount, description, closed, updating, unit
       </p>
       {description ? <p>{description}</p> : !check.allowed && (
         <p>
-          {spendLimitSentence(error)} Largest amount within the limits is{' '}
-          {inGnot
-            ? <span title={formatAssetAmount(maxAllowed, unit)}>{formatGnot(maxAllowed)}</span>
-            : formatAssetAmount(maxAllowed, unit)}.
+          {spendLimitSentence(error)}
+          {check.bindingConstraint !== 'lane_frozen' &&
+            check.bindingConstraint !== 'lane_retired' &&
+            check.bindingConstraint !== 'exit_window' && (
+              <>
+                {' '}Largest amount within the limits is{' '}
+                {inGnot
+                  ? <span title={formatAssetAmount(maxAllowed, unit)}>{formatGnot(maxAllowed)}</span>
+                  : formatAssetAmount(maxAllowed, unit)}.
+              </>
+            )}
         </p>
       )}
     </div>

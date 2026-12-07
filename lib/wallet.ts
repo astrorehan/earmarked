@@ -1,5 +1,5 @@
 import { bech32 } from 'bech32'
-import { CHAIN_ID, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
+import { CHAIN_ID, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
 import { isBankDenom } from './assets'
 
 export type Call = {
@@ -22,8 +22,8 @@ export type TokenFundingState = {
 }
 
 export function tokenFundingCalls(call: Call, asset: string, state: TokenFundingState): Call[] {
-  const amount = call.args[1]
-  if (call.release !== '4' || (call.method !== 'OpenToken' && call.method !== 'FundToken') ||
+  const amount = call.release === '5' && call.method === 'FundToken' ? call.args[2] : call.args[1]
+  if (!hasMultiAsset(call.release) || (call.method !== 'OpenToken' && call.method !== 'FundToken') ||
     state.asset !== asset || !isNonNegativeInt64(state.allowance) || !isPositiveInt64(amount)) {
     throw new Error('The token funding details changed. Reopen the action to refresh them.')
   }
@@ -34,7 +34,11 @@ export function tokenFundingCalls(call: Call, asset: string, state: TokenFunding
   return [{ realm: state.tokenRealm, method: state.approvalMethod, args: [state.spender, amount], release: call.release }, call]
 }
 
-const lightMethods = new Set(['Vote', 'Decide', 'Veto', 'Withdraw', 'Expire', 'Settle'])
+const lightMethods = new Set([
+  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Veto', 'Withdraw', 'Redeem',
+  'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
+  'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
+])
 
 function gasForCall({ method }: Call) {
   if (lightMethods.has(method) || method.startsWith('Cancel')) {
@@ -48,8 +52,9 @@ function gasForCall({ method }: Call) {
 
 function attachedCoins(call: Call) {
   if (call.amount === undefined) return ''
-  const denom = call.denom ?? (call.release === '4' ? undefined : 'ugnot')
-  if (!isPositiveInt64(call.amount) || !denom || !isBankDenom(denom) || (call.release === '4' && denom.startsWith('grc20:')))
+  const multiAsset = hasMultiAsset(call.release)
+  const denom = call.denom ?? (multiAsset ? undefined : 'ugnot')
+  if (!isPositiveInt64(call.amount) || !denom || !isBankDenom(denom) || (multiAsset && denom.startsWith('grc20:')))
     throw new Error('Enter a positive amount of the program’s bank asset.')
   return `${call.amount}${denom}`
 }
@@ -165,8 +170,8 @@ const exampleDaoRealm = realms('4').treasury.replace('/treasury/v4', '/dao_spons
 const exampleDaoAddress = 'g1kfjhxtlnwat26g77ufaek0qne0e22ynghccuvs'
 
 export async function verifiedSponsorRealm({ release, sponsor, sponsorRealm }: Pick<Program, 'release' | 'sponsor' | 'sponsorRealm'>) {
-  if (release !== '4') return
-  const path = sponsor === exampleDaoAddress ? exampleDaoRealm : sponsorRealm
+  if (!hasMultiAsset(release)) return
+  const path = release === '4' && sponsor === exampleDaoAddress ? exampleDaoRealm : sponsorRealm
   if (!path || !isOnyxRealmPath(path)) return
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pkgPath:${path}`))
   const derived = bech32.encode('g', bech32.toWords(new Uint8Array(digest, 0, 20)))
@@ -272,7 +277,7 @@ export async function signBatch(calls: Call[], expectedAddress: string): Promise
     const reason =
       typeof error === 'object' && 'value' in error && typeof error.value === 'string'
         ? error.value
-        : 'Onyx rejected the transaction. Refresh the program and review its current state.'
+        : 'Onyx rejected the transaction. Refresh the fund and review its current state.'
     return { ...receipt, status: 'rejected', error: reason }
   }
   const receivedEvents = deliver?.Events ?? result?.deliver_tx?.events ?? result?.deliverTx?.events

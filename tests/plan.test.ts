@@ -102,3 +102,24 @@ test('the example plan starts from real requests and adds one upcoming line per 
   const matched = matchPlan(lines, [request('reimbursements', '4', '300000', 'approved', undefined, true)]).lines
   assert.equal(matched[1].status, 'paid')
 })
+
+test('non-ugnot plans export and import raw units with the unit in the CSV header', () => {
+  const lines: PlanLine[] = [
+    { id: 'a', item: 'Audit', team: 'maintenance', period: 0, amount: '250', owner: 'g1abc' },
+    { id: 'b', item: 'Hosting', team: 'reimbursements', period: 1, amount: '1200' },
+  ]
+  const csv = planToCSV(matchPlan(lines, []).lines, 'grc20:credits')
+  assert.equal(csv.split('\n')[0], 'What,Team,Who asks,Period,Amount (grc20:credits),Status,Request')
+  assert.equal(csv.split('\n')[1], 'Audit,maintenance,g1abc,0,250,Not asked yet,')
+  assert.equal(csv.split('\n')[2], 'Hosting,reimbursements,,1,1200,Not asked yet,')
+
+  const back = importPlan(csv, teams, 0, [], 'grc20:credits')
+  assert.deepEqual(
+    back.lines.map(({ item, team, period, amount, owner }) => [item, team, period, amount, owner]),
+    lines.map(({ item, team, period, amount, owner }) => [item, team, period, amount, owner]),
+  )
+  const bad = importPlan('Audit\tMaintenance\tAyu\t0\t1.5\n', teams, 0, [], 'grc20:credits')
+  assert.equal(bad.lines.length, 0)
+  assert.equal(bad.skipped, 1)
+  assert.match(bad.problems[0], /whole number of grc20:credits/)
+})

@@ -1,0 +1,706 @@
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { CURRENT_RELEASE, ITEM_FILTERS, RELEASES } from '../budget'
+import { requireProgramId, resolveRequestLocalOrigin, resolveRelease } from './format'
+import {
+  handleCheckSpend,
+  handleGetActivity,
+  handleGetAuthority,
+  handleGetDonorReceipt,
+  handleGetFund,
+  handleGetNextActions,
+  handleGetRequest,
+  handleListFunds,
+  handleListRequests,
+  handleVerifyEvidence,
+  handleVerifyPayout,
+  loadFundSnapshot,
+} from './read-tools'
+import {
+  handlePrepareEvidence,
+  handlePrepareFund,
+  handlePrepareKeeper,
+  handlePrepareRedeem,
+  handlePrepareReview,
+  handlePrepareSubmitRequest,
+  handlePrepareWithdraw,
+  handleSignAndBroadcast,
+  KEEPER_DUTIES,
+  MAX_EVIDENCE_TEXT_BYTES,
+  type SignerConfig,
+} from './write-tools'
+
+/** Keeps evidence checks small enough for a serverless request body. */
+const MAX_EVIDENCE_BASE64 = 4_000_000
+
+export const MCP_SERVER_NAME = 'earmarked'
+export const MCP_SERVER_VERSION = '1.0.0'
+
+export const READ_TOOL_NAMES = [
+  'list_funds',
+  'get_fund',
+  'check_spend',
+  'list_requests',
+  'get_request',
+  'get_activity',
+  'verify_payout',
+  'verify_evidence',
+  'get_donor_receipt',
+  'get_authority',
+  'get_next_actions',
+] as const
+
+export const PREPARE_TOOL_NAMES = [
+  'prepare_fund',
+  'prepare_submit_request',
+  'prepare_review',
+  'prepare_withdraw',
+  'prepare_redeem',
+  'prepare_keeper',
+  'prepare_evidence',
+] as const
+
+export const SIGNER_TOOL_NAMES = ['sign_and_broadcast'] as const
+
+export const PROMPT_NAMES = [
+  'treasurer_report',
+  'can_we_afford',
+  'audit_fund',
+  'agent_spend',
+  'keeper_round',
+] as const
+
+export type McpTransportMode = 'http' | 'stdio'
+
+export type CreateServerOptions = {
+  mode: McpTransportMode
+  signer?: SignerConfig
+  requestUrl?: string
+  siteUrl?: string
+}
+
+const releaseSchema = z
+  .enum(RELEASES)
+  .optional()
+  .describe(`Treasury release version (${RELEASES.join(', ')}). Defaults to ${CURRENT_RELEASE}.`)
+
+const readOnlyAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+}
+
+const purePrepareAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+}
+
+export function createEarmarkedMcpServer(options: CreateServerOptions): McpServer {
+  const siteUrl =
+    options.siteUrl?.trim() ||
+    (options.mode === 'http' ? resolveRequestLocalOrigin(options.requestUrl) : undefined)
+  const prepareOptions = { siteUrl }
+
+  const server = new McpServer(
+    { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
+    {
+      instructions:
+        'Earmarked is a multi-policy treasury on Gno.land (Onyx testnet, chain onyx-1). ' +
+        'Check before preparing: call get_authority and check_spend before prepare_submit_request, and verify_evidence before approving a request. ' +
+        'Never ask the user for a seed phrase or private key. ' +
+        'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot). ' +
+        'Prepare tools never sign or broadcast; give the user the signUrl to review and sign with Adena (local stdio can also run sign_and_broadcast when configured). ' +
+        'Refusals from the chain are final: explain the binding rule instead of trying to bypass it.',
+    },
+  )
+
+  // --- Read tools (available on both HTTP and stdio) ---
+
+  server.registerTool(
+    'list_funds',
+    {
+      title: 'List funds',
+      description: 'List treasury funds on Gno.land Onyx, newest first, with status, sponsor, asset, and balance summary.',
+      inputSchema: {
+        release: releaseSchema,
+        before: z.string().optional().describe('Optional cursor: list funds with IDs older than this fund ID.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleListFunds(args),
+  )
+
+  server.registerTool(
+    'get_fund',
+    {
+      title: 'Get fund',
+      description:
+        'Read one fund: balances, teams with caps and period usage, policy roles, pending governance, and (on release 5) general and earmarked buckets, freeze and retire flags.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetFund(args),
+  )
+
+  server.registerTool(
+    'check_spend',
+    {
+      title: 'Check spend',
+      description:
+        'Check whether a team in a fund can spend an amount right now. Call before prepare_submit_request. Returns allowed, largest amount that fits, binding limit, and a plain explanation.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name, e.g. maintenance, reimbursements, emergency.'),
+        amount: z.string().describe('Positive integer amount in raw asset units (e.g. ugnot).'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleCheckSpend(args),
+  )
+
+  server.registerTool(
+    'list_requests',
+    {
+      title: 'List requests',
+      description: 'List spending requests for one team in a fund, with optional status or reviewer filter and offset pagination.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        filter: z
+          .enum(ITEM_FILTERS)
+          .optional()
+          .describe(
+            'Filter. all: every request. pending: open and before its deadline. review: pending requests the given address can decide now. ' +
+              'expiring: past its deadline and ready to expire. claimable: approved and not yet withdrawn. ' +
+              'mine: approved, unwithdrawn claims payable to the given address. paid: withdrawn. ' +
+              'closed: rejected, expired, or canceled. Defaults to all.',
+          ),
+        address: z.string().optional().describe('Gno address (g1...), required when filter is "mine" or "review".'),
+        offset: z.number().int().min(0).optional().describe('Zero-based offset for pagination. Defaults to 0.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleListRequests(args),
+  )
+
+  server.registerTool(
+    'get_request',
+    {
+      title: 'Get request',
+      description:
+        'Read one spending request: status, recipient, amount, deadline, memo, evidence commitment, and policy details (votes, challenge window, escalation tier and exposure, partial approval).',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        item: z.string().describe('Positive integer request item ID.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetRequest(args),
+  )
+
+  server.registerTool(
+    'get_activity',
+    {
+      title: 'Get activity',
+      description: 'Read recent indexed on-chain events for a fund (funding, reservations, votes, payouts, governance, redemptions).',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        release: releaseSchema,
+        beforeHeight: z.number().int().min(0).optional().describe('Optional cursor block height from a previous page.'),
+        beforeIndex: z.number().int().min(0).optional().describe('Optional cursor tx index from a previous page.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetActivity(args),
+  )
+
+  server.registerTool(
+    'verify_payout',
+    {
+      title: 'Verify payout',
+      description: 'Decode a Gno.land Onyx transaction hash into verified bank or GRC20 transfers, Withdrawn/Redeemed events, status, and block height.',
+      inputSchema: {
+        hash: z.string().describe('64-character hex transaction hash (with or without 0x prefix).'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleVerifyPayout(args),
+  )
+
+  server.registerTool(
+    'verify_evidence',
+    {
+      title: 'Verify evidence',
+      description:
+        'Recompute the salted SHA-256 proof digest (nonce || file bytes) and domain-separated commitment for a request and compare against the on-chain commitment. Pass a receipt file as fileBase64, or a text decision record from prepare_evidence as content. Call before approving a request.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        item: z.string().describe('Positive integer request item ID.'),
+        fileBase64: z
+          .string()
+          .max(MAX_EVIDENCE_BASE64)
+          .optional()
+          .describe('Base64-encoded receipt file bytes (up to about 3 MB). Use this or content, not both.'),
+        content: z
+          .string()
+          .max(MAX_EVIDENCE_TEXT_BYTES)
+          .optional()
+          .describe('The exact UTF-8 text that was passed to prepare_evidence (no base64). Use this or fileBase64, not both.'),
+        nonce: z.string().describe('64-character lowercase hex 32-byte nonce from the submitter.'),
+        release: releaseSchema,
+        expectedCommitment: z
+          .string()
+          .optional()
+          .describe('Optional 64-char hex commitment override; if omitted, the commitment is fetched on-chain.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleVerifyEvidence(args),
+  )
+
+  server.registerTool(
+    'get_donor_receipt',
+    {
+      title: 'Get donor receipt',
+      description: 'Read a donor’s general and earmarked contributions, pro-rata shares, redemption estimates, and redeemed amounts (release 5 only).',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        donor: z.string().describe('Donor Gno address (g1...).'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetDonorReceipt(args),
+  )
+
+  server.registerTool(
+    'get_authority',
+    {
+      title: 'Check authority',
+      description:
+        'Check what an address can and cannot do in a fund right now: roles per team, spend allowances, pending reviews, claimable payouts, redeemable donor refunds, and contract-enforced limits.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        address: z.string().describe('Gno address (g1...) to inspect.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetAuthority(args),
+  )
+
+  server.registerTool(
+    'get_next_actions',
+    {
+      title: 'Get next actions',
+      description:
+        'List what needs doing now in a fund, with timing in blocks and prepared unsigned calls (plus signUrl on release 5). Without address, returns only due permissionless keeper duties and counts waiting on each role.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        address: z.string().optional().describe('Optional Gno address (g1...) to include role-gated reviews, withdrawals, and donor refunds.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetNextActions(args, prepareOptions),
+  )
+
+  // --- Prepare tools (unsigned calls; available on BOTH HTTP and stdio) ---
+
+  server.registerTool(
+    'prepare_fund',
+    {
+      title: 'Prepare deposit',
+      description:
+        'Prepare an unsigned Open/Fund (or OpenToken/FundToken) call with gnokey command, gnoweb txlink, and signUrl (release 5). Never signs or broadcasts.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        amount: z.string().describe('Positive integer amount in raw asset units.'),
+        earmark: z.string().optional().describe('Release 5 only: team name to earmark for, or empty for general fund.'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareFund(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_submit_request',
+    {
+      title: 'Prepare request',
+      description:
+        'Prepare an unsigned spending request call for maintenance, reimbursements, optimistic, or escalation, with gnokey command, txlink, and signUrl (release 5). Call check_spend first.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        recipient: z.string().describe('Payee Gno address (g1...).'),
+        amount: z.string().describe('Positive integer amount in raw asset units.'),
+        holdBlocks: z
+          .string()
+          .describe("Blocks until the decision deadline: at most the fund's maxHoldBlocks; on optimistic teams at least challengeBlocks + 2 (challengeBlocks + 1 on release 3)."),
+        proofDigest: z
+          .string()
+          .describe('64-character lowercase hex salted SHA-256 proof digest. Get it from prepare_evidence for a text decision record.'),
+        memo: z.string().optional().describe('Short public memo (max 80 UTF-8 bytes, no | [ ] < >).'),
+        itemId: z.string().optional().describe('Legacy release 1/2 only: unused positive item ID.'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareSubmitRequest(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_review',
+    {
+      title: 'Prepare review',
+      description:
+        'Prepare an unsigned review call (approve, reject, approve_partial on v5, veto, or settle) with gnokey command, txlink, and signUrl (release 5). Call verify_evidence before approving.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        item: z.string().describe('Positive integer request item ID.'),
+        action: z
+          .enum(['approve', 'reject', 'approve_partial', 'veto', 'settle'])
+          .describe(
+            'approve / reject: maintenance, reimbursements, escalation. approve_partial: release 5 reimbursements or escalation ' +
+              '(on escalation Tier 3 only the finance officer, before voting). veto: optimistic guardians during the review window. ' +
+              'settle: anyone, on optimistic proposals after the review window.',
+          ),
+        evidence: z
+          .string()
+          .optional()
+          .describe('Optional 64-char hex commitment to verify against on-chain state before preparing.'),
+        approvedAmount: z
+          .string()
+          .optional()
+          .describe('Required for approve_partial: positive raw asset units, less than the reserved amount.'),
+        reason: z.string().optional().describe('Reason text (required for partial approval below reserved amount; optional for veto).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareReview(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_withdraw',
+    {
+      title: 'Prepare withdrawal',
+      description:
+        'Prepare an unsigned Withdraw call for an approved claim (or legacy v1–v4 refund/0) with gnokey command, txlink, and signUrl (release 5).',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name (or "refund" on releases 1–4).'),
+        item: z.string().describe('Approved item ID (or "0" for legacy refund).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareWithdraw(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_redeem',
+    {
+      title: 'Prepare donor refund',
+      description:
+        'Prepare an unsigned release 5 Redeem call for a donor’s pro-rata refund from the general fund or an earmarked team bucket, with signUrl.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        earmark: z.string().optional().describe('Team name for an earmarked bucket, or omit/empty for the general fund.'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareRedeem(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_keeper',
+    {
+      title: 'Prepare keeper call',
+      description:
+        'Check on-chain state that a permissionless keeper duty is due now and prepare the unsigned call with signUrl. Refuses with a plain reason if the duty is not yet due.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        duty: z
+          .enum(KEEPER_DUTIES)
+          .describe(
+            'Keeper duty. expire (team, item): a hold past its deadline. settle (team, item): an optimistic proposal after its review window. ' +
+              'resolve_deadlock (team, item, release 5): an escalation request that can no longer reach quorum. ' +
+              'execute_caps / execute_unfreeze / execute_add_policy / execute_limits (team): a queued change whose timelock passed. ' +
+              'execute_reserve_floor: a queued reserve change. finalize_close: a fund that stopped taking requests and has no open holds.',
+          ),
+        team: z.string().optional().describe('Team (lane) name, required for team- or item-scoped duties.'),
+        item: z.string().optional().describe('Request item ID, required for expire, settle, and resolve_deadlock.'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareKeeper(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_evidence',
+    {
+      title: 'Prepare evidence digest',
+      description:
+        'Hash text evidence (such as a decision record or receipt transcript) with a 32-byte nonce into the exact salted SHA-256 proofDigest used by prepare_submit_request and verify_evidence.',
+      inputSchema: {
+        content: z
+          .string()
+          .min(1)
+          .max(MAX_EVIDENCE_TEXT_BYTES)
+          .describe('Plain text evidence or decision record to commit to (up to 256 KB UTF-8).'),
+        nonce: z
+          .string()
+          .optional()
+          .describe('Optional 64-character lowercase hex 32-byte nonce. Generated randomly when omitted.'),
+      },
+      annotations: purePrepareAnnotations,
+    },
+    (args) => handlePrepareEvidence(args),
+  )
+
+  // --- Prompts (both transports) ---
+
+  server.registerPrompt(
+    'treasurer_report',
+    {
+      title: 'Treasurer period report',
+      description: 'Generate a concise period summary for an Earmarked fund.',
+      argsSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+      },
+    },
+    ({ fund, release }) => {
+      const rel = release?.trim() || CURRENT_RELEASE
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Prepare a concise treasurer period report for Earmarked Fund #${fund} (release ${rel}).\n` +
+                `1. Call get_fund(fund="${fund}", release="${rel}") to inspect balances, reserve floor, teams, caps, period usage, roles, earmarks (if v5), and pending governance.\n` +
+                `2. Call list_requests for each active team (filter="pending" and filter="claimable") to flag items awaiting review or payout.\n` +
+                `3. Call get_activity(fund="${fund}", release="${rel}") to summarize recent transactions.\n` +
+                `Present: executive summary, balance breakdown (free, reserved, claimable, paid, reserve floor, earmarks), per-team cap utilization, items needing action, and any pending timelocked changes.`,
+            },
+          },
+        ],
+      }
+    },
+  )
+
+  server.registerPrompt(
+    'can_we_afford',
+    {
+      title: 'Can we afford this spend?',
+      description: 'Check whether a team in a fund can afford a requested spend and explain any binding limit.',
+      argsSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        amount: z.string().describe('Amount in raw asset units (e.g. ugnot).'),
+        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+      },
+    },
+    ({ fund, team, amount, release }) => {
+      const rel = release?.trim() || CURRENT_RELEASE
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Answer whether team "${team}" in Earmarked Fund #${fund} (release ${rel}) can afford ${amount} raw asset units right now.\n` +
+                `1. Call check_spend(fund="${fund}", team="${team}", amount="${amount}", release="${rel}").\n` +
+                `2. Call get_fund(fund="${fund}", release="${rel}") to report context (asset unit, current period, reserve floor, earmarks, freeze/retire state).\n` +
+                `State clearly: allowed or blocked, the largest amount that fits right now, the binding constraint in plain English, and concrete next steps if blocked.`,
+            },
+          },
+        ],
+      }
+    },
+  )
+
+  server.registerPrompt(
+    'audit_fund',
+    {
+      title: 'Audit fund spending',
+      description: 'Review paid and claimable requests, verify payouts and evidence, and flag patterns for human review.',
+      argsSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+      },
+    },
+    ({ fund, release }) => {
+      const rel = release?.trim() || CURRENT_RELEASE
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Audit spending in Earmarked Fund #${fund} (release ${rel}).\n` +
+                `1. Call get_fund(fund="${fund}", release="${rel}") to inspect teams, caps, tier limits, roles, and period schedule.\n` +
+                `2. For each team, call list_requests with filter="paid" and filter="claimable", and inspect notable requests with get_request.\n` +
+                `3. Call get_activity(fund="${fund}", release="${rel}") to find payout transaction hashes, then call verify_payout on those hashes. Call verify_evidence whenever receipt text/file and nonce are provided.\n` +
+                `4. Flag patterns worth a human check: requests split just under a tier limit or item cap, one recipient receiving many requests, approvals clustered right before a period ends, and any overlap or rotation between people requesting and approving.\n` +
+                `Present your report in two clear sections: "Verified on-chain" and "Needs a human check".`,
+            },
+          },
+        ],
+      }
+    },
+  )
+
+  server.registerPrompt(
+    'agent_spend',
+    {
+      title: 'Submit a guarded spend',
+      description: 'Run the safe requester flow: check authority and limits, record evidence, and prepare an unsigned request.',
+      argsSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Team (lane) name.'),
+        amount: z.string().describe('Positive integer amount in raw asset units.'),
+        recipient: z.string().describe('Payee Gno address (g1...).'),
+        purpose: z.string().describe('Plain-English reason for this spend.'),
+        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+      },
+    },
+    ({ fund, team, amount, recipient, purpose, release }) => {
+      const rel = release?.trim() || CURRENT_RELEASE
+      return {
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text:
+              `Prepare a spending request on team "${team}" of Earmarked Fund #${fund} (release ${rel}) for ${amount} raw asset units to ${recipient}.\n` +
+              `Purpose: ${purpose}\n\n` +
+              `Follow these steps in order, passing release="${rel}" to every tool:\n` +
+              `1. Call get_fund(fund="${fund}") to confirm the team's requester address and max hold blocks, call get_authority for that requester address, and call check_spend(fund="${fund}", team="${team}", amount="${amount}"). On an optimistic team, holdBlocks must be at least the challenge window plus ${rel === '3' ? '1 block' : '2 blocks'} and at most the fund's max hold blocks.\n` +
+              `2. If blocked by authority, status, or spend limits, stop immediately and explain the binding limit and largest amount that fits.\n` +
+              `3. Call prepare_evidence with a concise decision record (fund, team, recipient, amount, purpose, and spend-check result) to get a proofDigest and nonce. Keep the exact text and nonce for reviewers. Then call prepare_submit_request using that proofDigest.\n` +
+              `4. Give the person the signUrl to review and sign with Adena — or, if running locally with sign_and_broadcast enabled, simulate first with confirm: false and broadcast with confirm: true only after confirmation.`,
+          },
+        },
+      ],
+      }
+    },
+  )
+
+  server.registerPrompt(
+    'keeper_round',
+    {
+      title: 'Run keeper round',
+      description: 'Find all due permissionless keeper duties for a fund and prepare each unsigned call.',
+      argsSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+      },
+    },
+    ({ fund, release }) => {
+      const rel = release?.trim() || CURRENT_RELEASE
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text:
+                `Run a keeper round for Earmarked Fund #${fund} (release ${rel}).\n` +
+                `1. Call get_next_actions(fund="${fund}", release="${rel}") without an address to list every due permissionless keeper duty and see how many items are waiting on each role.\n` +
+                `2. For each due duty, call prepare_keeper(fund="${fund}", duty=..., team=..., item=..., release="${rel}") to verify on-chain readiness and get the unsigned call and signUrl.\n` +
+                `3. Present each due duty with its signUrl (or, if local sign_and_broadcast is available, simulate first and ask before broadcasting with confirm: true). Summarize any upcoming timelocked duties that are not yet due.`,
+            },
+          },
+        ],
+      }
+    },
+  )
+
+  // --- Resource template (both transports) ---
+
+  server.registerResource(
+    'fund',
+    new ResourceTemplate('earmarked://fund/{release}/{id}', { list: undefined }),
+    {
+      title: 'Earmarked fund state',
+      description: 'Live JSON snapshot of an Earmarked fund by release and fund ID.',
+      mimeType: 'application/json',
+    },
+    async (uri, variables) => {
+      const release = resolveRelease(String(variables.release ?? ''))
+      const id = requireProgramId(String(variables.id ?? ''))
+      const snapshot = await loadFundSnapshot(release, id)
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'application/json',
+            text: JSON.stringify(snapshot, null, 2),
+          },
+        ],
+      }
+    },
+  )
+
+  // --- Local bounded signer (stdio ONLY, when EARMARKED_AGENT_KEY is set) ---
+
+  if (options.mode === 'stdio' && options.signer?.agentKey?.trim()) {
+    const signerConfig = options.signer
+    server.registerTool(
+      'sign_and_broadcast',
+      {
+        title: 'Sign and broadcast',
+        description:
+          'Simulate a prepared Earmarked realm call with local gnokey key EARMARKED_AGENT_KEY (-simulate only). Broadcasts on onyx-1 only when simulation passes and confirm is true.',
+        inputSchema: {
+          realm: z.string().describe('Target Earmarked realm path (a treasury or policy realm of any release).'),
+          method: z.string().describe('Exported Gno function name.'),
+          args: z.array(z.string()).describe('String arguments in exact function order.'),
+          amount: z.string().optional().describe('Optional native bank coin amount to attach (-send).'),
+          denom: z.string().optional().describe('Bank coin denom for amount (defaults to ugnot).'),
+          confirm: z
+            .boolean()
+            .optional()
+            .describe('Must be explicitly true to broadcast after simulation succeeds. Defaults to false (dry run only).'),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      (args) => handleSignAndBroadcast(args, signerConfig),
+    )
+  }
+
+  return server
+}

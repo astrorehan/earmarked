@@ -1,0 +1,637 @@
+import { programDenom } from '../assets'
+import {
+  findPolicy,
+  hasDynamicLanes,
+  hasEarmarks,
+  isExitWindowOpen,
+  isItemFilter,
+  knownPolicyKind,
+  normalizeHash,
+  programPolicies,
+  type HistoryEvent,
+  type ItemFilter,
+  type PolicyDetails,
+  type Release,
+  type SpendConstraint,
+} from '../budget'
+import { evidenceCommitment, MAX_PROOF_BYTES, proofDigest } from '../evidence'
+import {
+  getActivity,
+  getDirectory,
+  getDonor,
+  getItemDetails,
+  getPolicyDetails,
+  getProgram,
+  getProof,
+  getSpendCheck,
+  getWorkspace,
+} from '../onyx'
+import { getHistory } from '../onyx-indexer'
+import { evaluatePolicySpend } from '../spending'
+import { isAddress } from '../wallet'
+import {
+  formatError,
+  programUnit,
+  readableAmount,
+  requireAmount,
+  requireItemId,
+  requireProgramId,
+  requireTeam,
+  resolveRelease,
+  SPEND_CONSTRAINT_EXPLANATIONS,
+  toolError,
+  toolSuccess,
+  type ToolResult,
+} from './format'
+
+const hex64Pattern = /^[a-f0-9]{64}$/
+const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/
+
+export async function loadFundSnapshot(release: Release, id: string) {
+  const workspace = await getWorkspace(release, id)
+  const { program, height, refund } = workspace
+  const policies = programPolicies(program)
+  const rolesList = await Promise.all(
+    policies.map(async (policy) => {
+      if (!policy.registered) return [policy.lane, null] as const
+      try {
+        return [policy.lane, await getPolicyDetails(release, id, policy.lane)] as const
+      } catch {
+        return [policy.lane, null] as const
+      }
+    }),
+  )
+  const rolesByLane = new Map<string, PolicyDetails | null>(rolesList)
+  const governs = program.status === 'active'
+  const teams = policies.map((policy) => {
+    const roles = rolesByLane.get(policy.lane) ?? undefined
+    const kind = roles?.kind ?? knownPolicyKind(release, policy.lane, policy.path)
+    const hasPendingCaps = Boolean(governs && policy.pendingCapsETA && policy.pendingCapsETA !== '0')
+    const exitWindowOpen = hasEarmarks(release) && isExitWindowOpen(policy, program.status)
+    const capChangeReady = hasPendingCaps && height !== '0' && BigInt(height) >= BigInt(policy.pendingCapsETA!)
+    return {
+      lane: policy.lane,
+      path: policy.path,
+      kind,
+      registered: policy.registered,
+      periodCap: policy.periodCap,
+      itemCap: policy.itemCap,
+      used: policy.used,
+      ...(policy.canBreachFloor !== undefined && { canBreachFloor: policy.canBreachFloor }),
+      ...(hasPendingCaps && {
+        pendingPeriodCap: policy.pendingPeriodCap,
+        pendingItemCap: policy.pendingItemCap,
+        pendingCapsETA: policy.pendingCapsETA,
+        capChangeReady,
+      }),
+      ...(exitWindowOpen && { exitWindowOpen: true }),
+      ...(policy.frozen !== undefined && { frozen: policy.frozen }),
+      ...(policy.pendingUnfreezeETA && policy.pendingUnfreezeETA !== '0' && {
+        pendingUnfreezeETA: policy.pendingUnfreezeETA,
+      }),
+      ...(policy.retired !== undefined && { retired: policy.retired }),
+      ...(policy.earmark && { earmark: policy.earmark }),
+      ...(roles && { roles }),
+    }
+  })
+
+  const pendingGovernance = {
+    ...(program.pendingSponsor && { pendingSponsor: program.pendingSponsor }),
+    ...(governs && program.pendingFloorETA && program.pendingFloorETA !== '0' && {
+      pendingFloor: program.pendingFloor,
+      pendingFloorETA: program.pendingFloorETA,
+    }),
+    capChanges: teams
+      .filter((team) => team.pendingCapsETA)
+      .map((team) => ({
+        lane: team.lane,
+        pendingPeriodCap: team.pendingPeriodCap,
+        pendingItemCap: team.pendingItemCap,
+        eta: team.pendingCapsETA,
+        ready: Boolean(team.capChangeReady),
+      })),
+    unfreezes: teams
+      .filter((team) => team.pendingUnfreezeETA)
+      .map((team) => ({ lane: team.lane, eta: team.pendingUnfreezeETA })),
+    ...(governs && program.pendingPolicies?.length ? { pendingPolicies: program.pendingPolicies } : {}),
+  }
+
+  return {
+    release,
+    id: program.id,
+    title: program.title ?? null,
+    status: program.status,
+    height,
+    asset: programDenom(program) ?? 'ugnot',
+    // The realm reports ugnot as its own symbol; with 6 decimals the readable unit is GNOT.
+    ...(program.assetSymbol && { assetSymbol: (programDenom(program) ?? 'ugnot') === 'ugnot' ? 'GNOT' : program.assetSymbol }),
+    ...(program.assetDecimals !== undefined && { assetDecimals: program.assetDecimals }),
+    sponsor: program.sponsor,
+    ...(program.sponsorRealm && { sponsorRealm: program.sponsorRealm }),
+    reserveFloor: program.reserveFloor ?? '0',
+    govDelay: program.govDelay ?? '0',
+    period: program.period,
+    periodBlocks: program.periodBlocks,
+    maxHoldBlocks: program.maxHoldBlocks,
+    startHeight: program.startHeight,
+    issueEndHeight: program.issueEndHeight,
+    ...(program.issueClosedHeight && program.issueClosedHeight !== '0' && { issueClosedHeight: program.issueClosedHeight }),
+    ...(program.closedHeight && program.closedHeight !== '0' && { closedHeight: program.closedHeight, closedPeriod: program.closedPeriod }),
+    activeReservations: program.activeReservations,
+    ...(program.unpaidClaims !== undefined && { unpaidClaims: program.unpaidClaims }),
+    pruned: Boolean(program.pruned),
+    balance: program.balance,
+    ...(program.general && { general: program.general }),
+    ...(refund && { refund }),
+    teams,
+    pendingGovernance,
+  }
+}
+
+export async function handleListFunds(args: { release?: string; before?: string }): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const before = args.before?.trim() ? requireProgramId(args.before) : undefined
+    const directory = await getDirectory(release, before)
+    const count = directory.programs.length
+    const summary = count === 0
+      ? `No funds found on release ${release}.`
+      : `Found ${count} fund${count === 1 ? '' : 's'} on release ${release}: ${directory.programs
+          .map((item) => `#${item.id}${item.title ? ` (${item.title})` : ''} [${item.status}]`)
+          .join(', ')}.${directory.next ? ` More available before #${directory.next}.` : ''}`
+    return toolSuccess(summary, {
+      release,
+      programs: directory.programs,
+      next: directory.next,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleGetFund(args: { fund: string; release?: string }): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const snapshot = await loadFundSnapshot(release, id)
+    const unit = programUnit({ release, asset: snapshot.asset })
+    const titlePart = snapshot.title ? ` "${snapshot.title}"` : ''
+    const frozenCount = snapshot.teams.filter((t) => t.frozen).length
+    const retiredCount = snapshot.teams.filter((t) => t.retired).length
+    const flags = [
+      frozenCount ? `${frozenCount} frozen` : '',
+      retiredCount ? `${retiredCount} retired` : '',
+      snapshot.general ? `general free: ${readableAmount(snapshot.general.balance.available, unit)}` : '',
+    ].filter(Boolean)
+    // On release 5, Paid also counts donor refunds; split them out so payouts are not overstated.
+    const refunded = [snapshot.general, ...snapshot.teams.map((t) => t.earmark)]
+      .reduce((sum, bucket) => sum + BigInt(bucket?.refunded ?? '0'), 0n)
+    const paidOut = BigInt(snapshot.balance.paid) - refunded
+    const paidText = refunded > 0n
+      ? `${readableAmount(paidOut.toString(), unit)} paid to payees and ${readableAmount(refunded.toString(), unit)} refunded to donors`
+      : `${readableAmount(snapshot.balance.paid, unit)} paid`
+    const summary =
+      `Fund #${snapshot.id}${titlePart} (release ${release}, ${snapshot.status}): ` +
+      `${readableAmount(snapshot.balance.available, unit)} free of ${readableAmount(snapshot.balance.funded, unit)} funded, ` +
+      `${readableAmount(snapshot.balance.reserved, unit)} reserved, ${paidText}, ` +
+      `across ${snapshot.teams.length} team${snapshot.teams.length === 1 ? '' : 's'}.` +
+      (flags.length ? ` (${flags.join('; ')})` : '')
+    return toolSuccess(summary, snapshot)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleCheckSpend(args: {
+  fund: string
+  team: string
+  amount: string
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const amount = requireAmount(args.amount)
+
+    if (hasDynamicLanes(release)) {
+      const [check, program] = await Promise.all([
+        getSpendCheck(release, id, team, amount).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))),
+        getProgram(release, id).catch(() => undefined),
+      ])
+      if (check instanceof Error) {
+        // Name the real reason when the fund itself explains the refusal.
+        if (program) {
+          const policy = findPolicy(program, team)
+          if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}. Call get_fund to list its teams.`)
+          if (program.status !== 'active') {
+            return toolError(`Fund #${id} is ${program.status === 'closed' ? 'closed' : program.status === 'draft' ? 'still a draft' : 'no longer taking requests'}, so team "${team}" cannot spend.`)
+          }
+          if (!policy.registered) return toolError(`Team "${team}" in Fund #${id} is not set up yet, so it cannot take requests.`)
+        }
+        throw check
+      }
+      const unit = program ? programUnit(program) : undefined
+      const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
+      const constraint: SpendConstraint | null = check.bindingConstraint || null
+      const info = constraint ? SPEND_CONSTRAINT_EXPLANATIONS[constraint] : null
+      const data = {
+        release,
+        fund: id,
+        team,
+        amount: check.amount,
+        allowed: check.allowed,
+        maxAllowed: check.maxAllowed,
+        shortfall: check.shortfall,
+        ...(program && { asset: programDenom(program) ?? 'ugnot' }),
+        bindingConstraint: constraint,
+        bindingLabel: info?.label ?? null,
+        explanation: check.allowed
+          ? `Amount ${check.amount} fits within all active limits for team "${team}".`
+          : info?.explanation ?? 'Amount exceeds active limits.',
+        rooms: {
+          item: check.itemRoom,
+          period: check.periodRoom,
+          pool: check.poolRoom,
+          ...(check.available !== undefined && { available: check.available }),
+          ...(check.earmarkRoom !== undefined && { earmark: check.earmarkRoom }),
+          ...(check.generalRoom !== undefined && { general: check.generalRoom }),
+          ...(check.elsewhereEarmarked !== undefined && {
+            elsewhereEarmarked: check.elsewhereEarmarked,
+          }),
+        },
+        ...(check.period !== undefined && { period: check.period }),
+        ...(check.height !== undefined && { height: check.height }),
+      }
+      const summary = check.allowed
+        ? `Allowed: team "${team}" in Fund #${id} (release ${release}) can spend ${shown(check.amount)}. Largest amount that fits right now: ${shown(check.maxAllowed)}.`
+        : `Blocked (${constraint}): ${data.explanation} Requested ${shown(check.amount)}; largest amount that fits is ${shown(check.maxAllowed)} (shortfall ${shown(check.shortfall)}).`
+      return toolSuccess(summary, data)
+    }
+
+    const program = await getProgram(release, id)
+    const policy = findPolicy(program, team)
+    if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+    if (program.status !== 'active' || !policy.registered) {
+      return toolError(`Fund #${id} is not accepting reservations on team "${team}".`)
+    }
+    const evaluated = evaluatePolicySpend(program, policy, BigInt(amount))
+    const constraint = evaluated.bindingConstraint
+    const info = constraint ? SPEND_CONSTRAINT_EXPLANATIONS[constraint] : null
+    const data = {
+      release,
+      fund: id,
+      team,
+      amount,
+      allowed: evaluated.allowed,
+      maxAllowed: evaluated.maxAllowed.toString(),
+      shortfall: evaluated.shortfall.toString(),
+      bindingConstraint: constraint,
+      bindingLabel: info?.label ?? null,
+      explanation: evaluated.allowed
+        ? `Amount ${amount} fits within all active limits for team "${team}".`
+        : info?.explanation ?? 'Amount exceeds active limits.',
+      rooms: Object.fromEntries(evaluated.limits.map(({ key, room }) => [key, room.toString()])),
+      period: program.period,
+    }
+    const unit = programUnit(program)
+    const summary = evaluated.allowed
+      ? `Allowed: team "${team}" in Fund #${id} (release ${release}) can spend ${readableAmount(amount, unit)}. Largest amount that fits right now: ${readableAmount(data.maxAllowed, unit)}.`
+      : `Blocked (${constraint}): ${data.explanation} Requested ${readableAmount(amount, unit)}; largest amount that fits is ${readableAmount(data.maxAllowed, unit)} (shortfall ${readableAmount(data.shortfall, unit)}).`
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleListRequests(args: {
+  fund: string
+  team: string
+  filter?: string
+  address?: string
+  offset?: number
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const filter = (args.filter?.trim() || 'all') as ItemFilter
+    if (!isItemFilter(filter)) {
+      return toolError('Choose a valid filter: all, pending, review, expiring, claimable, mine, paid, or closed.')
+    }
+    const offset = args.offset ?? 0
+    if (!Number.isInteger(offset) || offset < 0) {
+      return toolError('Enter a non-negative integer offset.')
+    }
+    const address = args.address?.trim() || undefined
+    if ((filter === 'mine' || filter === 'review') && (!address || !isAddress(address))) {
+      return toolError(`Filter "${filter}" requires a valid Gno address (g1...).`)
+    }
+    const [page, program] = await Promise.all([
+      getActivity(release, id, team, offset, filter, address),
+      getProgram(release, id).catch(() => undefined),
+    ])
+    const unit = program ? programUnit(program) : undefined
+    const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
+    const count = page.items.length
+    const summary = count === 0
+      ? `No "${filter}" requests found for team "${team}" in Fund #${id} (release ${release}).`
+      : `Found ${count} "${filter}" request${count === 1 ? '' : 's'} for team "${team}" in Fund #${id}: ${page.items
+          .map((item) => `#${item.id} (${item.status}${item.paid ? ', paid' : ''}, ${shown(item.amount)}${item.challengeEnd && item.status === 'reserved' ? `, review window ends at block ${item.challengeEnd}` : ''})`)
+          .join(', ')}.${page.next !== null ? ` Next offset: ${page.next}.` : ''}`
+    return toolSuccess(summary, {
+      release,
+      fund: id,
+      team,
+      filter,
+      offset,
+      items: page.items,
+      next: page.next,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleGetRequest(args: {
+  fund: string
+  team: string
+  item: string
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const itemId = requireItemId(args.item)
+    const [details, program] = await Promise.all([
+      getItemDetails(release, id, team, itemId),
+      getProgram(release, id).catch(() => undefined),
+    ])
+    const { reservation, ...policyDetails } = details
+    const unit = program ? programUnit(program) : undefined
+    const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
+    const extra: string[] = []
+    if (policyDetails.tier !== undefined) {
+      extra.push(`tier ${policyDetails.tier}${policyDetails.exposure ? ` (payee's period exposure ${shown(policyDetails.exposure)})` : ''}`)
+    }
+    if (policyDetails.approvedAmount) {
+      const requested = reservation.requested
+      extra.push(
+        requested && requested !== policyDetails.approvedAmount
+          ? `partially approved: ${shown(policyDetails.approvedAmount)} of ${shown(requested)} requested` +
+              (policyDetails.reason ? ` (note: "${policyDetails.reason}")` : '')
+          : `approved amount: ${shown(policyDetails.approvedAmount)}`,
+      )
+    }
+    if (policyDetails.tier !== undefined && policyDetails.tier >= 2) {
+      extra.push(`finance officer: ${policyDetails.financeVote || 'not voted yet'}`)
+    }
+    if (policyDetails.votes.length > 0) {
+      const cast = policyDetails.votes.filter(Boolean)
+      extra.push(`${policyDetails.tier !== undefined ? 'reviewer votes' : 'votes'}: ${cast.length ? cast.join(', ') : 'none yet'}`)
+    }
+    if (policyDetails.vetoedBy) extra.push(`vetoed by ${policyDetails.vetoedBy}`)
+    else if (policyDetails.settled) extra.push('settled after its review window')
+    else if (policyDetails.challengeEnd) {
+      extra.push(`guardians can veto until block ${policyDetails.challengeEnd}; after that anyone can settle (prepare_keeper duty "settle")`)
+    }
+
+    const summary =
+      `Request #${reservation.id} on team "${team}" in Fund #${id} (release ${release}): ` +
+      `${reservation.status}${reservation.paid ? ' (paid)' : ''}, amount ${shown(reservation.amount)} to ${reservation.recipient}, ` +
+      `deadline block ${reservation.deadline}` +
+      (reservation.memo ? `, memo "${reservation.memo}"` : '') +
+      (extra.length ? `. ${extra.join('; ')}.` : '.')
+
+    return toolSuccess(summary, {
+      release,
+      fund: id,
+      team,
+      item: itemId,
+      reservation,
+      policy: policyDetails,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+/** Treasury item events name only the payee, so report that address as `recipient`, not as the signer. */
+const PAYEE_ONLY_EVENTS = new Set(['Reserved', 'Approved', 'Rejected', 'Canceled', 'Expired'])
+
+function withPayeeField(event: HistoryEvent): HistoryEvent | (Omit<HistoryEvent, 'actor'> & { recipient: string }) {
+  if (!PAYEE_ONLY_EVENTS.has(event.type) || !event.actor) return event
+  const { actor, ...rest } = event
+  return { ...rest, recipient: actor }
+}
+
+export async function handleGetActivity(args: {
+  fund: string
+  release?: string
+  beforeHeight?: number
+  beforeIndex?: number
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    let cursor: { height: number; index: number } | undefined
+    if (args.beforeHeight !== undefined || args.beforeIndex !== undefined) {
+      if (
+        !Number.isInteger(args.beforeHeight) ||
+        !Number.isInteger(args.beforeIndex) ||
+        args.beforeHeight! < 0 ||
+        args.beforeIndex! < 0
+      ) {
+        return toolError('Provide both non-negative integers beforeHeight and beforeIndex for pagination.')
+      }
+      cursor = { height: args.beforeHeight!, index: args.beforeIndex! }
+    }
+    const program = await getProgram(release, id)
+    const history = await getHistory(program, cursor)
+    const eventCount = history.transactions.reduce((sum, tx) => sum + tx.events.length, 0)
+    const more = history.next
+      ? ` More activity is older than this page: call get_activity again with beforeHeight=${history.next.height} and beforeIndex=${history.next.index}.`
+      : ''
+    const summary = history.transactions.length === 0
+      ? `No indexed activity found for Fund #${id} (release ${release}, indexed through block ${history.indexedHeight}).`
+      : `Loaded ${history.transactions.length} transaction${history.transactions.length === 1 ? '' : 's'} ` +
+        `(${eventCount} event${eventCount === 1 ? '' : 's'}) for Fund #${id} (release ${release}, indexed through block ${history.indexedHeight}).${more}`
+    return toolSuccess(summary, {
+      release,
+      fund: id,
+      indexedHeight: history.indexedHeight,
+      transactions: history.transactions.map((tx) => ({ ...tx, events: tx.events.map(withPayeeField) })),
+      next: history.next,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleVerifyPayout(args: { hash: string }): Promise<ToolResult> {
+  try {
+    const normalized = normalizeHash(args.hash.trim())
+    if (!normalized) {
+      return toolError('Enter a valid 64-character hex transaction hash.')
+    }
+    const proof = await getProof(normalized)
+    const withdrawals = proof.events
+      .filter((event) => event.type === 'Withdrawn' || event.type === 'Redeemed')
+      .map((event) => ({
+        type: event.type,
+        realm: event.pkg_path ?? null,
+        attrs: Object.fromEntries(event.attrs.map(({ key, value }) => [key, value])),
+      }))
+    const transferLine = proof.transfers.length
+      ? proof.transfers
+          .map((t) => `${t.amount} ${t.denom ?? 'unknown'} (${t.source}) from ${t.sender ?? '?'} to ${t.recipient ?? '?'}`)
+          .join('; ')
+      : 'no decoded transfers'
+    const summary = proof.status === 'success'
+      ? `Verified transaction ${proof.hash} at block ${proof.height}: ${proof.transfers.length} transfer(s) (${transferLine}), ${withdrawals.length} withdrawal/redemption event(s).`
+      : `Transaction ${proof.hash} failed at block ${proof.height}: ${proof.error ?? 'unknown error'}.`
+    return toolSuccess(summary, {
+      hash: proof.hash,
+      height: proof.height,
+      status: proof.status,
+      ...(proof.error && { error: proof.error }),
+      transfers: proof.transfers,
+      withdrawals,
+      events: proof.events,
+      rawRpcUrl: proof.rawRpcUrl,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+function decodeBase64Strict(input: string): Uint8Array<ArrayBuffer> {
+  const cleaned = input.replace(/\s+/g, '')
+  if (!cleaned || cleaned.length % 4 !== 0 || !base64Pattern.test(cleaned)) {
+    throw new Error('Enter valid base64-encoded file bytes.')
+  }
+  const buf = Buffer.from(cleaned, 'base64')
+  if (buf.byteLength === 0 || buf.byteLength > MAX_PROOF_BYTES) {
+    throw new Error(`Proof file must be between 1 byte and ${MAX_PROOF_BYTES} bytes.`)
+  }
+  const copy = new Uint8Array(new ArrayBuffer(buf.byteLength))
+  copy.set(buf)
+  return copy
+}
+
+export async function handleVerifyEvidence(args: {
+  fund: string
+  team: string
+  item: string
+  fileBase64?: string
+  content?: string
+  nonce: string
+  release?: string
+  expectedCommitment?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const fundId = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const itemId = requireItemId(args.item)
+    const nonce = args.nonce.trim()
+    if (!hex64Pattern.test(nonce)) {
+      return toolError('Enter a 64-character lowercase hex nonce (32 bytes).')
+    }
+    const hasFile = Boolean(args.fileBase64?.trim())
+    const hasText = args.content !== undefined && args.content !== ''
+    if (hasFile === hasText) {
+      return toolError('Pass exactly one of fileBase64 (a receipt file) or content (the exact text given to prepare_evidence).')
+    }
+    // Plain text is hashed as UTF-8, exactly as prepare_evidence does, so no base64 step is needed.
+    const bytes = hasText ? new TextEncoder().encode(args.content) : decodeBase64Strict(args.fileBase64!)
+    const proof = await proofDigest(new Blob([bytes]), nonce)
+    const computedCommitment = await evidenceCommitment(fundId, team, itemId, proof)
+
+    let onChainCommitment: string
+    let commitmentSource: 'on_chain' | 'provided'
+    if (args.expectedCommitment !== undefined && args.expectedCommitment.trim() !== '') {
+      const provided = args.expectedCommitment.trim().toLowerCase()
+      if (!hex64Pattern.test(provided)) {
+        return toolError('expectedCommitment must be a 64-character hex SHA-256 digest.')
+      }
+      onChainCommitment = provided
+      commitmentSource = 'provided'
+    } else {
+      const details = await getItemDetails(release, fundId, team, itemId)
+      onChainCommitment = details.evidence.toLowerCase()
+      commitmentSource = 'on_chain'
+    }
+
+    const matches = Boolean(onChainCommitment) && computedCommitment === onChainCommitment
+    const summary = matches
+      ? `Match: receipt bytes (${bytes.byteLength} bytes) and nonce match the ${commitmentSource === 'on_chain' ? 'on-chain' : 'expected'} commitment for Fund #${fundId} / ${team} / item #${itemId}.`
+      : onChainCommitment
+        ? `Mismatch: recomputed commitment does NOT match the ${commitmentSource === 'on_chain' ? 'on-chain' : 'expected'} commitment for Fund #${fundId} / ${team} / item #${itemId}.`
+        : `No commitment is recorded on-chain for Fund #${fundId} / ${team} / item #${itemId}.`
+
+    return toolSuccess(summary, {
+      matches,
+      release,
+      fund: fundId,
+      team,
+      item: itemId,
+      byteLength: bytes.byteLength,
+      proofDigest: proof,
+      computedCommitment,
+      onChainCommitment,
+      commitmentSource,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleGetDonorReceipt(args: {
+  fund: string
+  donor: string
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasEarmarks(release)) {
+      return toolError(
+        `Donor receipts need release 5 (requested release "${release}"). Earmarked contributions and pro-rata refunds were added in release 5.`,
+      )
+    }
+    const id = requireProgramId(args.fund)
+    const donor = args.donor.trim()
+    if (!isAddress(donor)) {
+      return toolError('Enter a valid Gno donor address (g1...).')
+    }
+    const [receipt, program] = await Promise.all([
+      getDonor(id, donor),
+      getProgram(release, id).catch(() => undefined),
+    ])
+    const unit = program ? programUnit(program) : undefined
+    const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
+    // `contributed` is the live stake still in the bucket: Redeem removes it, so it reads 0 after a full redemption.
+    const summary = receipt.stakes.length === 0
+      ? `Donor ${receipt.donor} has no contributions or redemptions in Fund #${id} (release 5).`
+      : `Donor ${receipt.donor} has ${receipt.stakes.length} bucket stake(s) in Fund #${id} (release 5): ${receipt.stakes
+          .map((s) =>
+            s.contributed === '0' && s.redeemed !== '0'
+              ? `${s.earmark || 'general'}: already redeemed ${shown(s.redeemed)}; no live stake left`
+              : `${s.earmark || 'general'}: live stake ${shown(s.contributed)} (${(s.shareBps / 100).toFixed(2)}% of the bucket), ` +
+                `refund estimate ${shown(s.estimate)}, redeemed so far ${shown(s.redeemed)}${s.redeemable ? ' [redeemable now]' : ''}`,
+          )
+          .join('; ')}.`
+    return toolSuccess(summary, {
+      release,
+      fund: id,
+      donor: receipt.donor,
+      stakes: receipt.stakes,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export { handleGetAuthority, handleGetNextActions } from './authority'

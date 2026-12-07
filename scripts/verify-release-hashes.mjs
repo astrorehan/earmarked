@@ -34,6 +34,23 @@ const v4Manifest = [
   ["examples/dao_sponsor/dao_sponsor.gno", "14ef9ea8c00c91eb88b1b727ef4a1133b2f704dcd7dd6bd2150bfa92796d1a3c"],
 ];
 
+// Release 5 on Onyx (deployed 7 December 2026, blocks 1670512-1670597), matched to vm/qfile after LF normalization.
+const v5Manifest = [
+  ["contracts/budget/budget.gno", "683c74795c8c1a83dd9000787db43574a3d8fb580c4c06e3b3ebef4b1772c830"],
+  ["contracts/budget/presentation.gno", "ab83fb89473e04ae16ee96be9e3f443816ba5aba14ab75a8b563e948857b88e7"],
+  ["contracts/treasury/funding.gno", "26e1444eab8aba3c41d85737259c01d838cd20794ce115decc7152ffc86080e5"],
+  ["contracts/treasury/governance.gno", "32d468909bb133b9756f0c391cdbe30c8c6da8a0a4617f67ecbfab8751a4dc64"],
+  ["contracts/treasury/render.gno", "37d38398b75d82854c1a41334f9b20de6dbb41b2a19b3fe6be2b9cf966ce687b"],
+  ["contracts/treasury/treasury.gno", "1d4d1aa894cfc6fdbd060bb7cdece31cf22f2777d715f3e2a7404ca1dd631a68"],
+  ["contracts/treasury/views.gno", "9b706ff3b83dd2032600ffc4ceaeec13549318b33655864720f94c8229fe6c13"],
+  ["contracts/maintenance/maintenance.gno", "2348975725f1b2d1c258aa93fb7256f71be3b28a8930703e10ee8c7d670bd0f8"],
+  ["contracts/reimbursements/reimbursements.gno", "3c7eaad9ff1ea1b6284b09e3d7cda2b6fd3ea61be7ea18e31ae04c64b0c49746"],
+  ["contracts/optimistic/optimistic.gno", "6a3f7cdd00e87277291c919b8d080e83c13a73061d2757a655f7399a44184be0"],
+  ["contracts/escalation/escalation.gno", "68934ecba6ea6eb8ddab7f54851f09b1b9f83287218cb377bd49d4627c806aab"],
+  ["examples/custom_policy/custom_policy.gno", "db60a627defcf1f5f2cd75a6aae2e8f18942cde13d4a042a4da50964be45e8c7"],
+  ["examples/dao_sponsor/dao_sponsor.gno", "c6e9fb44e16f11e23be9b7dca28b9ba364a81018348d30b6d683c23ef615b74e"],
+];
+
 function sha256Lf(contents) {
   const normalized = contents.toString("utf8").replace(/\r\n?/g, "\n");
   return createHash("sha256").update(normalized, "utf8").digest("hex");
@@ -67,12 +84,13 @@ function verifySnapshot(commit, manifest) {
 }
 
 const failures = verifySnapshot(v3Commit, v3Manifest) + verifySnapshot(v4Commit, v4Manifest) +
-  verifyManifest("v4 checkout", v4Manifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
+  verifyManifest("v5 checkout", v5Manifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
 
 if (failures > 0) {
   console.error(`${failures} release hash check${failures === 1 ? "" : "s"} failed.`);
   process.exitCode = 1;
 } else {
   console.log(`Verified ${v3Manifest.length} v3 files from ${v3Commit}.`);
-  console.log(`Verified ${v4Manifest.length} v4 files from ${v4Commit} and the current checkout.`);
+  console.log(`Verified ${v4Manifest.length} v4 files from ${v4Commit}.`);
+  console.log(`Verified ${v5Manifest.length} v5 files in the current checkout against the Onyx deployment.`);
 }

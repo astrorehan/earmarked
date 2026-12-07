@@ -1,10 +1,148 @@
 # Earmarked on Onyx
 
-Verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`) on chain `onyx-1`. The release deployer is `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct`. Each package was checked for `live` status with `vm/qpkgmeta_json`. [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
+Release 5 (`earmarked/.../v5` + `budget/v4`) is live under deployer `g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6` on chain `onyx-1`, deployed on **7 December 2026** between blocks **1,670,512** and **1,670,597**. Earlier releases (`v1`–`v4`, `shared_budget/...`) remain live under deployer `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` and were verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`). [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 
-On 3 December 2026, `vm/qfile` matched 8 v3 files and 12 v4 files to the Git snapshots below after LF normalization. Run `node scripts/verify-release-hashes.mjs` with full Git history to check the pinned manifests. The public app has its own release verification. [v3 snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [v4 snapshot](https://github.com/astrorehan/shared-budget/tree/7e8e96a4e430602140463dcac8311dc4d2efa899) · [Public smoke results](release-verification.md)
+On 7 December 2026, `vm/qfile` matched all 13 release 5 source files in the current checkout against the Onyx deployment after LF normalization (`gnomod.toml` differs only because the chain rewrites it). Earlier, on 3 December 2026, `vm/qfile` matched 8 v3 files and 12 v4 files to the Git snapshots below. Run `node scripts/verify-release-hashes.mjs` to check all three manifests. [v3 snapshot](https://github.com/astrorehan/shared-budget/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [v4 snapshot](https://github.com/astrorehan/shared-budget/tree/7e8e96a4e430602140463dcac8311dc4d2efa899) · [Public smoke results](release-verification.md)
 
-## Current v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
+## Release 5 (`earmarked` · Live on Onyx)
+
+> **Status:** Release 5 is live on `onyx-1`, deployed on **7 December 2026** (blocks **1,670,512** to **1,670,597**). All 8 packages are active, and both showcases ran with full evidence recorded in [`docs/evidence/release-5.json`](evidence/release-5.json). [Onyx gnoweb Directory (`treasury/v5`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5) · [Program A (Fund #1, settled)](https://earmarked.space/treasury?program=1&release=5) · [Program B (Fund #2, live)](https://earmarked.space/treasury?program=2&release=5)
+
+Release 5 moves to deployer `g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6` under the `earmarked` namespace (`gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`). It adds:
+
+- donor-restricted lane earmarks with earmark-first spend routing, a general-only reserve floor, and `earmarked_elsewhere` refusals;
+- contribution-weighted pro-rata `Redeem` (128-bit `budget.MulDiv`, exact remainder for the last redeemer);
+- cap-change exit windows that pause new holds and earmarked deposits on the lane until the change is executed or canceled;
+- instant `FreezeLane` with a timelocked unfreeze, irreversible `RetirePolicy`, and timelocked late lane addition (`QueueAddPolicy`);
+- `ApprovePartial` / `reimbursements.DecidePartial` with mandatory notes;
+- the three-tier `escalation/v5` approval matrix with period-exposure anti-splitting;
+- origin-bound GRC20 through `RegisterToken` and a derived `TokenKey`;
+- on-chain conservation assertions after every ledger change, and the [Earmarked MCP server](mcp.md).
+
+The evidence commitment domain remains `shared-budget/v1`.
+
+### Release 5 packages and paths
+
+| Package / Realm | Published source | Deployment block and transaction |
+| --- | --- | ---: |
+| Budget v4 (`p/`) | [Source](https://onyx.testnets.gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4$source) | [1,670,512](https://rpc.onyx.testnets.gno.land/tx?hash=0xc2085b7c572c28361c5e7e8e567d8bf7789d39075bc4374cc823a54d5a715c55) |
+| Treasury v5 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5$source) | [1,670,526](https://rpc.onyx.testnets.gno.land/tx?hash=0x1c60b5a98c629527dc2cdbb3f4a4470bcca1928fa7ae182159b9b5f9ce152f35) |
+| Maintenance v5 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5$source) | [1,670,535](https://rpc.onyx.testnets.gno.land/tx?hash=0x81c16510c60a388ae37629b15554f7bc399e328d89f0ebeea7499dde01ced43c) |
+| Reimbursements v5 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v5$source) | [1,670,544](https://rpc.onyx.testnets.gno.land/tx?hash=0x792db2667724d45227da4adfb4bce4e31882452ab932bb9ea25778e0da804af0) |
+| Optimistic v5 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5$source) | [1,670,560](https://rpc.onyx.testnets.gno.land/tx?hash=0xf4cde3033dfbd5ea6df420e43ff62e67c5641ddaa207615e2ce8d892b7ef9b57) |
+| Escalation v5 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/escalation/v5$source) | [1,670,572](https://rpc.onyx.testnets.gno.land/tx?hash=0x58e2449b71df5cb4aacc336ce8a33532903dbc87ed81a5b7c7746be3a5cbad1c) |
+| Custom Policy v5 (Example) | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/custom_policy/v5$source) | [1,670,584](https://rpc.onyx.testnets.gno.land/tx?hash=0xeb8a18a26e231ef14152834ac9b611ec92f20a202e6ffde82a8a9c1ac524561f) |
+| DAO Sponsor v5 (Example) | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/dao_sponsor/v5$source) | [1,670,597](https://rpc.onyx.testnets.gno.land/tx?hash=0x71c47a8d2804d24067ac6167d54075aea306a601041dcf333a0db293be3165a3) |
+
+### Deploy and showcase procedure (`scripts/onyx_release5.py`)
+
+Deployment and on-chain evidence capture are automated by [`scripts/onyx_release5.py`](../scripts/onyx_release5.py) (standard-library Python 3; simulates gas and storage deposits before every write, polls `vm/qpkgmeta_json` until GPAS activates each package to `"live"`, waits for timelock ETAs, and writes resumable evidence to `docs/evidence/release-5.json`). See [`scripts/README-onyx-release5.md`](../scripts/README-onyx-release5.md) for all flags.
+
+```bash
+# 1. Check RPC status, account balances, and package statuses
+python3 scripts/onyx_release5.py status
+
+# 2. Preview exact gnokey commands without broadcasting
+python3 scripts/onyx_release5.py plan
+
+# 3. Provision and fund the 17 showcase keys from earmarked-deployer
+python3 scripts/onyx_release5.py accounts
+
+# 4. Deploy all 8 packages in dependency order and wait for GPAS "live"
+python3 scripts/onyx_release5.py deploy
+
+# 5. Execute Program A (settled) and Program B (live active) and record docs/evidence/release-5.json
+python3 scripts/onyx_release5.py showcase
+```
+
+### Release 5 Program A · Fund #1 · Settled earmark showcase (`Release 5 Settled Earmark Showcase`)
+
+Settled showcase (`ID = 1`, `reserveFloor = 100,000`, `govDelay = 5`, 4 lanes: `maintenance`, `reimbursements`, `operations` on `escalation/v5` with Petty `20,000` / Standard `100,000`, and priority `emergency`; 21 of 21 assertions passed):
+
+- **Sponsor** opens the general bucket with **600,000 ugnot**; **Donor** earmarks **300,000 ugnot** to `reimbursements`.
+- Simulated `maintenance` request for **700,000 ugnot** fails with `funds are earmarked for another lane` (`earmarked_elsewhere`).
+- `reimbursements` submits **250,000 ugnot**; finance officer calls `DecidePartial` for **200,000 ugnot** with a reason ("Excluded non-eligible travel line item"), releasing **50,000 ugnot** back to the `reimbursements` earmark bucket; recipient withdraws **200,000 ugnot**.
+- `operations` (`escalation/v5`) submits two **80,000 ugnot** requests for the same recipient in the same period: #1 settles at **Tier 2** (finance officer), #2 has **160,000 ugnot** cumulative exposure and escalates to **Tier 3** (finance officer + 2 of 3 reviewers); recipient withdraws both (**160,000 ugnot** from general).
+- Sponsor calls `FreezeLane("maintenance")` (simulated submission fails with `lane is frozen`), queues `QueueUnfreezeLane` (ETA block 1,670,643), waits for the 5-block ETA, and executes `ExecuteUnfreezeLane`.
+- Program closes (`CloseIssuance` → `FinalizeClose`): **Donor** redeems **100,000 ugnot** from `reimbursements` earmark (`Redeem(1, "reimbursements")`), and **Sponsor** redeems **440,000 ugnot** from general (`Redeem(1, "")`). Final aggregate balance: **900,000 ugnot funded, 900,000 paid, 0 remaining**.
+- **Live gnoweb links:** [treasury/v5:1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1) · [Web workspace](https://earmarked.space/treasury?program=1&release=5) · [Donor receipts (app)](https://earmarked.space/treasury/members?program=1&release=5&by=donors) · [Reimbursements earmark](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1/earmark/reimbursements) · [General bucket](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1/earmark/general) · [Partial expense #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v5:1/reimbursements/1) · [Operations Tier 2 (#1)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/escalation/v5:1/operations/1) · [Operations Tier 3 (#2)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/escalation/v5:1/operations/2)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create Program #1 (`ugnot`, 100k floor, 5-block `govDelay`) | [1,670,613](https://rpc.onyx.testnets.gno.land/tx?hash=0x6eda3b447d0e02d4ffeed94f2270b83d3e72ba0391843b64862d5f2693baca73) |
+| Add 4 lanes (`maintenance`, `reimbursements`, `operations`, priority `emergency`) | [1,670,614](https://rpc.onyx.testnets.gno.land/tx?hash=0x7fcce987d286c71ae5679534c104e07a9c080183f22abf1408268ee86446937e) · [1,670,615](https://rpc.onyx.testnets.gno.land/tx?hash=0x7b86e724dc9580f70a3ce46a36180fb272ad9a66b5d91ad75d293e7f9cefb1cb) · [1,670,616](https://rpc.onyx.testnets.gno.land/tx?hash=0x2a7992009658aea0148fd16a3d6798c5cb962e22e744bacc6086370f4712cc95) · [1,670,617](https://rpc.onyx.testnets.gno.land/tx?hash=0x8439ab86519b9d3e84d8f7e5b50dd05426937c20a1c6d8a55669e27d2ce2421f) |
+| Configure and register all 4 lanes via `cross(cur)` | [1,670,618](https://rpc.onyx.testnets.gno.land/tx?hash=0x9c23ceda1070927675139f859a22c831a9b1862f3fe4f26b9d66abd4a0744047) · [1,670,619](https://rpc.onyx.testnets.gno.land/tx?hash=0xecd29f98aa77da2536df8590bbedc9d29ee32ed8ba488a7f90532732d63a8d84) · [1,670,620](https://rpc.onyx.testnets.gno.land/tx?hash=0x649821b7995bb8c3479c4b68a7c12273482edd2b93382c014b5f501c08911c8f) · [1,670,621](https://rpc.onyx.testnets.gno.land/tx?hash=0x1b66d6b5a30fa972b9840575c72056a4f44556644132c3a36b83d613300ee50e) |
+| Sponsor opens general (600,000 ugnot) and donor earmarks `reimbursements` (300,000 ugnot) | [1,670,622](https://rpc.onyx.testnets.gno.land/tx?hash=0x60d6c7abb0243b3f987277f124b39bea8b4d12f870b592991210a445b012824f) · [1,670,623](https://rpc.onyx.testnets.gno.land/tx?hash=0xe43657d992fe8de05358abd482ba0eff4c7fa2ec32d9bee3fe994578ecaf9018) |
+| Simulated `maintenance` 700,000 ugnot refused (`funds are earmarked for another lane`) | Simulated at block 1,670,623 (no broadcast) |
+| `reimbursements` #1: submit 250k → `DecidePartial` 200k → withdraw 200k | [1,670,625](https://rpc.onyx.testnets.gno.land/tx?hash=0x8686415401919d6d6094334469d7211f82df6b1fe3ca38633b4db41407955bc7) · [1,670,626](https://rpc.onyx.testnets.gno.land/tx?hash=0x08845babe9a0aecd2f04d4b685c0ddc78ef2d0a7b92f851f998f20e60360407a) · [1,670,627](https://rpc.onyx.testnets.gno.land/tx?hash=0x707e9092cdfe126747fc59ed78d48ffb84d02db2a395c3648a8a8d2a60f8403d) |
+| `operations` #1 (80k, Tier 2): submit → finance approve | [1,670,628](https://rpc.onyx.testnets.gno.land/tx?hash=0x0bc956165e5cd495b7b47b937dc7d39e62d29959f1c4792f38ce72c56a8d2ba2) · [1,670,629](https://rpc.onyx.testnets.gno.land/tx?hash=0xa6381672ec1bb92efcb9aa0667cd13c688bc5596eaf241d8591d516ee736944f) |
+| `operations` #2 (80k, Tier 3 anti-splitting): submit → finance → reviewer1 → reviewer2 | [1,670,630](https://rpc.onyx.testnets.gno.land/tx?hash=0x343b9b71f80fe239062de45e9f800e9095ced62e57a7b4b7dc39ed5893df8b90) · [1,670,631](https://rpc.onyx.testnets.gno.land/tx?hash=0xad86533a2f0a2de576f433414e5a01e64e3a4a4f180998484d51687f30cc0f3d) · [1,670,632](https://rpc.onyx.testnets.gno.land/tx?hash=0xd0f7250d6e1f74cb7636073f363901c967f39e5a0d9f6c76ccb235bf74480cce) · [1,670,633](https://rpc.onyx.testnets.gno.land/tx?hash=0xe7a51ca1b1ba9b644f3b5e232067c0123f8f478bfb026c889fe3a0ec50eb9acc) |
+| `operations` withdrawals (#1 and #2, 80k each) | [1,670,634](https://rpc.onyx.testnets.gno.land/tx?hash=0xb46cf1e2b35b5154d8c8ea646768aea52852d45f81447e5aae5d5ff7f6fc4280) · [1,670,635](https://rpc.onyx.testnets.gno.land/tx?hash=0x6cc56f49e952d60689a78b743495deba1dbc0d0f2a01cfda0160a9efba8b9f48) |
+| `FreezeLane("maintenance")`, simulated submit refused (`lane is frozen`), `QueueUnfreezeLane` (ETA 1,670,643) → `ExecuteUnfreezeLane` | [1,670,636](https://rpc.onyx.testnets.gno.land/tx?hash=0x53269dff7268d0303ed39e5fd285609308b85d4cf9872a28659a17274ea23a23) · [1,670,638](https://rpc.onyx.testnets.gno.land/tx?hash=0xd62d985e719d89e7fd4e586ad3bd9d682884e37fd05dc05ec6266ae54d692992) · [1,670,644](https://rpc.onyx.testnets.gno.land/tx?hash=0x11150c9ca014f17fdeefb3cc882c3962f0733e44ad0e40c4724a8e8c0b3ca57f) |
+| `CloseIssuance` → `FinalizeClose` → Donor `Redeem` 100k (`reimbursements`) → Sponsor `Redeem` 440k (general) | [1,670,645](https://rpc.onyx.testnets.gno.land/tx?hash=0x1e1afba664f2ab3c35f3fd84ad82dadfc5b8fc91a612d90f04ab1e677d8ec772) · [1,670,646](https://rpc.onyx.testnets.gno.land/tx?hash=0x957f7ded75aa5950361c63e7a410e0fe1e5c6c95f650d7c54e9c92a2f9c6463d) · [1,670,647](https://rpc.onyx.testnets.gno.land/tx?hash=0x731678947f11291be38f83d11920baf514279a03207b576c7e35c6272cc01a05) · [1,670,648](https://rpc.onyx.testnets.gno.land/tx?hash=0x128cf5dff7d6951e968dc51c745f250eeda54a5e3feea1774889671c9b4ea0e7) |
+
+### Release 5 Program B · Fund #2 · Live active showcase for judges (`Gno Ecosystem Q1 Earmarked Grant`)
+
+Live long-horizon active program (`ID = 2`, `periodBlocks = 200,000`, `issueBlocks = 800,000`, `maxHold = 200,000`, `reserveFloor = 100,000`, `govDelay = 10`; 15 of 15 assertions passed) with all four human policy types (`maintenance`, `reimbursements`, `operations` on `escalation/v5`, and priority `emergency`) plus an `agent` lane where an AI agent spends with its own key:
+
+- **Sponsor** opens general with **800,000 ugnot**; **Donor** earmarks **400,000 ugnot** to `reimbursements` and **150,000 ugnot** to `agent`.
+- Four live pending requests (`holdBlocks = 150,000`): `maintenance` 300,000 (1 of 2 votes, from general), `reimbursements` 150,000 (awaiting finance, from earmark), `operations` 120,000 Tier 3 (finance voted, awaiting 2 reviewers, from general), `emergency` 180,000 (in 50,000-block challenge window, from general).
+- **AI agent lane** (`agent` on `optimistic/v5`: item cap 50,000, period cap 150,000, 30-block guardian window). The proposer is the agent's own key (`earmarked-agent`); `guardian1` and `guardian2` are people who can veto. Every proposal commits a decision record (what the agent checked with `CheckSpend` and why) as its evidence; the record text and nonce are kept in `docs/evidence/release-5.json` (`agent_records`), so anyone can recompute the commitment with the MCP `verify_evidence` tool.
+  - Proposal 1: 40,000 to `payee2` for RPC credits → window passes → a separate **keeper** account settles it (`Settle` is open to anyone) → `payee2` withdraws.
+  - An 80,000 proposal is **refused by the chain** (`item cap exceeded`) in simulation at block 1,670,687, as it would be for an agent that ignores its own check.
+  - Proposal 2: 45,000 vendor prepayment → **vetoed** by `guardian1` inside the window ("No invoice yet. Resubmit with the invoice.").
+  - Proposal 3: 30,000 faucet refill → left open; once its window passes, settling it is a duty any keeper (or any person through an AI assistant) can pick up.
+- Resulting free balances: **200,000 ugnot general** (`100,000` free + `100,000` floor), **250,000 ugnot `reimbursements` earmark** and **80,000 ugnot `agent` earmark** (`530,000` total available; `780,000` reserved across 5 active holds; `40,000` paid; the `agent` earmark is backed at 73%, 110,000 of 150,000). Live `CheckSpend` routes prove:
+  - [`maintenance` for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/maintenance/300000) → **FAIL (`earmarked_elsewhere`)**
+  - [`maintenance` for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/maintenance/150000) → **FAIL (`reserve_floor`)**
+  - [`reimbursements` for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/reimbursements/300000) → **PASS** (250,000 earmark + 50,000 general)
+  - [`emergency` for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/emergency/150000) → **PASS** (breaches reserve floor)
+  - [`agent` for 80,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/check/agent/80000) → **FAIL (`item_cap`, largest 50,000)**; `agent` for 50,000 → **PASS**
+- **Live gnoweb links:** [treasury/v5:2](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2) · [Web workspace](https://earmarked.space/treasury?program=2&release=5) · [Donor receipts (app)](https://earmarked.space/treasury/members?program=2&release=5&by=donors) · [Reimbursements earmark](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/earmark/reimbursements) · [Agent earmark](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/earmark/agent) · [General bucket](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:2/earmark/general)
+- **Live policy items:** [Maintenance #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5:2/maintenance/1) · [Reimbursements #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v5:2/reimbursements/1) · [Operations #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/escalation/v5:2/operations/1) · [Emergency #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:2/emergency/1) · [Agent lane](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:2/agent) ([Settled #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:2/agent/1) · [Vetoed #2](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:2/agent/2) · [Open #3](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:2/agent/3))
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create Program #2 (`ugnot`, 100k floor, 10-block `govDelay`) | [1,670,649](https://rpc.onyx.testnets.gno.land/tx?hash=0x467135101876cf09e5604f5a2911b05e4b34839d0304e11b453ef6346490f9d3) |
+| Add 5 lanes (`maintenance`, `reimbursements`, `operations`, priority `emergency`, `agent`) | [1,670,650](https://rpc.onyx.testnets.gno.land/tx?hash=0xa9126d8667c0fa4ffb6994974c9490976189489371f478804be6eb0a18261935) · [1,670,651](https://rpc.onyx.testnets.gno.land/tx?hash=0xbc7c0009c96f4c7d3ded275e5de469928103fbeeaad766fda0e122eb9dfb5a78) · [1,670,652](https://rpc.onyx.testnets.gno.land/tx?hash=0xf07f71aabdd88481dcb662e6f41df9baf484172fdfd69aaeb176e3125994caf7) · [1,670,671](https://rpc.onyx.testnets.gno.land/tx?hash=0x56c0cf6d93162ef9ac78978b6f27f83de75f9b3667e05e20b10a8983db13dbc0) · [1,670,672](https://rpc.onyx.testnets.gno.land/tx?hash=0x02b080903d7aee49c98e7ffb8f6a226a390a0425c00856ab4144be111f303890) |
+| Configure and register all 5 lanes via `cross(cur)` | [1,670,673](https://rpc.onyx.testnets.gno.land/tx?hash=0x9adfcf7e86380daa9de165e68826f1d707395e168b78b02276f4ecb585564964) · [1,670,674](https://rpc.onyx.testnets.gno.land/tx?hash=0xa8345da6fe398a722fb75b7c75fe0166255e55971c4d31221ada9ebf2e41c323) · [1,670,675](https://rpc.onyx.testnets.gno.land/tx?hash=0x93cc27d27e921a7d5724982ec9edc790483b6aa9e1cd3353a70f2ce54e29e905) · [1,670,676](https://rpc.onyx.testnets.gno.land/tx?hash=0x01b826e551825147da51e6af8f547198acff1fc3787097f5c594961a7f6f91cc) · [1,670,677](https://rpc.onyx.testnets.gno.land/tx?hash=0x534de247f9597dc93ab9ad9af361bd50a6898fb67190cd621e20282e63575cd7) |
+| Sponsor opens general (800k) and donor earmarks `reimbursements` (400k) and `agent` (150k) | [1,670,678](https://rpc.onyx.testnets.gno.land/tx?hash=0xe77e62c47dd9ede48bb9d9df5b06d88e8fb084a5e2ee2707c763f0bf730bed12) · [1,670,679](https://rpc.onyx.testnets.gno.land/tx?hash=0xdaddce9ddf9e955c42659ac8be12fe72e47317578da0fafd4b195b2d041bb82b) · [1,670,680](https://rpc.onyx.testnets.gno.land/tx?hash=0x14bca3d49a1cb222db952717aa0f78a12d09312d4442661cfc51f55c1a2aa219) |
+| `maintenance` #1 (300k): submit → reviewer1 vote | [1,670,681](https://rpc.onyx.testnets.gno.land/tx?hash=0x7346697171a3feb3bd3179d549b937a5471ed1f37e71efc22a7408d4a4946996) · [1,670,682](https://rpc.onyx.testnets.gno.land/tx?hash=0x3186c8fc3bae0c6845e027870f23fffb714e681a54c28c4289fb8cb96317e789) |
+| `reimbursements` #1 (150k) submit; `operations` #1 (120k, Tier 3) submit → finance vote; `emergency` #1 (180k) propose | [1,670,683](https://rpc.onyx.testnets.gno.land/tx?hash=0x734fd003d0aa449fae55c1ea2a9db4da1e6d4839edf2a5c262217491110a8e32) · [1,670,684](https://rpc.onyx.testnets.gno.land/tx?hash=0xdecb47509561d815503e03bad295aa2d13878a26c67de669974246f9df97db38) · [1,670,685](https://rpc.onyx.testnets.gno.land/tx?hash=0xc2d32a6992653d90bb366e13f9c2215df98a6b889f330453e2cd252009559736) · [1,670,686](https://rpc.onyx.testnets.gno.land/tx?hash=0x389383fcbe9e0c29a199efa436b8310c846a4c5ac1615eceac50f9a26b5359df) |
+| `agent` #1 (40k RPC credits): propose → keeper `Settle` → `payee2` `Withdraw` | [1,670,687](https://rpc.onyx.testnets.gno.land/tx?hash=0x88cb4c6db97a6f0209448c13101b999ea9c4c7edd6ffa39bacb15bc5a5f1deaf) · [1,670,719](https://rpc.onyx.testnets.gno.land/tx?hash=0xdd514692f84308484f4c2bc7bd767f73f7de5ab26ae85dd189c1379588706262) · [1,670,720](https://rpc.onyx.testnets.gno.land/tx?hash=0x592588aad8e983ab3a8bdca70955aa659d5861a082ba0213a7337e02284de8cd) |
+| Simulated `agent` 80,000 ugnot overspend refused (`item cap exceeded`) | Simulated at block 1,670,687 (no broadcast) |
+| `agent` #2 (45k vendor prepayment): propose → `guardian1` `Veto` ("No invoice yet. Resubmit with the invoice.") | [1,670,689](https://rpc.onyx.testnets.gno.land/tx?hash=0x9000fc6bbbad30f19e3b296a14db64c1eec68ca93c59349c13ec700cfd285b9d) · [1,670,690](https://rpc.onyx.testnets.gno.land/tx?hash=0xc0c36141b1318c3833a1e6a3b129f212840146ef7ec2e2363314a1d6b797bcfd) |
+| `agent` #3 (30k workshop faucet refill): open for any keeper to settle | [1,670,721](https://rpc.onyx.testnets.gno.land/tx?hash=0x608ee251abe40e7e6f7f26f86b31bbba20ca31caca35cbb7f008697807ee7b2d) |
+
+### Release 5 source verification (LF SHA-256)
+
+<!-- TODO(release-5-commit): pin the release 5 snapshot SHA after the release commit -->
+
+On 7 December 2026, `node scripts/verify-release-hashes.mjs` verified all 13 release 5 `.gno` source files in the current checkout against the live Onyx deployment (`vm/qfile`, LF-normalized SHA-256; `gnomod.toml` differs only because the chain rewrites it).
+
+| Source | SHA-256 |
+| --- | --- |
+| `contracts/budget/budget.gno` | `683c74795c8c1a83dd9000787db43574a3d8fb580c4c06e3b3ebef4b1772c830` |
+| `contracts/budget/presentation.gno` | `ab83fb89473e04ae16ee96be9e3f443816ba5aba14ab75a8b563e948857b88e7` |
+| `contracts/treasury/funding.gno` | `26e1444eab8aba3c41d85737259c01d838cd20794ce115decc7152ffc86080e5` |
+| `contracts/treasury/governance.gno` | `32d468909bb133b9756f0c391cdbe30c8c6da8a0a4617f67ecbfab8751a4dc64` |
+| `contracts/treasury/render.gno` | `37d38398b75d82854c1a41334f9b20de6dbb41b2a19b3fe6be2b9cf966ce687b` |
+| `contracts/treasury/treasury.gno` | `1d4d1aa894cfc6fdbd060bb7cdece31cf22f2777d715f3e2a7404ca1dd631a68` |
+| `contracts/treasury/views.gno` | `9b706ff3b83dd2032600ffc4ceaeec13549318b33655864720f94c8229fe6c13` |
+| `contracts/maintenance/maintenance.gno` | `2348975725f1b2d1c258aa93fb7256f71be3b28a8930703e10ee8c7d670bd0f8` |
+| `contracts/reimbursements/reimbursements.gno` | `3c7eaad9ff1ea1b6284b09e3d7cda2b6fd3ea61be7ea18e31ae04c64b0c49746` |
+| `contracts/optimistic/optimistic.gno` | `6a3f7cdd00e87277291c919b8d080e83c13a73061d2757a655f7399a44184be0` |
+| `contracts/escalation/escalation.gno` | `68934ecba6ea6eb8ddab7f54851f09b1b9f83287218cb377bd49d4627c806aab` |
+| `examples/custom_policy/custom_policy.gno` | `db60a627defcf1f5f2cd75a6aae2e8f18942cde13d4a042a4da50964be45e8c7` |
+| `examples/dao_sponsor/dao_sponsor.gno` | `c6e9fb44e16f11e23be9b7dca28b9ba364a81018348d30b6d683c23ef615b74e` |
+
+### Known issue: gnoweb donor page
+
+The gnoweb route `:id/donor/<g1addr>` on `treasury/v5` fails with `revive() not enabled`. Its address check in `render.gno` calls `revive()`, which Onyx enables only in tests, so the unit tests could not catch it. Transactions and every other Render route work (228 live links checked on 7 December 2026). Read donor receipts with `GetDonor(programID, addr)` through `vm/qeval`, the MCP tool `get_donor_receipt`, or the app's [donor receipts](https://earmarked.space/treasury/members?program=2&release=5&by=donors). Deployed packages are immutable, so the fix ships with the next package version.
+
+---
+
+## Historical v4 release (DAO-ready · Multi-Asset · 4-Realm AVL & Pruning)
 
 `v4` upgrades the entire protocol stack: deployment-derived realm paths (zero hardcoded namespaces), DAO/realm composability via `OpenFromBanker`/`FundFromBanker` (`banker.IsCanonical`), open third-party funding, multi-denom & `p/nt/grc20/v0` token custody, timelocked governance (`QueueReserveFloor`/`QueuePolicyCaps`), 2-step sponsor transfers, draft hygiene (`RemovePolicy`/`CancelDraft`), true multi-lane reuse across the same policy realm (`PolicyLaneKey`), configurable M-of-N quorum (2–7 reviewers) + `RotateCoordinator` + `ResolveDeadlock`, optimistic self-proposal blocking + 2-block settlement buffer + `RotateProposer`, 100% `p/nt/avl/v0` storage & `PruneClosed` across all four realms, paginated `Render("")`, and `@username` display via `r/sys/users`. [Onyx gnoweb Directory (`treasury/v4`)](https://onyx.testnets.gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4) · [Public Web App](https://earmarked.space)
 
@@ -245,18 +383,18 @@ At block **1,466,745**, expiry gives Program 2 **200,000 ugnot** available, redu
 
 After both programs settle, the Treasury's bank balance and outstanding obligations are each **0 ugnot**. Program 1's final ledger is unchanged by Program 2.
 
-## Local verification
+### v1 local verification (historical)
 
-The budget and treasury tests cover ledger conservation, checked arithmetic, evidence binding, and the exact deadline block. The in-memory chain exercises signed calls including competing spending lanes, wrong denominations, direct transfers, program isolation, expiry, and rollback when paying storage fails. The browser suite checks both policies, proof verification, receipt recovery across a reload, payouts, and a refund using a simulated Adena provider. [Local transaction fixture](../test_local.py) · [Browser suite](../tests/e2e/treasury.spec.ts) · [README](../README.md)
+At the v1 deployment, the budget and treasury tests covered ledger conservation, checked arithmetic, evidence binding, and the exact deadline block. The in-memory chain exercised signed calls including competing spending lanes, wrong denominations, direct transfers, program isolation, expiry, and rollback when paying storage fails. The browser suite checked both policies, proof verification, receipt recovery across a reload, payouts, and a refund using a simulated Adena provider. [Local transaction fixture](../test_local.py) · [Browser suite](../tests/e2e/treasury.spec.ts) · [README](../README.md)
 
-## Source verification
+### v1 and v2 source verification (historical)
 
-The Budget v1 and realm v2 files returned by `vm/qfile` match these local files after normalizing line endings to LF.
+At the time, the Budget v1 and realm v2 files returned by `vm/qfile` matched these local files after normalizing line endings to LF. The files in `contracts/` have since moved on to release 5, so these hashes describe the old sources only.
 
 | Source | SHA-256 |
 | --- | --- |
-| [contracts/budget/budget.gno](../contracts/budget/budget.gno) | `b63aa8fd1f749acff5c84f4ee4bc7ea4b25eb66083d0df4da14caada1ed9ec4f` |
-| [contracts/treasury/treasury.gno](../contracts/treasury/treasury.gno) | `d325b139cd2932ec23ec9dfea03197c03a383caaec70ab0c89b5ed3471bbabad` |
-| [contracts/treasury/views.gno](../contracts/treasury/views.gno) | `b72f09d9152a41dea56d98dfaa928f36be827b6ea1d33f7cea105aeaa284c861` |
-| [contracts/maintenance/maintenance.gno](../contracts/maintenance/maintenance.gno) | `3f52e4570c2974c2edcea74dbd61c26b559e1a2bda538450d3169b32cd435c97` |
-| [contracts/reimbursements/reimbursements.gno](../contracts/reimbursements/reimbursements.gno) | `80b31f0f92cce2bfbea2cacdf5d0ef213db1e8bee1cfda06a8d6fc2278ee9f27` |
+| `contracts/budget/budget.gno` | `b63aa8fd1f749acff5c84f4ee4bc7ea4b25eb66083d0df4da14caada1ed9ec4f` |
+| `contracts/treasury/treasury.gno` | `d325b139cd2932ec23ec9dfea03197c03a383caaec70ab0c89b5ed3471bbabad` |
+| `contracts/treasury/views.gno` | `b72f09d9152a41dea56d98dfaa928f36be827b6ea1d33f7cea105aeaa284c861` |
+| `contracts/maintenance/maintenance.gno` | `3f52e4570c2974c2edcea74dbd61c26b559e1a2bda538450d3169b32cd435c97` |
+| `contracts/reimbursements/reimbursements.gno` | `80b31f0f92cce2bfbea2cacdf5d0ef213db1e8bee1cfda06a8d6fc2278ee9f27` |

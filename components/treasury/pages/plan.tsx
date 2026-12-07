@@ -6,10 +6,10 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { GnotCoin } from '@/components/coin'
 import { Icon, PolicyTile, Status } from '@/components/ui'
-import { submitItem, type Action } from '@/lib/actions'
-import { programAssetUnit } from '@/lib/assets'
+import { canTeamAcceptRequests, formatPlanInput, parsePlanAmount, planFundFit, submitItem, type Action } from '@/lib/actions'
+import { formatReadableAmount, programAssetUnit, readableUnit } from '@/lib/assets'
 import {
-  findPolicy, formatGnot, parseGnotToUgnot, percentageOf, shortenAddress,
+  findPolicy, percentageOf, shortenAddress,
   type PolicyDetails, type Program, type Reservation, type Workspace,
 } from '@/lib/budget'
 import {
@@ -41,9 +41,6 @@ function periodLabel(period: number, current: number) {
   if (period === current - 1) return 'Last period'
   return period > current ? `In ${period - current} periods` : `Period ${period} · past`
 }
-
-/** A plan amount as typed in a cell: plain GNOT, no separators. */
-const gnotText = (ugnot: string) => formatGnot(ugnot).replace(/ GNOT$/, '').replace(/,/g, '')
 
 /** Memos are one public line on chain; these characters are refused there. */
 const memoFor = (item: string) => item.replace(/[|[\]<>]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -125,6 +122,7 @@ export function PlanPage() {
   }
 
   const fileName = `earmarked-plan-fund-${program?.id ?? 'draft'}.csv`
+  const planUnit = program ? programAssetUnit(program) : 'ugnot'
 
   return (
     <ProgramPage
@@ -138,7 +136,7 @@ export function PlanPage() {
           <button type="button" className="button button-outline button-small" aria-haspopup="dialog" onClick={() => setImporting(true)}>
             <Icon name="upload" size={16} /> Import from a sheet
           </button>
-          <button type="button" className="button button-outline button-small" onClick={() => download(fileName, planToCSV(plan.matched.lines))}>
+          <button type="button" className="button button-outline button-small" onClick={() => download(fileName, planToCSV(plan.matched.lines, planUnit))}>
             <Icon name="download" size={16} /> Download CSV
           </button>
           <button type="button" className="button button-small" onClick={share}>
@@ -200,9 +198,11 @@ export function PlanPage() {
                 onAdd={() => add({ item: '', team: team.lane, period: scopePeriod ?? period, amount: '0', owner: roles[team.lane]?.submitter }, true)}
                 renderAsk={(line, status) => {
                   const details = roles[team.lane]
+                  const policy = findPolicy(current.program, team.lane)
+                  const teamOpen = canTeamAcceptRequests(current.program, policy, team.kind)
                   const askable = active && line.period === period && (status === 'planned' || status === 'declined') && line.amount !== '0'
                   if (!askable) return null
-                  if (details && signer && signer === details.submitter) {
+                  if (teamOpen && details && signer && signer === details.submitter) {
                     return {
                       // For the requester, a line nobody asked for yet is still with them, so Ask now says where it is.
                       replacesStatus: status === 'planned',
@@ -288,6 +288,7 @@ export function PlanPage() {
               <ImportDialog
                 teams={teams}
                 period={period}
+                unit={unit}
                 lines={plan.lines}
                 onClose={() => setImporting(false)}
                 onImport={(next, result, mode) => {
@@ -349,11 +350,9 @@ function SourceBanner({ source, hasSaved, onKeep, onClose, onEmpty, onReset }: {
 
 function PlanSummary({ matches, workspace, unit, scope }: { matches: PlanMatch[]; workspace: Workspace; unit: string; scope: Scope }) {
   const totals = planTotals(matches)
-  const { balance, reserveFloor } = workspace.program
-  const available = BigInt(balance.available)
-  const floor = BigInt(reserveFloor ?? '0')
-  const free = available > floor ? available - floor : 0n
-  const short = scope !== 'next' && totals.toAsk > free
+  const floor = BigInt(workspace.program.reserveFloor ?? '0')
+  const fit = planFundFit(workspace.program, matches)
+  const short = scope !== 'next' && fit.short
   // Requests can ask for more than their line planned, so the bar spans whichever is larger.
   const scale = Number(totals.asked + totals.toAsk > totals.planned ? totals.asked + totals.toAsk : totals.planned)
   const share = (value: bigint) => (scale > 0 ? (100 * Number(value)) / scale : 0)
@@ -384,13 +383,17 @@ function PlanSummary({ matches, workspace, unit, scope }: { matches: PlanMatch[]
         <Icon name={short ? 'alert' : 'safe'} size={16} />
         {short ? (
           <span>
-            The plan still needs <strong>{formatGnot(totals.toAsk.toString())}</strong>, but only{' '}
-            <strong>{formatGnot(free.toString())}</strong> is free to spend. Add money, or move some lines to the next period.
+            The plan still needs{' '}
+            <strong>{formatReadableAmount((fit.earmarked > 0n ? fit.toAskGeneral : totals.toAsk).toString(), unit)}</strong>
+            {fit.earmarked > 0n ? ' from the general fund' : ''}, but only{' '}
+            <strong>{formatReadableAmount(fit.free.toString(), unit)}</strong> is free to spend. Add money, or move some lines to the next period.
           </span>
         ) : (
           <span>
-            The fund has <strong>{formatGnot(free.toString())}</strong> free to spend
-            {floor > 0n ? <>, plus <strong>{formatGnot((available < floor ? available : floor).toString())}</strong> kept as the emergency reserve</> : null}.
+            The fund has <strong>{formatReadableAmount(fit.free.toString(), unit)}</strong> free{' '}
+            {fit.earmarked > 0n ? 'in the general fund' : 'to spend'}
+            {fit.earmarked > 0n ? <>, <strong>{formatReadableAmount(fit.earmarked.toString(), unit)}</strong> earmarked for specific teams</> : null}
+            {floor > 0n ? <>, plus <strong>{formatReadableAmount(fit.protectedReserve.toString(), unit)}</strong> kept as the emergency reserve</> : null}.
           </span>
         )}
       </p>
@@ -441,7 +444,7 @@ function TeamPlan({
           {perPeriod && (
             <progress className="policy-meter" value={percentageOf(planned.toString(), budget.toString())} max={100} aria-label={`${team.title}: share of the budget per period that is planned`} />
           )}
-          {over && <small className="plan-over"><Icon name="alert" size={14} /> {formatGnot((planned - budget).toString())} over this team&apos;s budget</small>}
+          {over && <small className="plan-over"><Icon name="alert" size={14} /> {formatReadableAmount((planned - budget).toString(), unit)} over this team&apos;s budget</small>}
         </span>
       </div>
       {rows.length > 0 ? (
@@ -470,6 +473,7 @@ function TeamPlan({
                 key={row.line.id}
                 match={row}
                 period={period}
+                unit={unit}
                 readOnly={readOnly}
                 focus={focusId === row.line.id}
                 onFocused={onFocused}
@@ -496,9 +500,10 @@ function TeamPlan({
   )
 }
 
-function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove, ask, onOpenRequest, signer }: {
+function PlanRow({ match, period, unit, readOnly, focus, onFocused, onChange, onRemove, ask, onOpenRequest, signer }: {
   match: PlanMatch
   period: number
+  unit: string
   readOnly: boolean
   focus: boolean
   onFocused: () => void
@@ -510,6 +515,9 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
 }) {
   const { line, status, request } = match
   const [badAmount, setBadAmount] = useState(false)
+  const inGnot = unit === 'ugnot'
+  const unitLabel = readableUnit(unit)
+  const displayAmount = formatPlanInput(line.amount, unit)
   const owner = personLabel(line.owner, signer)
   const periods = [...new Set([line.period, period, period + 1, period + 2, period + 3])].sort((a, b) => a - b)
   const label = line.item || 'this line'
@@ -528,15 +536,14 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
   }
 
   function commitAmount(event: FocusEvent<HTMLInputElement>) {
-    const text = event.currentTarget.value.replace(/[,\s]/g, '').replace(/gnot$/i, '')
-    const amount = text === '' ? '0' : parseGnotToUgnot(text)
+    const amount = parsePlanAmount(event.currentTarget.value, unit)
     if (amount === null) {
       setBadAmount(true)
       return
     }
     setBadAmount(false)
     if (amount !== line.amount) onChange({ ...line, amount })
-    else event.currentTarget.value = gnotText(line.amount)
+    else event.currentTarget.value = line.amount === '0' ? '' : formatPlanInput(line.amount, unit)
   }
 
   return (
@@ -586,23 +593,27 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
       </td>
       <td className="plan-num plan-amount" data-label="Amount">
         <span className="plan-amount-field" data-invalid={badAmount || undefined}>
-          <GnotCoin />
+          {inGnot && <GnotCoin />}
           <input
-            key={line.amount}
+            key={`${unit}:${line.amount}`}
             className="plan-input"
-            style={{ width: `calc(${Math.max(4, gnotText(line.amount).length)}ch + 1.15rem)` }}
-            defaultValue={line.amount === '0' ? '' : gnotText(line.amount)}
-            placeholder="0.00"
-            inputMode="decimal"
-            aria-label={`Amount for ${label}, in GNOT`}
+            style={{ width: `calc(${Math.max(4, displayAmount.length)}ch + 1.15rem)` }}
+            defaultValue={line.amount === '0' ? '' : displayAmount}
+            placeholder={inGnot ? '0.00' : '0'}
+            inputMode={inGnot ? 'decimal' : 'numeric'}
+            aria-label={`Amount for ${label}, in ${unitLabel}`}
             aria-invalid={badAmount || undefined}
             readOnly={readOnly}
             onBlur={commitAmount}
             onKeyDown={blurOnEnter}
           />
-          <span className="plan-amount-unit" aria-hidden>GNOT</span>
+          <span className="plan-amount-unit" aria-hidden>{unitLabel}</span>
         </span>
-        {badAmount && <small className="plan-amount-error" role="alert">Use GNOT, like 1.5</small>}
+        {badAmount && (
+          <small className="plan-amount-error" role="alert">
+            {inGnot ? 'Use GNOT, like 1.5' : `Enter a whole number of ${unitLabel}`}
+          </small>
+        )}
       </td>
       <td className="plan-state" data-label="Where it is">
         <span className="plan-state-cell">
@@ -630,9 +641,10 @@ function PlanRow({ match, period, readOnly, focus, onFocused, onChange, onRemove
   )
 }
 
-function ImportDialog({ teams, period, lines, onClose, onImport }: {
+function ImportDialog({ teams, period, unit, lines, onClose, onImport }: {
   teams: Team[]
   period: number
+  unit: string
   lines: PlanLine[]
   onClose: () => void
   onImport: (lines: PlanLine[], result: ImportResult, mode: 'add' | 'replace') => void
@@ -640,9 +652,10 @@ function ImportDialog({ teams, period, lines, onClose, onImport }: {
   const [text, setText] = useState('')
   const [problems, setProblems] = useState<string[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
+  const unitLabel = readableUnit(unit)
 
   function run(mode: 'add' | 'replace') {
-    const result = importPlan(text, teams, period, mode === 'add' ? lines : [])
+    const result = importPlan(text, teams, period, mode === 'add' ? lines : [], unit)
     if (result.lines.length === 0) {
       setProblems(result.problems.length > 0 ? result.problems : ['No rows could be read.'])
       return
@@ -656,7 +669,7 @@ function ImportDialog({ teams, period, lines, onClose, onImport }: {
         Copy rows from Google Sheets or Excel and paste them below, or choose a CSV file. A header row is optional.
       </p>
       <div className="plan-columns" aria-label="Columns, in this order">
-        {['What', 'Team', 'Who', 'Period', 'Amount (GNOT)'].map((column) => <span key={column}>{column}</span>)}
+        {['What', 'Team', 'Who', 'Period', `Amount (${unitLabel})`].map((column) => <span key={column}>{column}</span>)}
       </div>
       <p className="muted plan-columns-note">
         Team is a team name like {teams.slice(0, 2).map((team) => `“${team.title}”`).join(' or ')}. Period is “this”, “next” or a number; blank means this period.
@@ -668,7 +681,7 @@ function ImportDialog({ teams, period, lines, onClose, onImport }: {
           value={text}
           rows={7}
           spellCheck={false}
-          placeholder={`Docs sprint\t${teams[0]?.title ?? 'Maintenance'}\tAyu\tthis\t1.5`}
+          placeholder={`Docs sprint\t${teams[0]?.title ?? 'Maintenance'}\tAyu\tthis\t${unit === 'ugnot' ? '1.5' : '500'}`}
           onChange={(event) => {
             setText(event.target.value)
             setProblems([])

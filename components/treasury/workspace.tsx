@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { ShellCard, WorkspaceShell, type WorkspaceNavItem, type WorkspaceNavSection } from '@/components/workspace/shell'
 import { BrandImage, Icon, PolicyTile, Status, type IconName } from '@/components/ui'
-import { addPolicy, canFundProgram, createProgram, fundProgram, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
+import { addPolicy, canFundProgram, createProgram, fundProgram, queueAddPolicy, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
 import {
   CHAIN_ID,
   CURRENT_RELEASE,
@@ -22,6 +22,7 @@ import {
   DOCS_URL,
   formatAmount,
   hasDynamicLanes,
+  hasMultiAsset,
   isLane,
   isPolicyLane,
   isPositiveInt64,
@@ -170,7 +171,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const [resolvedSponsor, setResolvedSponsor] = useState<{ address: string; realm?: string }>()
   const sponsorAddress = program?.sponsor
   const sponsorHint = program?.sponsorRealm
-  const sponsorRealm = release === '4' && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
+  const sponsorRealm = hasMultiAsset(release) && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
   const { roles, loading: rolesLoading, error: rolesError } = useProgramRoles(program, revision)
   const address = account?.address
   const signer = account?.chainId === CHAIN_ID ? account.address : undefined
@@ -280,6 +281,8 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const canFund = program && canFundProgram(program, sponsorRealm && program.sponsor === address ? undefined : address)
   const canAdd = sponsor && program && hasDynamicLanes(program.release) &&
     program.status === 'draft' && policies.length < MAX_POLICIES
+  const canQueueAdd = sponsor && program && program.release === '5' &&
+    program.status === 'active' && (policies.length + (program.pendingPolicies?.length ?? 0)) < MAX_POLICIES
   const standardCalls = canAdd ? standardPoliciesBatch(program) : []
   const canQuickAdd = standardCalls.length > 0
   const pendingDraftTransaction = canQuickAdd && receipts.some((receipt) =>
@@ -298,8 +301,8 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     completeAction(await signBatch(standardCalls, account.address))
   }
 
-  const policyToConfigure = sponsor && program?.status === 'draft'
-    ? policies.find((policy) => !policy.registered)?.lane
+  const policyToConfigure = sponsor && (program?.status === 'draft' || (program?.release === '5' && program.status === 'active'))
+    ? policies.find((policy) => !policy.registered && !policy.retired)?.lane
     : undefined
   const openWallet = () => setOverlay({ type: 'wallet' })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
@@ -319,6 +322,9 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
             : { label: 'Create a fund', icon: 'plus' as const, onClick: create, primary: true },
       ...(canAdd && program && (canFund || policyToConfigure)
         ? [{ label: 'Add a team', icon: 'plus' as const, onClick: () => requestAction(addPolicy(program)) }]
+        : []),
+      ...(canQueueAdd && program
+        ? [{ label: program.govDelay === '0' ? 'Add a team' : 'Queue a team', icon: 'plus' as const, onClick: () => requestAction(queueAddPolicy(program)) }]
         : []),
       ...(canFund || policyToConfigure || canAdd ? [{ label: 'New fund', icon: 'plus' as const, onClick: create }] : []),
     ]
@@ -417,6 +423,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const resources: WorkspaceNavItem[] = [
     // A guest has nothing of their own to open, so the demo takes the dock's last place until a wallet connects.
     { href: '/treasury/playground', label: 'Demo', icon: <Icon name="play" />, current: playground, dock: !signer },
+    { href: '/ai', label: 'Connect your AI', icon: <Icon name="code" />, external: true },
     { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
     { href: DOCS_URL, label: 'Docs', icon: <Icon name="info" />, external: true },
   ]

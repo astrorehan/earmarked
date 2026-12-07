@@ -53,7 +53,7 @@ func TestTransactionCosts(t *testing.T) {
 
 			f.close(p, p.sponsor, "")
 			f.finalize(p, "")
-			measure("withdraw_sponsor_refund", 700_000, func() delivered { return f.withdraw(p, p.sponsor, 0, "") })
+			measure("redeem_sponsor_refund", 700_000, func() delivered { return f.redeem(p, p.sponsor, "", "") })
 			for _, prune := range []struct {
 				op     string
 				policy bool
