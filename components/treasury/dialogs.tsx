@@ -19,6 +19,7 @@ import {
   isExitWindowOpen,
   parseGnotToUgnot,
   isNonNegativeInt64,
+  isOfficialFund,
   isPositiveInt64,
   isRelease,
   LANES,
@@ -178,8 +179,8 @@ export function SelectProgramDialog({
                     ? 'You are the treasurer'
                     : shortenAddress(program.sponsor)}
                 </small>
-                {program.release === DEMO.release && program.id === DEMO.program && program.status === 'closed' && (
-                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Settled showcase</span>
+                {isOfficialFund(program.release, program.id) && (
+                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Official showcase</span>
                 )}
               </span>
               <span className="directory-balance">
@@ -662,6 +663,16 @@ export function ActionDialog({
         </p>
       )}
       <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
+        {action.communityTreasurer && action.communityTreasurer !== account.address && (
+          <p className="community-note" role="note">
+            <Icon name="alert" size={16} />
+            <span>
+              <strong>Community fund.</strong> The Earmarked team doesn&apos;t run it. Its treasurer,{' '}
+              <code className="mono" title={action.communityTreasurer}>{shortenAddress(action.communityTreasurer)}</code>, set the
+              rules for this money. Add money only if you know who that is.
+            </span>
+          </p>
+        )}
         {fields.some((field) => field.example) && (
           <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
             {action.title === 'Create a fund'

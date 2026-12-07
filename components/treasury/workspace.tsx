@@ -24,6 +24,7 @@ import {
   hasDynamicLanes,
   hasMultiAsset,
   isLane,
+  isOfficialFund,
   isPolicyLane,
   isPositiveInt64,
   isRelease,
@@ -503,6 +504,16 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
             <button type="button" className="quiet-link" disabled={loading} onClick={refresh}>
               {loading ? 'Refreshing…' : 'Refresh now'}
             </button>
+          </div>
+        )}
+        {!playground && program && !isOfficialFund(program.release, program.id) && program.sponsor !== address && (
+          <div className="workspace-community" role="note">
+            <Icon name="info" size={17} />
+            <p>
+              <strong>Community fund.</strong> Anyone can open a fund on Onyx. This one is run by{' '}
+              <span className="mono" title={program.sponsor}>{shortenAddress(program.sponsor)}</span>, not the Earmarked
+              team. Check who that is before you add money.
+            </p>
           </div>
         )}
         {!playground && receipts[0] && (

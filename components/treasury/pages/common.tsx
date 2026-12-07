@@ -7,7 +7,7 @@ import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/u
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
 import { submitItem } from '@/lib/actions'
-import { formatBlocksDuration, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
+import { formatBlocksDuration, isOfficialFund, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import type { Attention } from '../attention'
 import { ItemStatus } from '../details'
@@ -51,6 +51,9 @@ export function ProgramMeta() {
       <Status tone={program.status === 'active' ? 'green' : program.status === 'draft' ? 'violet' : 'muted'}>
         {STATUS_LABELS[program.status]}
       </Status>
+      {isOfficialFund(program.release, program.id)
+        ? <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Official showcase</span>
+        : <Status tone="amber">Community fund</Status>}
       {program.pruned && <Status>Records cleared</Status>}
       {sponsorRealm && <Status>DAO treasurer</Status>}
       {program.status !== 'draft' && !program.pruned && (
