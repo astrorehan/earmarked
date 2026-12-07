@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
+	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 	"gno.land/p/moul/txlink/v0"
 	"gno.land/p/nt/avl/v0"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
 )
 
 type Roles struct {
@@ -208,7 +208,7 @@ func PruneClosed(cur realm, programID int64, lane string) int64 {
 		panic("only the program sponsor can prune maintenance")
 	}
 	p := mustLane(programID, lane)
-	if program.Status != treasury.Closed || program.Balance.Claimable != 0 ||
+	if program.Status != treasury.Closed || program.UnpaidClaims != 0 ||
 		program.ActiveReservations != 0 || p.milestones == nil {
 		panic("pruning requires an unpruned closed lane with no unpaid claims or pending reservations")
 	}
@@ -258,7 +258,7 @@ func Render(path string) string {
 		if program.Status == treasury.Active {
 			page.WriteString(" · [Submit a milestone](" + tx.Call("SubmitMilestone", args...) + ")")
 		}
-		if program.Status == treasury.Closed && program.Balance.Claimable == 0 && p.milestones != nil {
+		if program.Status == treasury.Closed && program.UnpaidClaims == 0 && p.milestones != nil {
 			page.WriteString("\n[Prune milestones](" + tx.Call("PruneClosed", args...) + ")")
 		}
 		return page.String() + "\n"

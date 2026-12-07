@@ -15,6 +15,15 @@ func TestLedgerConservesFunds(t *testing.T) {
 	checkLedger(t, ledger, Ledger{Funded: 1000000, Claimable: 700000, Paid: 300000})
 	ledger = ledger.Pay(100000).Pay(600000)
 	checkLedger(t, ledger, Ledger{Funded: 1000000, Paid: 1000000})
+
+	// Refund, Lapse, and Absorb conserve individually and across buckets.
+	earmark := Ledger{}.Fund(300).Refund(100).Reserve(150)
+	checkLedger(t, earmark, Ledger{Funded: 300, Available: 50, Reserved: 150, Paid: 100})
+	general := Ledger{}.Fund(500)
+	earmark = earmark.Lapse(150)
+	general = general.Absorb(150)
+	checkLedger(t, earmark, Ledger{Funded: 150, Available: 50, Paid: 100})
+	checkLedger(t, general, Ledger{Funded: 650, Available: 650})
 }
 
 func TestPeriodAndDeadlineBoundaries(t *testing.T) {
@@ -32,6 +41,11 @@ func TestInvalidLedgerTransitions(t *testing.T) {
 	expectPanic(t, func() { Ledger{}.Approve(1) })
 	expectPanic(t, func() { Ledger{}.Release(1) })
 	expectPanic(t, func() { Ledger{}.Pay(1) })
+	expectPanic(t, func() { Ledger{}.Refund(1) })
+	expectPanic(t, func() { Ledger{}.Refund(0) })
+	expectPanic(t, func() { Ledger{}.Lapse(1) })
+	expectPanic(t, func() { Ledger{}.Lapse(0) })
+	expectPanic(t, func() { Ledger{}.Absorb(0) })
 	expectPanic(t, func() { Add(maxInt64, 1) })
 	expectPanic(t, func() { Subtract(1, 2) })
 	expectPanic(t, func() { Ledger{Funded: 1}.AssertConserved() })
@@ -60,42 +74,79 @@ func TestEvidenceCommitmentBindsContext(t *testing.T) {
 	}
 }
 
+func TestMulDivEdges(t *testing.T) {
+	if MulDiv(maxInt64, maxInt64, maxInt64) != maxInt64 {
+		t.Fatal("MulDiv(maxInt64, maxInt64, maxInt64) must equal maxInt64")
+	}
+	if MulDiv(0, maxInt64, 1) != 0 || MulDiv(maxInt64, 0, 1) != 0 || MulDiv(0, 0, 1) != 0 {
+		t.Fatal("MulDiv with zero numerator must return 0")
+	}
+	if MulDiv(3, 5, 100) != 0 {
+		t.Fatal("MulDiv with denominator larger than product must floor to 0")
+	}
+	if MulDiv(10, 7, 3) != 23 {
+		t.Fatal("MulDiv must floor")
+	}
+	if MulDiv(maxInt64-1, maxInt64, maxInt64) != maxInt64-1 {
+		t.Fatal("MulDiv near maxInt64 lost precision")
+	}
+	expectPanic(t, func() { MulDiv(-1, 1, 1) })
+	expectPanic(t, func() { MulDiv(1, -1, 1) })
+	expectPanic(t, func() { MulDiv(1, 1, -1) })
+	expectPanic(t, func() { MulDiv(1, 1, 0) })
+	expectPanic(t, func() { MulDiv(0, 0, 0) })
+	expectPanic(t, func() { MulDiv(maxInt64, 2, 1) })
+	expectPanic(t, func() { MulDiv(maxInt64, maxInt64, 1) })
+	expectPanic(t, func() { MulDiv(maxInt64, 3, 2) })
+}
+
 func TestSpendCheckGuardrails(t *testing.T) {
 	tests := []struct {
-		name    string
-		amount  int64
-		itemCap int64
-		cap     int64
-		used    int64
-		floor   int64
-		breach  bool
-		want    SpendCheck
+		name      string
+		earmark   int64
+		general   int64
+		elsewhere int64
+		amount    int64
+		itemCap   int64
+		cap       int64
+		used      int64
+		floor     int64
+		breach    bool
+		want      SpendCheck
 	}{
-		{"pass at limit", 90, 100, 100, 0, 10, false, SpendCheck{true, 90, 100, 90, 0, "", 100, 100, 90}},
-		{"floor", 91, 100, 100, 0, 10, false, SpendCheck{false, 91, 100, 90, 1, "reserve_floor", 100, 100, 90}},
-		{"cash", 101, 200, 200, 0, 10, false, SpendCheck{false, 101, 100, 90, 11, "shared_balance", 200, 200, 90}},
-		{"item", 75, 50, 200, 0, 10, false, SpendCheck{false, 75, 100, 50, 25, "item_cap", 50, 200, 90}},
-		{"period", 75, 99, 100, 40, 10, false, SpendCheck{false, 75, 100, 60, 15, "period_cap", 99, 60, 90}},
-		{"breach", 99, 200, 200, 0, 10, true, SpendCheck{true, 99, 100, 100, 0, "", 200, 200, 100}},
-		{"tie", 76, 75, 80, 5, 25, false, SpendCheck{false, 76, 100, 75, 1, "item_cap", 75, 75, 75}},
-		{"floor above cash", 1, 75, 80, 5, 110, false, SpendCheck{false, 1, 100, 0, 1, "reserve_floor", 75, 75, 0}},
-		{"period already over cap", 1, 75, 2, 5, 0, false, SpendCheck{false, 1, 100, 0, 1, "period_cap", 75, 0, 100}},
+		{"pass at limit", 0, 100, 0, 90, 100, 100, 0, 10, false, SpendCheck{true, 90, 100, 90, 0, "", 100, 100, 90, 0, 90, 0}},
+		{"floor", 0, 100, 0, 91, 100, 100, 0, 10, false, SpendCheck{false, 91, 100, 90, 1, "reserve_floor", 100, 100, 90, 0, 90, 0}},
+		{"cash", 0, 100, 0, 101, 200, 200, 0, 10, false, SpendCheck{false, 101, 100, 90, 11, "shared_balance", 200, 200, 90, 0, 90, 0}},
+		{"item", 0, 100, 0, 75, 50, 200, 0, 10, false, SpendCheck{false, 75, 100, 50, 25, "item_cap", 50, 200, 90, 0, 90, 0}},
+		{"period", 0, 100, 0, 75, 99, 100, 40, 10, false, SpendCheck{false, 75, 100, 60, 15, "period_cap", 99, 60, 90, 0, 90, 0}},
+		{"breach", 0, 100, 0, 99, 200, 200, 0, 10, true, SpendCheck{true, 99, 100, 100, 0, "", 200, 200, 100, 0, 100, 0}},
+		{"tie", 0, 100, 0, 76, 75, 80, 5, 25, false, SpendCheck{false, 76, 100, 75, 1, "item_cap", 75, 75, 75, 0, 75, 0}},
+		{"floor above cash", 0, 100, 0, 1, 75, 80, 5, 110, false, SpendCheck{false, 1, 100, 0, 1, "reserve_floor", 75, 75, 0, 0, 0, 0}},
+		{"period already over cap", 0, 100, 0, 1, 75, 2, 5, 0, false, SpendCheck{false, 1, 100, 0, 1, "period_cap", 75, 0, 100, 0, 100, 0}},
+		{"earmark bypasses floor", 40, 50, 0, 40, 200, 200, 0, 80, false, SpendCheck{true, 40, 90, 40, 0, "", 200, 200, 40, 40, 0, 0}},
+		{"earmark plus general above floor", 40, 100, 30, 60, 200, 200, 0, 80, false, SpendCheck{true, 60, 140, 60, 0, "", 200, 200, 60, 40, 20, 30}},
+		{"earmark blocked by floor", 40, 100, 30, 61, 200, 200, 0, 80, false, SpendCheck{false, 61, 140, 60, 1, "reserve_floor", 200, 200, 60, 40, 20, 30}},
+		{"earmarked elsewhere", 40, 100, 30, 160, 200, 200, 0, 80, false, SpendCheck{false, 160, 140, 60, 100, "earmarked_elsewhere", 200, 200, 60, 40, 20, 30}},
+		{"earmarked elsewhere at boundary", 0, 100, 50, 150, 200, 200, 0, 0, false, SpendCheck{false, 150, 100, 100, 50, "earmarked_elsewhere", 200, 200, 100, 0, 100, 50}},
+		{"shared balance beyond elsewhere", 0, 100, 50, 151, 200, 200, 0, 0, false, SpendCheck{false, 151, 100, 100, 51, "shared_balance", 200, 200, 100, 0, 100, 50}},
 	}
 	for _, test := range tests {
-		got := EvaluateSpend(100, test.floor, test.breach, test.itemCap, test.cap, test.used, test.amount)
+		got := EvaluateSpend(test.earmark, test.general, test.elsewhere, test.floor, test.breach, test.itemCap, test.cap, test.used, test.amount)
 		if got != test.want {
 			t.Errorf("%s: got %+v, want %+v", test.name, got, test.want)
 		}
 	}
-	expectPanic(t, func() { EvaluateSpend(100, 10, false, 100, 100, 0, 0) })
-	expectPanic(t, func() { EvaluateSpend(100, -1, false, 100, 100, 0, 1) })
+	expectPanic(t, func() { EvaluateSpend(0, 100, 0, 10, false, 100, 100, 0, 0) })
+	expectPanic(t, func() { EvaluateSpend(-1, 100, 0, 10, false, 100, 100, 0, 1) })
+	expectPanic(t, func() { EvaluateSpend(0, 100, -1, 10, false, 100, 100, 0, 1) })
+	expectPanic(t, func() { EvaluateSpend(0, 100, 0, -1, false, 100, 100, 0, 1) })
 }
 
 func TestLaneNameMemoAndPaths(t *testing.T) {
 	for _, lane := range []string{"a", "micro-grants_2", "a" + strings.Repeat("z", 31)} {
 		RequireLaneName(lane)
 	}
-	for _, lane := range []string{"", "refund", "period", "check", "Élan", "Upper", "1lane", "some/lane", "a" + strings.Repeat("z", 32)} {
+	for _, lane := range []string{"", "refund", "period", "check", "donor", "earmark", "general", "page", "Élan", "Upper", "1lane", "some/lane", "a" + strings.Repeat("z", 32)} {
 		expectPanic(t, func() { RequireLaneName(lane) })
 	}
 	RequireMemo("")
@@ -135,6 +186,16 @@ func TestFormattingAndSVG(t *testing.T) {
 	}
 	decodeSVG(t, AllocationBarSVG(Ledger{}, 200, Denom))
 	decodeSVG(t, AllocationBarSVG(Ledger{}.Fund(maxInt64), maxInt64/2, Denom))
+	earmarkBar := decodeSVG(t, EarmarkBarSVG(Ledger{}.Fund(100), []NamedLedger{
+		{Name: "maintenance", Ledger: Ledger{}.Fund(50)},
+		{Name: "reimbursements", Ledger: Ledger{}.Fund(50)},
+	}, 20, Denom))
+	for _, text := range []string{"<svg", "General", "Reserve floor", "maintenance", "reimbursements"} {
+		if !strings.Contains(earmarkBar, text) {
+			t.Errorf("earmark SVG missing %s", text)
+		}
+	}
+	decodeSVG(t, EarmarkBarSVG(Ledger{}, nil, 0, Denom))
 	meter := decodeSVG(t, CapMeterSVG("Ops & repairs", 5, 10, "#00aa99", Denom, 0))
 	if !strings.Contains(meter, "Ops &amp; repairs") || !strings.Contains(meter, "width=\"206\"") ||
 		!strings.Contains(meter, "#00aa99") {

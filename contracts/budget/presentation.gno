@@ -130,6 +130,57 @@ func AllocationBarSVG(ledger Ledger, reserveFloor int64, asset string) string {
 		" across available funds, protected reserve floor, reserved funds, claims and payments")
 }
 
+type NamedLedger struct {
+	Name   string
+	Ledger Ledger
+}
+
+func EarmarkBarSVG(general Ledger, earmarks []NamedLedger, reserveFloor int64, asset string) string {
+	general.AssertConserved()
+	type segment struct {
+		amount int64
+		label  string
+		color  string
+	}
+	palette := []string{"#2563eb", "#7c3aed", "#0891b2", "#d97706", "#db2777", "#4f46e5", "#0d9488", "#ea580c"}
+	protected := min64(general.Available, nonnegative(reserveFloor))
+	segments := make([]segment, 0, len(earmarks)+2)
+	segments = append(segments, segment{general.Available - protected, "General", "#047857"})
+	if reserveFloor > 0 {
+		segments = append(segments, segment{protected, "Reserve floor", "#b45309"})
+	}
+	totalFree := general.Available
+	for i, e := range earmarks {
+		e.Ledger.AssertConserved()
+		totalFree = Add(totalFree, e.Ledger.Available)
+		segments = append(segments, segment{e.Ledger.Available, e.Name, palette[i%len(palette)]})
+	}
+	const barWidth = 552
+	const cols = 3
+	rows := (len(segments) + cols - 1) / cols
+	height := 44 + rows*18
+	canvas := svg.NewCanvas(576, height).WithViewBox(0, 0, 576, height)
+	canvas.Append(svg.NewRectangle(0, 0, 576, height, "#f8fafc"),
+		svg.NewRectangle(12, 12, barWidth, 20, "#e2e8f0"))
+	position := 0
+	running := int64(0)
+	for i, seg := range segments {
+		running = Add(running, seg.amount)
+		end := scaledWidth(running, totalFree, barWidth)
+		if end > position {
+			canvas.Append(svg.NewRectangle(12+position, 12, end-position, 20, seg.color))
+		}
+		position = end
+		col := i % cols
+		row := i / cols
+		x := 12 + col*186
+		y := 43 + row*18
+		canvas.Append(svg.NewRectangle(x, y, 10, 10, seg.color),
+			svgLabel(x+16, y+9, seg.label))
+	}
+	return canvas.Render("Free " + MarkdownText(asset) + " across general funds and lane earmarks")
+}
+
 func CapMeterSVG(label string, used, cap int64, colorHex, asset string, decimals int) string {
 	RequireMemo(label)
 	color := strings.TrimPrefix(colorHex, "#")

@@ -7,10 +7,10 @@ import (
 	"chain/runtime/unsafe"
 	"strconv"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
+	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 	"gno.land/p/moul/txlink/v0"
 	"gno.land/p/nt/avl/v0"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
 )
 
 type Roles struct {
@@ -20,8 +20,11 @@ type Roles struct {
 }
 
 type expense struct {
-	digest   string
-	decision string
+	digest         string
+	decision       string
+	submittedBy    address
+	approvedAmount int64
+	reason         string
 }
 
 type laneConfig struct {
@@ -30,10 +33,13 @@ type laneConfig struct {
 }
 
 type ExpenseView struct {
-	Pruned      bool
-	Evidence    string
-	Decision    string
-	Reservation treasury.ReservationView
+	Pruned         bool
+	Evidence       string
+	Decision       string
+	Reservation    treasury.ReservationView
+	SubmittedBy    address
+	ApprovedAmount int64
+	Reason         string
 }
 
 var (
@@ -71,7 +77,7 @@ func SubmitExpense(cur realm, programID int64, lane string, recipient address, a
 	deadline := budget.Add(runtime.ChainHeight(), holdBlocks)
 	itemID, available := treasury.Reserve(cross(cur), programID, lane, recipient, amount, deadline, memo)
 	evidence := budget.EvidenceCommitment(programID, lane, itemID, proofDigest)
-	p.expenses.Set(number(itemID), &expense{digest: evidence})
+	p.expenses.Set(number(itemID), &expense{digest: evidence, submittedBy: caller})
 	chain.Emit("ExpenseSubmitted", "program", number(programID), "lane", lane, "item", number(itemID),
 		"actor", string(caller), "evidence", evidence)
 	return itemID, available
@@ -80,19 +86,7 @@ func SubmitExpense(cur realm, programID int64, lane string, recipient address, a
 func Decide(cur realm, programID int64, lane string, itemID int64, evidence string, approve bool) string {
 	caller := callerAddress(cur)
 	p := mustLane(programID, lane)
-	if caller != p.roles.FinanceOfficer {
-		panic("only the finance officer can decide")
-	}
-	item := p.mustExpense(itemID)
-	if item.digest != evidence {
-		panic("expense evidence does not match")
-	}
-	if item.decision != "" {
-		panic("expense already decided")
-	}
-	if caller == treasury.GetReservation(programID, p.roles.Lane, itemID).Recipient {
-		panic("finance officer cannot be the recipient")
-	}
+	item := p.requireDecidable(caller, programID, lane, itemID, evidence)
 	if approve {
 		treasury.Approve(cross(cur), programID, lane, itemID)
 		item.decision = treasury.Approved
@@ -103,6 +97,38 @@ func Decide(cur realm, programID int64, lane string, itemID int64, evidence stri
 	chain.Emit("ExpenseDecided", "program", number(programID), "lane", p.roles.Lane, "item", number(itemID),
 		"officer", string(caller), "decision", item.decision, "evidence", evidence)
 	return item.decision
+}
+
+func DecidePartial(cur realm, programID int64, lane string, itemID int64, evidence string, amount int64, reason string) string {
+	caller := callerAddress(cur)
+	p := mustLane(programID, lane)
+	item := p.requireDecidable(caller, programID, lane, itemID, evidence)
+	treasury.ApprovePartial(cross(cur), programID, lane, itemID, amount, reason)
+	item.decision = treasury.Approved
+	item.approvedAmount = amount
+	item.reason = reason
+	chain.Emit("ExpenseDecided", "program", number(programID), "lane", p.roles.Lane, "item", number(itemID),
+		"officer", string(caller), "decision", item.decision, "evidence", evidence,
+		"amount", number(amount), "reason", reason)
+	return item.decision
+}
+
+func (p *laneConfig) requireDecidable(caller address, programID int64, lane string, itemID int64, evidence string) *expense {
+	if caller != p.roles.FinanceOfficer {
+		panic("only the finance officer can decide")
+	}
+	item := p.mustExpense(itemID)
+	if item.digest != evidence {
+		panic("expense evidence does not match")
+	}
+	if item.decision != "" {
+		panic("expense already decided")
+	}
+	reservation := treasury.GetReservation(programID, lane, itemID)
+	if conflict := conflictingExpenseRole(caller, reservation.Recipient, item.submittedBy); conflict != "" {
+		panic("finance officer cannot be the " + conflict)
+	}
+	return item
 }
 
 func CancelExpense(cur realm, programID int64, lane string, itemID int64) {
@@ -140,7 +166,7 @@ func PruneClosed(cur realm, programID int64, lane string) int64 {
 		panic("only the program sponsor can prune reimbursements")
 	}
 	p := mustLane(programID, lane)
-	if program.Status != treasury.Closed || program.Balance.Claimable != 0 ||
+	if program.Status != treasury.Closed || program.UnpaidClaims != 0 ||
 		program.ActiveReservations != 0 || p.expenses == nil {
 		panic("pruning requires an unpruned closed lane with no unpaid claims or pending reservations")
 	}
@@ -156,14 +182,20 @@ func GetExpense(programID int64, lane string, itemID int64) ExpenseView {
 		return ExpenseView{Pruned: true}
 	}
 	item := p.mustExpense(itemID)
-	return ExpenseView{Evidence: item.digest, Decision: item.decision,
-		Reservation: treasury.GetReservation(programID, lane, itemID)}
+	return ExpenseView{
+		Evidence:       item.digest,
+		Decision:       item.decision,
+		Reservation:    treasury.GetReservation(programID, lane, itemID),
+		SubmittedBy:    item.submittedBy,
+		ApprovedAmount: item.approvedAmount,
+		Reason:         item.reason,
+	}
 }
 
 func Render(path string) string {
 	program, names, itemID := treasury.PolicyRenderRoute(path, realmPath)
 	if len(names) == 0 {
-		return "# Reimbursements\n\nOpen a configured lane with `:programID/lane` or a expense with `:programID/lane/itemID`."
+		return "# Reimbursements\n\nOpen a configured lane with `:programID/lane` or an expense with `:programID/lane/itemID`."
 	}
 	if len(names) > 1 {
 		return "# Reimbursements lanes\n\n" + budget.PolicyLaneLinks(realmPath, program.ID, names)
@@ -180,7 +212,7 @@ func Render(path string) string {
 		if program.Status == treasury.Active {
 			page += " · [Submit an expense](" + tx.Call("SubmitExpense", args...) + ")"
 		}
-		if program.Status == treasury.Closed && program.Balance.Claimable == 0 && p.expenses != nil {
+		if program.Status == treasury.Closed && program.UnpaidClaims == 0 && p.expenses != nil {
 			page += " · [Prune expenses](" + tx.Call("PruneClosed", args...) + ")"
 		}
 		return page + "\n"
@@ -195,18 +227,35 @@ func Render(path string) string {
 	reservation := expense.Reservation
 	page := "# Expense " + number(itemID) + "\n\n**Status** " + reservation.Status +
 		" · **Amount** " + budget.MarkdownText(program.FormatAmount(reservation.Amount)) +
+		"\n\n**Submitted by** " + string(expense.SubmittedBy) +
 		"\n\n**Memo** " + budget.MarkdownText(reservation.Memo) + "\n\n**Evidence** `" + expense.Evidence + "`\n"
+	if expense.ApprovedAmount > 0 && expense.Reason != "" {
+		page += "\n**Partial approval** " + budget.MarkdownText(program.FormatAmount(expense.ApprovedAmount)) +
+			" · **Reason** " + budget.MarkdownText(expense.Reason) + "\n"
+	}
 	if reservation.Status != treasury.Reserved || reservation.ExpiredAtHeight {
 		return page
 	}
 	args = append(args, "itemID", number(itemID))
 	page += "\n[Cancel expense](" + tx.Call("CancelExpense", args...) + ")\n"
-	if reservation.Recipient == p.roles.FinanceOfficer {
-		return page + "\nThe current finance officer is the recipient and cannot decide this expense.\n"
+	if conflict := conflictingExpenseRole(p.roles.FinanceOfficer, reservation.Recipient, expense.SubmittedBy); conflict != "" {
+		return page + "\nThe current finance officer is the " + conflict + " and cannot decide this expense.\n"
 	}
 	args = append(args, "evidence", expense.Evidence)
 	return page + "\n[Approve expense](" + tx.Call("Decide", append(args, "approve", "true")...) +
+		") · [Approve partial](" + tx.Call("DecidePartial", args...) +
 		") · [Reject expense](" + tx.Call("Decide", append(args, "approve", "false")...) + ")\n"
+}
+
+func conflictingExpenseRole(officer, recipient, submitter address) string {
+	switch officer {
+	case recipient:
+		return "recipient"
+	case submitter:
+		return "submitting clerk"
+	default:
+		return ""
+	}
 }
 
 func requireRoles(clerk, financeOfficer address) {

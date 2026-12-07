@@ -1,4 +1,4 @@
-"""Exercise Earmarked v4 on Gno's in-memory integration node."""
+"""Exercise Earmarked v5 on Gno's in-memory integration node."""
 
 import argparse
 import hashlib
@@ -59,15 +59,15 @@ def run_integration(root, archive, prefix="shared_budget_"):
 
 ROOT = Path(__file__).resolve().parent
 CONTRACTS = ROOT / "contracts"
-MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic")
+MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation")
 DEPENDENCIES = (
     "gno.land/p/nt/avl/v0", "gno.land/p/nt/ufmt/v0", "gno.land/p/nt/svg/v0",
     "gno.land/p/nt/mdalert/v0", "gno.land/p/moul/txlink/v0", "gno.land/p/nt/grc20/v0",
     "gno.land/r/sys/users", "gno.land/r/sys/users/init",
 )
 TX_FEE = 50_000
-ROOT_ARGS = f"-chainid tendermint_test -gas-wanted 40000000 -gas-fee {TX_FEE}ugnot"
-DEPLOY_ARGS = "-chainid tendermint_test -gas-wanted 120000000 -gas-fee 150000ugnot"
+ROOT_ARGS = f"-chainid tendermint_test -gas-wanted 50000000 -gas-fee {TX_FEE}ugnot"
+DEPLOY_ARGS = "-chainid tendermint_test -gas-wanted 200000000 -gas-fee 250000ugnot"
 TEST_BALANCE = 10_000_000
 TEST_NAMESPACE = "sharedbudget"
 
@@ -111,10 +111,10 @@ def scenario():
         for name, directory in dirs.items()
     }
     namespace = onyx_paths["treasury"].split("/")[2]
-    old_namespace = f"/{namespace}/shared_budget/"
-    new_namespace = f"/{TEST_NAMESPACE}/shared_budget/"
+    old_namespace = f"/{namespace}/earmarked/"
+    new_namespace = f"/{TEST_NAMESPACE}/earmarked/"
     paths = {name: path.replace(old_namespace, new_namespace) for name, path in onyx_paths.items()}
-    paths["test_token"] = f"gno.land/r/{TEST_NAMESPACE}/shared_budget/test_token/v1"
+    paths["test_token"] = f"gno.land/r/{TEST_NAMESPACE}/earmarked/test_token/v1"
     treasury_address = realm_address(paths["treasury"])
     dao_address = realm_address(paths["dao_sponsor"])
     accounts = (
@@ -128,7 +128,7 @@ def scenario():
         for account in accounts
     ]
     lines += [
-        f"adduser feepayee {TX_FEE}ugnot",
+        f"adduser feepayee {TX_FEE + 1}ugnot",
         "genesiscall gno.land/r/sys/users/init Bootstrap",
         f"genesiscall gno.land/r/sys/users/init RegisterUser {TEST_NAMESPACE} $test1_user_addr",
         "genesiscall gno.land/r/sys/users/init RegisterUser bridge-builder $maintpayee_user_addr",
@@ -298,8 +298,8 @@ def scenario():
     milestone(1, 1, "maintpayee", 600_000, 181, "Long hold", error="deadline outside reservation window")
     expense(1, 1, "finance", 300_000, 120, "Self approval", error="finance officer cannot be the recipient")
     expense(1, 1, "expensepayee", 350_001, 120, "Too large", error="item cap exceeded")
-    milestone(1, 1, "maintpayee", 600_000, 130, "Replace bridge deck", expected=("(1 int64)", "(400000 int64)"))
-    expense(1, 1, "expensepayee", 300_000, 120, "Utility invoice", expected=("(1 int64)", "(100000 int64)"))
+    milestone(1, 1, "maintpayee", 600_000, 130, "Replace bridge deck", expected=("(1 int64)", "(300000 int64)"))
+    expense(1, 1, "expensepayee", 300_000, 120, "Utility invoice", expected=("(1 int64)", "(0 int64)"))
     spend(1, "reimbursements", 100_000, False, BindingConstraint="reserve_floor", PoolRoom=0, Shortfall=100_000)
     spend(1, "reimbursements", 200_000, False, BindingConstraint="shared_balance", MaxAllowed=0)
     spend(1, "emergency", 100_000, True, MaxAllowed=100_000)
@@ -331,7 +331,7 @@ def scenario():
     decide(1, 1, "clerk", error="only the finance officer")
     decide(1, 1, "finance", expected=("approved",))
     ledger(1, 1_000_000, 0, 0, 1_000_000, 0)
-    tx("treasury", "observer", "Fund", 1, send="300000ugnot", expected=("ProgramFunded",))
+    tx("treasury", "observer", "Fund", 1, "", send="300000ugnot", expected=("ProgramFunded",))
     balance(1_300_000, 1_300_000)
 
     milestone(1, 2, "reviewer3", 120_000, 120, "Reviewer is recipient", expected=("(2 int64)",))
@@ -372,7 +372,8 @@ def scenario():
     render("treasury", 1, "$help&func=FinalizeClose")
     tx("treasury", "observer", "FinalizeClose", 1)
     ledger(1, 1_300_000, 0, 0, 1_300_000, 0, status="closed")
-    render("treasury", "1/refund/0", "300,000 ugnot", "$help&func=Withdraw")
+    render("treasury", 1, "## Earmarks", "$help&func=Redeem")
+    tx("treasury", "test1", "Withdraw", 1, "refund", 0, error="use Redeem for refunds")
     tx("treasury", "test1", "PruneClosed", 1, error="no unpaid claims or pending reservations")
 
     lines.append("# A second sponsor opens an isolated program, rolls periods, and closes")
@@ -411,8 +412,9 @@ def scenario():
     tx("treasury", "maintpayee", "Withdraw", 1, "maintenance", 1)
     tx("treasury", "expensepayee", "Withdraw", 1, "reimbursements", 1)
     tx("treasury", "emergencypayee", "Withdraw", 1, "emergency", 2)
-    tx("treasury", "test1", "Withdraw", 1, "refund", 0)
-    tx("treasury", "test1", "Withdraw", 1, "refund", 0, error="claim already paid")
+    tx("treasury", "test1", "Redeem", 1, "", error="no contribution to redeem")
+    tx("treasury", "observer", "Redeem", 1, "", expected=("(300000 int64)", "Redeemed"))
+    tx("treasury", "observer", "Redeem", 1, "", error="no contribution to redeem")
     balance(400_000, 400_000)
     ledger(1, 1_300_000, 0, 0, 0, 1_300_000, status="closed")
     ledger(2, 400_000, 0, 0, 400_000, 0, status="closed")
@@ -431,9 +433,9 @@ def scenario():
         tx(module, "test1", "PruneClosed", 1, lane, error="pruning requires an unpruned closed lane")
     assert_period_usage(1, "maintenance", 0, 0)
     render("treasury", "1/maintenance/1", "Reservation records were pruned")
-    render("treasury", "1/refund/0", "| Paid | true")
+    render("treasury", "1/earmark/general", "General fund", "300,000 ugnot")
     ledger(1, 1_300_000, 0, 0, 0, 1_300_000, status="closed")
-    tx("treasury", "sponsorb", "Withdraw", 2, "refund", 0)
+    tx("treasury", "sponsorb", "Redeem", 2, "", expected=("(400000 int64)",))
     balance(0, 0)
 
     lines.append("# A third-party lane settles a micro-grant and issuance closes on schedule")
@@ -446,33 +448,34 @@ def scenario():
     assert_item(3, "micro-grants", 1, "approved", 0)
     advance(20)
     ledger(3, 50_000, 25_000, 0, 25_000, 0, status="issuance_closed")
-    tx("treasury", "test1", "Fund", 3, send="1ugnot", error="program is not accepting funds")
+    tx("treasury", "test1", "Fund", 3, "", send="1ugnot", error="program is not accepting funds")
     tx("treasury", "observer", "FinalizeClose", 3)
     is_true("GetProgram(3).ClosedPeriod == 1 && GetProgram(3).IssueClosedHeight == GetProgram(3).IssueEndHeight")
     tx("treasury", "maintpayee", "Withdraw", 3, "micro-grants", 1)
-    tx("treasury", "test1", "Withdraw", 3, "refund", 0)
+    tx("treasury", "test1", "Redeem", 3, "", expected=("(25000 int64)",))
     balance(0, 0)
 
-    lines.append("# Failed storage payment rolls back a withdrawal and direct transfers stay unallocated")
-    create("test1", "Withdrawal retry", 0, 100, 200, 150)
+    lines.append("# Failed storage payment rolls back funding and direct transfers stay unallocated")
+    create("test1", "Storage rollback", 0, 100, 200, 150)
     add_policy("test1", 4, "reimbursements", "reimbursements", 500_000, 350_000)
     tx("reimbursements", "test1", "Configure", 4, "reimbursements", "$clerk_user_addr", "$finance_user_addr")
     tx("treasury", "test1", "Open", 4, send="100ugnot")
-    expense(4, 1, "feepayee", 1, 100, "Storage payment")
+    expense(4, 1, "expensepayee", 1, 100, "Storage payment")
     decide(4, 1, "finance", expected=("approved",))
-    tx("treasury", "feepayee", "Withdraw", 4, "reimbursements", 1, error="storage deposit processing")
-    ledger(4, 100, 99, 0, 1, 0)
-    is_true('GetClaim(4, "reimbursements", 1).Paid == false')
-    balance(100, 100)
-    check(f"gnokey maketx send {ROOT_ARGS} -to $feepayee_user_addr -send 200000ugnot test1", "OK!")
-    tx("treasury", "feepayee", "Withdraw", 4, "reimbursements", 1)
-    check(f"gnokey maketx send {ROOT_ARGS} -to {treasury_address} -send 123ugnot test1", "OK!")
-    balance(222, 99)
+    tx("treasury", "expensepayee", "Withdraw", 4, "reimbursements", 1)
+    tx("treasury", "feepayee", "Fund", 4, "", send="1ugnot", error="storage deposit processing")
     ledger(4, 100, 99, 0, 0, 1)
-    spend(4, "reimbursements", 100, False, BindingConstraint="shared_balance", PoolRoom=99)
+    balance(99, 99)
+    check(f"gnokey maketx send {ROOT_ARGS} -to $feepayee_user_addr -send 1200000ugnot test1", "OK!")
+    tx("treasury", "feepayee", "Fund", 4, "", send="1ugnot")
+    check(f"gnokey maketx send {ROOT_ARGS} -to {treasury_address} -send 123ugnot test1", "OK!")
+    balance(223, 100)
+    ledger(4, 101, 100, 0, 0, 1)
+    spend(4, "reimbursements", 101, False, BindingConstraint="shared_balance", PoolRoom=100)
     tx("treasury", "test1", "CloseIssuance", 4)
     tx("treasury", "observer", "FinalizeClose", 4)
-    tx("treasury", "test1", "Withdraw", 4, "refund", 0)
+    tx("treasury", "test1", "Redeem", 4, "", expected=("(99 int64)",))
+    tx("treasury", "feepayee", "Redeem", 4, "", expected=("(1 int64)",))
     balance(123, 0)
 
     lines.append("# A DAO opens with a realm banker, administers maintenance, and receives claims")
@@ -497,21 +500,25 @@ def scenario():
     tx("dao_sponsor", "test1", "Withdraw", 5, "maintenance", 1, expected=("Withdrawn",))
     tx("dao_sponsor", "test1", "CloseIssuance", 5)
     tx("treasury", "observer", "FinalizeClose", 5)
-    tx("dao_sponsor", "test1", "Withdraw", 5, "refund", 0)
+    tx("dao_sponsor", "test1", "Redeem", 5, "", expected=("(48000 int64)",))
     ledger(5, 60_000, 0, 0, 0, 60_000, status="closed")
     balance(123, 0)
 
     lines.append("# GRC20 opening, donation and withdrawal use allowances and independent custody")
+    token_id = f'{paths["test_token"]}.CRED.0000000'
+    token_key = "t" + hashlib.sha256(token_id.encode("utf-8")).hexdigest()[:24]
+    token_asset = f"grc20:{token_key}"
     tx("test_token", "test1", "Register", "credits", error="expected a GRC20 token")
     tx("test_token", "test1", "Initialize", "$test1_user_addr", "$observer_user_addr")
     tx("test_token", "test1", "Register", "Bad Key", error="invalid GRC20 token key")
-    tx("test_token", "test1", "Register", "credits", expected=("TokenRegistered",))
-    tx("test_token", "test1", "Register", "credits", error="token key already registered")
-    tx("test_token", "test1", "Register", "alias", error="token already registered under another key")
-    is_true('GetTokenMetadata("credits").Symbol == "CRED" && GetTokenMetadata("credits").Decimals == 2')
+    tx("test_token", "test1", "Register", "credits", error="token key must equal TokenKey(token)")
+    tx("test_token", "test1", "RegisterCanonical", expected=("TokenRegistered", token_key))
+    tx("test_token", "test1", "Register", token_key, error="token key already registered")
+    tx("test_token", "test1", "Register", "alias", error="token key must equal TokenKey(token)")
+    is_true(f'GetTokenMetadata("{token_key}").Symbol == "CRED" && GetTokenMetadata("{token_key}").Decimals == 2')
     tx("treasury", "test1", "CreateProgram", "Unregistered", "grc20:unknown", 0, 20, 30, 10, 0,
        error="GRC20 token is not registered")
-    create("test1", "Credit grants", 1_000, 20, 120, 20, asset="grc20:credits")
+    create("test1", "Credit grants", 1_000, 20, 120, 20, asset=token_asset)
     add_policy("test1", 6, "grants", "custom_policy", 40_000, 30_000)
     tx("custom_policy", "test1", "Configure", 6, "grants", "$coordinator_user_addr")
     tx("treasury", "test1", "Open", 6, send="1ugnot", error="use OpenToken or FundToken")
@@ -520,18 +527,19 @@ def scenario():
     tx("test_token", "test1", "Allow", treasury_address, 40_000)
     tx("treasury", "test1", "OpenToken", 6, 40_000)
     tx("test_token", "observer", "Allow", treasury_address, 7_000)
-    tx("treasury", "observer", "FundToken", 6, 7_000, expected=("ProgramFunded",))
-    asset_balance("grc20:credits", 47_000, 47_000)
+    tx("treasury", "observer", "FundToken", 6, "", 7_000, expected=("ProgramFunded",))
+    asset_balance(token_asset, 47_000, 47_000)
     balance(123, 0)
-    render("treasury", 6, "grc20:credits", "470 CRED", "$help&func=FundToken")
+    render("treasury", 6, token_asset, "470 CRED", "$help&func=FundToken")
     tx("custom_policy", "coordinator", "ApproveGrant", 6, "grants", dao_address, 12_345, "DAO grant")
     tx("dao_sponsor", "test1", "Withdraw", 6, "grants", 1)
     qeval("test_token", f'BalanceOf(address("{dao_address}"))', r"\(12345 int64\)")
-    asset_balance("grc20:credits", 34_655, 34_655)
+    asset_balance(token_asset, 34_655, 34_655)
     tx("treasury", "test1", "CloseIssuance", 6)
     tx("treasury", "observer", "FinalizeClose", 6)
-    tx("treasury", "test1", "Withdraw", 6, "refund", 0)
-    asset_balance("grc20:credits", 0, 0)
+    tx("treasury", "test1", "Redeem", 6, "")
+    tx("treasury", "observer", "Redeem", 6, "")
+    asset_balance(token_asset, 0, 0)
 
     lines.append("# Two maintenance lanes and two optimistic lanes share a pool and isolate IDs and roles")
     create("test1", "Multi-lane workshop", 25_000, 200, 300, 80, gov_delay=18)
@@ -608,11 +616,14 @@ def scenario():
             "GetProgram(7).PendingFloorETA > GetProgram(7).CurrentHeight && GetProgram(7).Policies[0].ItemCap == 15000")
     tx("treasury", "observer", "ExecuteReserveFloor", 7, error="governance change is timelocked")
     tx("treasury", "observer", "ExecutePolicyCaps", 7, "maintenance", error="governance change is timelocked")
+    tx("treasury", "observer", "Fund", 7, "maintenance", send="1000ugnot",
+       error="this team has a queued limit change")
     tx("treasury", "observer", "CancelPendingReserveFloor", 7, error="only the program sponsor")
     tx("treasury", "test1", "CancelPendingReserveFloor", 7, expected=("ReserveFloorCanceled",))
     tx("treasury", "test1", "QueueReserveFloor", 7, 15_000)
     advance(18)
     tx("treasury", "observer", "ExecuteReserveFloor", 7, expected=("ReserveFloorUpdated",))
+    spend(7, "maintenance", 1_000, False, BindingConstraint="exit_window")
     tx("treasury", "observer", "ExecutePolicyCaps", 7, "maintenance", expected=("PolicyCapsUpdated",))
     spend(7, "maintenance", 50_000, True, Available=83_000, MaxAllowed=50_000)
     tx("treasury", "test1", "QueueReserveFloor", 7, 16_000)
@@ -637,7 +648,7 @@ def scenario():
     render("treasury", "8/grants/1", "125 uother")
     tx("treasury", "sponsorb", "CloseIssuance", 8)
     tx("treasury", "observer", "FinalizeClose", 8)
-    tx("treasury", "sponsorb", "Withdraw", 8, "refund", 0)
+    tx("treasury", "sponsorb", "Redeem", 8, "", expected=("(475 int64)",))
     asset_balance("uother", 0, 0)
     balance(85_123, 85_000)
 
@@ -652,8 +663,30 @@ def scenario():
     is_true('GetProgram(9).Status == "canceled" && len(GetProgram(9).Policies) == 0')
     tx("treasury", "test1", "Open", 9, send="10ugnot", error="opening requires a draft")
 
+    lines.append("# Earmarked funds stay isolated to their lane and return pro rata on close")
+    create("test1", "Earmarked operations", 0, 100, 200, 60)
+    add_policy("test1", 10, "maintenance", "maintenance", 500_000, 500_000)
+    add_policy("test1", 10, "reimbursements", "reimbursements", 500_000, 500_000)
+    configure_maintenance("test1", 10)
+    tx("reimbursements", "test1", "Configure", 10, "reimbursements", "$clerk_user_addr", "$finance_user_addr")
+    tx("treasury", "test1", "Open", 10, send="100000ugnot")
+    tx("treasury", "observer", "Fund", 10, "reimbursements", send="200000ugnot", expected=("ProgramFunded",))
+    spend(10, "maintenance", 150_000, False, BindingConstraint="earmarked_elsewhere", ElsewhereEarmarked=200_000)
+    render("treasury", "10/check/maintenance/150000", "FAIL", "Money exists, but it is earmarked for other lanes")
+    milestone(10, 1, "maintpayee", 150_000, 40, "Blocked by earmark", error="funds are earmarked for another lane")
+    expense(10, 1, "expensepayee", 80_000, 40, "Earmarked supplies", expected=("(1 int64)", "(220000 int64)"))
+    tx("reimbursements", "finance", "DecidePartial", 10, "reimbursements", 1,
+       evidence(10, "reimbursements", 1), 50_000, "Verified receipt", expected=("approved",))
+    tx("treasury", "expensepayee", "Withdraw", 10, "reimbursements", 1)
+    tx("treasury", "test1", "CloseIssuance", 10)
+    tx("treasury", "observer", "FinalizeClose", 10)
+    tx("treasury", "observer", "Redeem", 10, "reimbursements", expected=("(150000 int64)", "Redeemed"))
+    tx("treasury", "test1", "Redeem", 10, "", expected=("(100000 int64)", "Redeemed"))
+    ledger(10, 300_000, 0, 0, 0, 300_000, status="closed")
+    balance(85_123, 85_000)
+
     lines.append("# The default directory visits 20 programs and the second page returns older rows")
-    for idx in range(10, 23):
+    for idx in range(11, 23):
         create("test1", f"Directory draft {idx}", 0, 20, 100, 20)
     is_true("len(ListPrograms(0, 20)) == 20 && len(ListPrograms(20, 20)) == 2")
     render("treasury", "", "Page 1 of 2", "Directory draft 22", "Micro-grants", ":page/2",
@@ -702,6 +735,12 @@ func Initialize(cur realm, sponsor, donor address) {{
 
 func Register(cur realm, key string) {{
     treasury.RegisterToken(cross(cur), key, token)
+}}
+
+func RegisterCanonical(cur realm) string {{
+    key := treasury.TokenKey(token)
+    treasury.RegisterToken(cross(cur), key, token)
+    return key
 }}
 
 func Allow(cur realm, spender address, amount int64) {{

@@ -5,9 +5,9 @@ import (
 	"chain/banker"
 	"testing"
 
-	"gno.land/p/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/budget/v3"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/maintenance/v4"
-	"gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury/v4"
+	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
 )
 
 func TestDAOFundsManagesAndWithdraws(cur realm, t *testing.T) {
@@ -48,7 +48,9 @@ func TestDAOFundsManagesAndWithdraws(cur realm, t *testing.T) {
 	Withdraw(cross(cur), id, lane, item)
 	CloseIssuance(cross(cur), id)
 	treasury.FinalizeClose(cross(cur), id)
-	Withdraw(cross(cur), id, budget.RefundLane, 0)
+	if refunded := Redeem(cross(cur), id, ""); refunded != 500 {
+		t.Fatalf("DAO redeem got %d, want 500", refunded)
+	}
 	if view := treasury.GetProgram(id); view.Balance.Paid != 600 || view.Balance.Claimable != 0 ||
 		banker.NewReadonlyBanker().GetCoin(dao, budget.Denom) != 1000 {
 		t.Fatalf("claim and refund did not return to the DAO: %+v", view)

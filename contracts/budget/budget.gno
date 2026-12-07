@@ -5,6 +5,7 @@ import (
 	"crypto/bech32"
 	"crypto/sha256"
 	"encoding/hex"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode"
@@ -35,33 +36,41 @@ func (l Ledger) AssertConserved() {
 }
 
 type SpendCheck struct {
-	Allowed           bool
-	Amount            int64
-	Available         int64
-	MaxAllowed        int64
-	Shortfall         int64
-	BindingConstraint string
-	ItemRoom          int64
-	PeriodRoom        int64
-	PoolRoom          int64
+	Allowed            bool
+	Amount             int64
+	Available          int64
+	MaxAllowed         int64
+	Shortfall          int64
+	BindingConstraint  string
+	ItemRoom           int64
+	PeriodRoom         int64
+	PoolRoom           int64
+	EarmarkRoom        int64
+	GeneralRoom        int64
+	ElsewhereEarmarked int64
 }
 
 // EvaluateSpend reports the raw available balance and the room under each
 // limit. Ties favor the item cap, then the period cap, then the pool.
-func EvaluateSpend(available, reserveFloor int64, canBreachFloor bool, itemCap, periodCap, periodUsed, amount int64) SpendCheck {
+func EvaluateSpend(earmarkAvailable, generalAvailable, elsewhereEarmarked, reserveFloor int64, canBreachFloor bool, itemCap, periodCap, periodUsed, amount int64) SpendCheck {
 	RequirePositive(amount)
-	if available < 0 || reserveFloor < 0 || itemCap < 0 || periodCap < 0 || periodUsed < 0 {
+	if earmarkAvailable < 0 || generalAvailable < 0 || elsewhereEarmarked < 0 || reserveFloor < 0 || itemCap < 0 || periodCap < 0 || periodUsed < 0 {
 		panic("spending limits and balances must be non-negative")
 	}
-	check := SpendCheck{
-		Amount:     amount,
-		Available:  available,
-		ItemRoom:   itemCap,
-		PeriodRoom: nonnegative(periodCap - periodUsed),
-		PoolRoom:   available,
-	}
+	available := Add(earmarkAvailable, generalAvailable)
+	generalRoom := generalAvailable
 	if !canBreachFloor {
-		check.PoolRoom = nonnegative(available - reserveFloor)
+		generalRoom = nonnegative(generalAvailable - reserveFloor)
+	}
+	check := SpendCheck{
+		Amount:             amount,
+		Available:          available,
+		ItemRoom:           itemCap,
+		PeriodRoom:         nonnegative(periodCap - periodUsed),
+		PoolRoom:           Add(earmarkAvailable, generalRoom),
+		EarmarkRoom:        earmarkAvailable,
+		GeneralRoom:        generalRoom,
+		ElsewhereEarmarked: elsewhereEarmarked,
 	}
 	check.MaxAllowed = min64(min64(check.ItemRoom, check.PeriodRoom), check.PoolRoom)
 	check.Allowed = amount <= check.MaxAllowed
@@ -74,10 +83,12 @@ func EvaluateSpend(available, reserveFloor int64, canBreachFloor bool, itemCap, 
 		check.BindingConstraint = "item_cap"
 	case check.MaxAllowed == check.PeriodRoom:
 		check.BindingConstraint = "period_cap"
-	case amount > available:
-		check.BindingConstraint = "shared_balance"
-	default:
+	case amount <= available:
 		check.BindingConstraint = "reserve_floor"
+	case amount-available <= elsewhereEarmarked:
+		check.BindingConstraint = "earmarked_elsewhere"
+	default:
+		check.BindingConstraint = "shared_balance"
 	}
 	return check
 }
@@ -108,6 +119,28 @@ func Subtract(a, b int64) int64 {
 		panic("amount underflow")
 	}
 	return a - b
+}
+
+// MulDiv returns floor(a*b/c) using a 128-bit intermediate product.
+func MulDiv(a, b, c int64) int64 {
+	if a < 0 || b < 0 || c < 0 {
+		panic("muldiv inputs must be non-negative")
+	}
+	if c == 0 {
+		panic("division by zero")
+	}
+	if a == 0 || b == 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	if hi >= uint64(c) {
+		panic("amount or height overflow")
+	}
+	q, _ := bits.Div64(hi, lo, uint64(c))
+	if q > uint64(maxInt64) {
+		panic("amount or height overflow")
+	}
+	return int64(q)
 }
 
 func RequirePositive(amount int64) {
@@ -157,6 +190,30 @@ func (l Ledger) Pay(amount int64) Ledger {
 	return l
 }
 
+// Refund pays a donor directly from available funds (e.g. an early exit or retired lane redemption).
+func (l Ledger) Refund(amount int64) Ledger {
+	RequirePositive(amount)
+	l.Available = Subtract(l.Available, amount)
+	l.Paid = Add(l.Paid, amount)
+	return l
+}
+
+// Lapse removes reserved funds from a source bucket when an earmark lapses into the general fund.
+func (l Ledger) Lapse(amount int64) Ledger {
+	RequirePositive(amount)
+	l.Reserved = Subtract(l.Reserved, amount)
+	l.Funded = Subtract(l.Funded, amount)
+	return l
+}
+
+// Absorb receives funds moved from another bucket into available funds.
+func (l Ledger) Absorb(amount int64) Ledger {
+	RequirePositive(amount)
+	l.Funded = Add(l.Funded, amount)
+	l.Available = Add(l.Available, amount)
+	return l
+}
+
 func PeriodAt(height, start, periodBlocks int64) int64 {
 	if start < 0 || height < start || periodBlocks <= 0 {
 		panic("invalid period")
@@ -191,7 +248,8 @@ func RequireDigest(digest string) {
 }
 
 func RequireLaneName(lane string) {
-	if lane == RefundLane || lane == "period" || lane == "check" {
+	switch lane {
+	case RefundLane, "period", "check", "donor", "earmark", "general", "page":
 		panic("reserved policy lane name")
 	}
 	if !validKey(lane) {
