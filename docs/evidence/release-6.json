@@ -4,7 +4,7 @@
   "chain_id": "onyx-1",
   "rpc": "https://rpc.onyx.testnets.gno.land:443",
   "gnoweb": "https://onyx.testnets.gno.land",
-  "updated_at": "2026-12-07T16:53:25Z",
+  "updated_at": "2026-12-08T05:02:27Z",
   "packages": {
     "budget": {
       "dir": "contracts/budget",
@@ -146,6 +146,19 @@
       "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9efe17d77f3a50221fa15d06c59049efa43c714eeec66bc4a42effc1a08ef0d2",
       "gas_wanted": 12297000,
       "gas_used": 9458768
+    },
+    "stipends": {
+      "dir": "contracts/stipends",
+      "path": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "status": "live",
+      "height": 1704125,
+      "creator": "g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6",
+      "max_deposit": "18500000ugnot",
+      "gnoweb_source": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6$source",
+      "tx_hash": "0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a",
+      "gas_wanted": 75258000,
+      "gas_used": 57890084
     }
   },
   "accounts": {
@@ -250,6 +263,18 @@
       "id": 4,
       "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
       "title": "Gnome Tavern Open Micro-Grants Pool",
+      "status_goal": "active"
+    },
+    "govdao_return": {
+      "id": 5,
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "title": "GovDAO Return Proof",
+      "status_goal": "closed"
+    },
+    "stipends_showcase": {
+      "id": 6,
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "title": "Contributor Stipends",
       "status_goal": "active"
     }
   },
@@ -3363,6 +3388,757 @@
       "return_data": "",
       "error": "reviewers cannot review their own application",
       "timestamp": "2026-12-07T16:53:09Z"
+    },
+    {
+      "id": "govdao_return.create",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "CreateProgram",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "GovDAO Return Proof",
+        "",
+        "0",
+        "1000",
+        "5000",
+        "500",
+        "0"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x5f60b5a3c6c8defc2eec797e5bdb45ccfd894042b5992de35447e844b4704f59",
+      "tx_hash_base64": "X2C1o8bI3vwu7Hl+W9tFzP2JQEK1mS3jVEfoRLRwT1k=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x5f60b5a3c6c8defc2eec797e5bdb45ccfd894042b5992de35447e844b4704f59",
+      "block_height": 1703882,
+      "gas_wanted": 17247000,
+      "gas_used": 13266912,
+      "return_data": "(5 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:16Z"
+    },
+    {
+      "id": "govdao_return.add_policy.ops",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "AddPolicy",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "5",
+        "ops",
+        "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6",
+        "500000",
+        "500000",
+        "false"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xe193dbdda307ed32af41cc861d8e6f7ec8008908b6c0b3aa739ddbf511f61afa",
+      "tx_hash_base64": "4ZPb3aMH7TKvQcyGHY5vfsgAiQi2wLOqc53b9RH2Gvo=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xe193dbdda307ed32af41cc861d8e6f7ec8008908b6c0b3aa739ddbf511f61afa",
+      "block_height": 1703883,
+      "gas_wanted": 17503000,
+      "gas_used": 13463145,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:19Z"
+    },
+    {
+      "id": "govdao_return.configure.ops",
+      "program": "govdao_return",
+      "module": "reimbursements",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6",
+      "function": "Configure",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "5",
+        "ops",
+        "g1hsrtcaqsqaw6ccwtdhk5jxyh7laquu7mwvhdmh",
+        "g1uqg04e2pdaz9dv9n9g8vjk6uuwhj7h5rvgfchz"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xa5a8cc8bc6abb1861d3d3e14799cbced95b29046104f0254bff5ebbde444ea45",
+      "tx_hash_base64": "pajMi8arsYYdPT4UeZy87ZWykEYQTwJUv/XrveRE6kU=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xa5a8cc8bc6abb1861d3d3e14799cbced95b29046104f0254bff5ebbde444ea45",
+      "block_height": 1703884,
+      "gas_wanted": 33204000,
+      "gas_used": 25541263,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:22Z"
+    },
+    {
+      "id": "govdao_return.open",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "Open",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "5"
+      ],
+      "send": "100000ugnot",
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x2de582741bd385495c4e8471f3f7552fc31a77b089c11a22bcb788ee5517f74f",
+      "tx_hash_base64": "LeWCdBvThUlcToRx8/dVL8Mad7CJwRoivLeI7lUX908=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x2de582741bd385495c4e8471f3f7552fc31a77b089c11a22bcb788ee5517f74f",
+      "block_height": 1703885,
+      "gas_wanted": 18397000,
+      "gas_used": 14151038,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:26Z"
+    },
+    {
+      "id": "govdao_return.deposit.bank_send",
+      "program": "govdao_return",
+      "module": "bank",
+      "pkgpath": "bank/send",
+      "function": "send",
+      "signer_role": "donor",
+      "signer_key": "earmarked-donor",
+      "signer_address": "g15yj279rungs8866wc2l2urjw6tedejywdpq8jq",
+      "args": [
+        "g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4",
+        "200000ugnot"
+      ],
+      "send": "200000ugnot",
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701",
+      "tx_hash_base64": "nVsJXZeHkvVIcXbdGQIwqa7n+ViO73HHGAvmM04BBwE=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701",
+      "block_height": 1703886,
+      "gas_wanted": 2000000,
+      "gas_used": 1238007,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:29Z"
+    },
+    {
+      "id": "govdao_return.deposit.sweep",
+      "program": "govdao_return",
+      "module": "deposit",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6",
+      "function": "Sweep",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "5",
+        "ops",
+        "g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf",
+      "tx_hash_base64": "UvWKISKeo1T8YQv00ZfCC9H+8Adb0iCDX4cQXpcre88=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf",
+      "block_height": 1703887,
+      "gas_wanted": 32994000,
+      "gas_used": 25379707,
+      "return_data": "(200000 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:33Z"
+    },
+    {
+      "id": "govdao_return.ops.submit_1",
+      "program": "govdao_return",
+      "module": "reimbursements",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6",
+      "function": "SubmitExpense",
+      "signer_role": "clerk",
+      "signer_key": "earmarked-clerk",
+      "signer_address": "g1hsrtcaqsqaw6ccwtdhk5jxyh7laquu7mwvhdmh",
+      "args": [
+        "5",
+        "ops",
+        "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+        "50000",
+        "100",
+        "d8d9a03e128e3c13cb4d0acd0f1a863fec880a53542d78045a7b03533cf53d8b",
+        "Onyx RPC node hosting"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xb26773c2c5e58334c74947840554b3af47e14090b63787c3de004edc22906b56",
+      "tx_hash_base64": "smdzwsXlgzTHSUeEBVSzr0fhQJC2N4fD3gBO3CKQa1Y=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xb26773c2c5e58334c74947840554b3af47e14090b63787c3de004edc22906b56",
+      "block_height": 1703888,
+      "gas_wanted": 32478000,
+      "gas_used": 24982312,
+      "return_data": "(1 int64)\n(250000 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:36Z"
+    },
+    {
+      "id": "govdao_return.ops.decide_1",
+      "program": "govdao_return",
+      "module": "reimbursements",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6",
+      "function": "Decide",
+      "signer_role": "finance",
+      "signer_key": "earmarked-finance",
+      "signer_address": "g1uqg04e2pdaz9dv9n9g8vjk6uuwhj7h5rvgfchz",
+      "args": [
+        "5",
+        "ops",
+        "1",
+        "497ec13b30514bb4157320a09878ed8a8820a883f4a2ef3485a7530a277ffc4d",
+        "true"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x5dee5c71dea468c85d3b9bc144949f0be9fe2a285994be66382a9e1f645dcdbf",
+      "tx_hash_base64": "Xe5ccd6kaMhdO5vBRJSfC+n+KihZlL5mOCqeH2Rdzb8=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x5dee5c71dea468c85d3b9bc144949f0be9fe2a285994be66382a9e1f645dcdbf",
+      "block_height": 1703890,
+      "gas_wanted": 22342000,
+      "gas_used": 17185748,
+      "return_data": "(\"approved\" string)",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:43Z"
+    },
+    {
+      "id": "govdao_return.ops.withdraw_1",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "Withdraw",
+      "signer_role": "payee1",
+      "signer_key": "earmarked-payee1",
+      "signer_address": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+      "args": [
+        "5",
+        "ops",
+        "1"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x34f2cf770a53fd92e1a3309389f5d93a7d9c213071652bb796f787939c0e81ef",
+      "tx_hash_base64": "NPLPdwpT/ZLhozCTifXZOn2cITBxZSu3lveHk5wOge8=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x34f2cf770a53fd92e1a3309389f5d93a7d9c213071652bb796f787939c0e81ef",
+      "block_height": 1703891,
+      "gas_wanted": 18115000,
+      "gas_used": 13934595,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:46Z"
+    },
+    {
+      "id": "govdao_return.close_issuance",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "CloseIssuance",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "5"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x8bff7c13982a0cd1a9b83ab535d2f02d4bb82c65d8f1bd7ea7b54e8df2b4f0af",
+      "tx_hash_base64": "i/98E5gqDNGpuDq1NdLwLUu4LGXY8b1+p7VOjfK08K8=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x8bff7c13982a0cd1a9b83ab535d2f02d4bb82c65d8f1bd7ea7b54e8df2b4f0af",
+      "block_height": 1703892,
+      "gas_wanted": 14826000,
+      "gas_used": 11403846,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:50Z"
+    },
+    {
+      "id": "govdao_return.finalize_close",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "FinalizeClose",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "5"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xca142d76eb83bf927df76b7c5406a1091e7149b9e8aa3e9a25685ff0be127ce1",
+      "tx_hash_base64": "yhQtduuDv5J992t8VAahCR5xSbnoqj6aJWhf8L4SfOE=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xca142d76eb83bf927df76b7c5406a1091e7149b9e8aa3e9a25685ff0be127ce1",
+      "block_height": 1703893,
+      "gas_wanted": 16175000,
+      "gas_used": 12442670,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:53Z"
+    },
+    {
+      "id": "govdao_return.deposit.return",
+      "program": "govdao_return",
+      "module": "deposit",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6",
+      "function": "Return",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "5",
+        "ops",
+        "g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b",
+      "tx_hash_base64": "Ch75OuBaG5bv3ldJKdCQqD0SntP4UKuZd5NRnOYNqDs=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b",
+      "block_height": 1703894,
+      "gas_wanted": 34143000,
+      "gas_used": 26263197,
+      "return_data": "(150000 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T03:53:56Z"
+    },
+    {
+      "id": "govdao_return.sponsor.redeem",
+      "program": "govdao_return",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "Redeem",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "5",
+        ""
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x03648bff065ca022418ddb3ce5b82ef2a4146506d1f8489e7e90e282b5a775ad",
+      "tx_hash_base64": "A2SL/wZcoCJBjds85bgu8qQUZQbR+EiefpDigrWnda0=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x03648bff065ca022418ddb3ce5b82ef2a4146506d1f8489e7e90e282b5a775ad",
+      "block_height": 1703895,
+      "gas_wanted": 18621000,
+      "gas_used": 14323799,
+      "return_data": "(100000 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T03:54:00Z"
+    },
+    {
+      "id": "stipends_showcase.create",
+      "program": "stipends_showcase",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "CreateProgram",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "Contributor Stipends",
+        "",
+        "20000",
+        "1000000",
+        "3000000",
+        "1000000",
+        "10"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x9b39a83eab919916574b60268c842e68624057ff8bfb1af377dad367389be1a7",
+      "tx_hash_base64": "mzmoPquRmRZXS2AmjIQuaGJAV/+L+xrzd9rTZzib4ac=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9b39a83eab919916574b60268c842e68624057ff8bfb1af377dad367389be1a7",
+      "block_height": 1704137,
+      "gas_wanted": 18153000,
+      "gas_used": 13963097,
+      "return_data": "(6 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:28Z"
+    },
+    {
+      "id": "stipends_showcase.add_policy.stipends",
+      "program": "stipends_showcase",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "AddPolicy",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "6",
+        "stipends",
+        "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+        "100000",
+        "50000",
+        "false"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x45852f1f70c5b1316ed6f25fd95348e369e987666bafa487b330ca7b647f3070",
+      "tx_hash_base64": "RYUvH3DFsTFu1vJf2VNI42nph2Zrr6SHszDKe2R/MHA=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x45852f1f70c5b1316ed6f25fd95348e369e987666bafa487b330ca7b647f3070",
+      "block_height": 1704139,
+      "gas_wanted": 17424000,
+      "gas_used": 13402424,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:35Z"
+    },
+    {
+      "id": "stipends_showcase.configure.stipends",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "Configure",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "6",
+        "stipends",
+        "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54,g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4,g14ea90sqtuyxmrl0ekzcnyhm8dm69s220c8yct9",
+        "2"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x9f1860c20de0eff4112562e2c58f5c4de57423c2e5f2d81500412159b2ae8df4",
+      "tx_hash_base64": "nxhgwg3g7/QRJWLixY9cTeV0I8Ll8tgVAEEhWbKujfQ=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9f1860c20de0eff4112562e2c58f5c4de57423c2e5f2d81500412159b2ae8df4",
+      "block_height": 1704140,
+      "gas_wanted": 37847000,
+      "gas_used": 29112551,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:38Z"
+    },
+    {
+      "id": "stipends_showcase.open",
+      "program": "stipends_showcase",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "Open",
+      "signer_role": "sponsor",
+      "signer_key": "earmarked-sponsor",
+      "signer_address": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+      "args": [
+        "6"
+      ],
+      "send": "150000ugnot",
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x523f11f7b171dc0858ba16e2969e08cf8ab8949126021cc259873ddd94a7de30",
+      "tx_hash_base64": "Uj8R97Fx3AhYuhbilp4Iz4q4lJEmAhzCWYc93ZSn3jA=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x523f11f7b171dc0858ba16e2969e08cf8ab8949126021cc259873ddd94a7de30",
+      "block_height": 1704141,
+      "gas_wanted": 18397000,
+      "gas_used": 14151055,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:42Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.propose_1",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ProposeSchedule",
+      "signer_role": "reviewer1",
+      "signer_key": "earmarked-reviewer1",
+      "signer_address": "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54",
+      "args": [
+        "6",
+        "stipends",
+        "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+        "20000",
+        "30",
+        "3",
+        "Monthly contributor stipend"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b",
+      "tx_hash_base64": "BkGegQDY/s1AN8gdEcGMUVVmOa1YusUuLHgUPuYizws=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b",
+      "block_height": 1704142,
+      "gas_wanted": 25261000,
+      "gas_used": 19431100,
+      "return_data": "(1 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:45Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.approve_1_reviewer1",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ApproveSchedule",
+      "signer_role": "reviewer1",
+      "signer_key": "earmarked-reviewer1",
+      "signer_address": "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54",
+      "args": [
+        "6",
+        "stipends",
+        "1"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c",
+      "tx_hash_base64": "ByQ4z+7n7gl7SmJXEGIfGnbrK0dr7nAOmw0WV74waRw=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c",
+      "block_height": 1704143,
+      "gas_wanted": 14214000,
+      "gas_used": 10933436,
+      "return_data": "(\"pending\" string)",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:48Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.approve_1_reviewer2",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ApproveSchedule",
+      "signer_role": "reviewer2",
+      "signer_key": "earmarked-reviewer2",
+      "signer_address": "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+      "args": [
+        "6",
+        "stipends",
+        "1"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e",
+      "tx_hash_base64": "xN/u2e++VdaAe5kdPCI02o1A8VR5nJ18jWYujlWaQ34=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e",
+      "block_height": 1704144,
+      "gas_wanted": 14463000,
+      "gas_used": 11125143,
+      "return_data": "(\"active\" string)",
+      "error": null,
+      "timestamp": "2026-12-08T04:09:52Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.sim_early_pay_due",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "PayDue",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "6",
+        "stipends",
+        "1"
+      ],
+      "send": null,
+      "simulated": true,
+      "status": "expected_error",
+      "expected_error": "payment is not due yet",
+      "tx_hash": null,
+      "tx_hash_base64": null,
+      "tx_url": null,
+      "block_height": 1704144,
+      "gas_wanted": 60000000,
+      "gas_used": 5656237,
+      "return_data": "",
+      "error": "payment is not due yet",
+      "timestamp": "2026-12-08T04:09:53Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.pay_due_1",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "PayDue",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "6",
+        "stipends",
+        "1"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f",
+      "tx_hash_base64": "CALhgnSZrL8DhWFsJzurKWquQviGiH4FEPr+070g2F8=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f",
+      "block_height": 1704176,
+      "gas_wanted": 31244000,
+      "gas_used": 24033282,
+      "return_data": "(1 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T04:11:44Z"
+    },
+    {
+      "id": "stipends_showcase.stipends.withdraw_1",
+      "program": "stipends_showcase",
+      "module": "treasury",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6",
+      "function": "Withdraw",
+      "signer_role": "payee1",
+      "signer_key": "earmarked-payee1",
+      "signer_address": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+      "args": [
+        "6",
+        "stipends",
+        "1"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c",
+      "tx_hash_base64": "OvdMocQLTYg2wyOkVms+9aqKw1KAhxYxqoFas4TTwxw=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c",
+      "block_height": 1704177,
+      "gas_wanted": 18116000,
+      "gas_used": 13934702,
+      "return_data": "",
+      "error": null,
+      "timestamp": "2026-12-08T04:11:47Z"
+    },
+    {
+      "id": "stipends_judges.stipends.propose_2",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ProposeSchedule",
+      "signer_role": "reviewer2",
+      "signer_key": "earmarked-reviewer2",
+      "signer_address": "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+      "args": [
+        "6",
+        "stipends",
+        "g1vczd3m2zx3jrcgp3qt96aclg949htu56gxk54w",
+        "500",
+        "5838",
+        "60",
+        "Community moderator stipend"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xf2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910",
+      "tx_hash_base64": "8nl9yBT/8lozI9tNHhnX5nm0bliJOxH4XjA0wlh0mRA=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xf2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910",
+      "block_height": 1704967,
+      "gas_wanted": 25680000,
+      "gas_used": 19753386,
+      "return_data": "(2 int64)",
+      "error": null,
+      "timestamp": "2026-12-08T05:02:10Z"
+    },
+    {
+      "id": "stipends_judges.stipends.approve_2_reviewer2",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ApproveSchedule",
+      "signer_role": "reviewer2",
+      "signer_key": "earmarked-reviewer2",
+      "signer_address": "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+      "args": [
+        "6",
+        "stipends",
+        "2"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0x67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a",
+      "tx_hash_base64": "ZwIAM60sa+52SheoY8oSx3pv3SMorqfXEfhh3+PfPyo=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a",
+      "block_height": 1704968,
+      "gas_wanted": 14495000,
+      "gas_used": 11149897,
+      "return_data": "(\"pending\" string)",
+      "error": null,
+      "timestamp": "2026-12-08T05:02:17Z"
+    },
+    {
+      "id": "stipends_judges.stipends.approve_2_reviewer3",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "ApproveSchedule",
+      "signer_role": "reviewer3",
+      "signer_key": "earmarked-reviewer3",
+      "signer_address": "g14ea90sqtuyxmrl0ekzcnyhm8dm69s220c8yct9",
+      "args": [
+        "6",
+        "stipends",
+        "2"
+      ],
+      "send": null,
+      "simulated": false,
+      "status": "ok",
+      "tx_hash": "0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84",
+      "tx_hash_base64": "95y/euYOFpDrL7xTtRfFgoW7BX7nJ3jRrS4ah9CT2oQ=",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84",
+      "block_height": 1704970,
+      "gas_wanted": 14763000,
+      "gas_used": 11356012,
+      "return_data": "(\"active\" string)",
+      "error": null,
+      "timestamp": "2026-12-08T05:02:24Z"
+    },
+    {
+      "id": "stipends_judges.stipends.sim_early_pay_due_2",
+      "program": "stipends_showcase",
+      "module": "stipends",
+      "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+      "function": "PayDue",
+      "signer_role": "keeper",
+      "signer_key": "earmarked-keeper",
+      "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+      "args": [
+        "6",
+        "stipends",
+        "2"
+      ],
+      "send": null,
+      "simulated": true,
+      "status": "expected_error",
+      "expected_error": "payment is not due yet",
+      "tx_hash": null,
+      "tx_hash_base64": null,
+      "tx_url": null,
+      "block_height": 1704970,
+      "gas_wanted": 60000000,
+      "gas_used": 5804912,
+      "return_data": "",
+      "error": "payment is not due yet",
+      "timestamp": "2026-12-08T05:02:27Z"
     }
   ],
   "assertions": {
@@ -4836,6 +5612,447 @@
           "active_reservations": 2
         }
       }
+    },
+    "govdao_return": {
+      "passed": true,
+      "checks": [
+        {
+          "name": "GovDAO treasury balance delta",
+          "ok": true,
+          "actual": 150000,
+          "expected": 150000
+        },
+        {
+          "name": "GovDAO treasury Render shows ugnot balance",
+          "ok": true,
+          "actual": true,
+          "expected": true
+        },
+        {
+          "name": "Fund status",
+          "ok": true,
+          "actual": "closed",
+          "expected": "closed"
+        },
+        {
+          "name": "Balance.Funded",
+          "ok": true,
+          "actual": 300000,
+          "expected": 300000
+        },
+        {
+          "name": "Balance.Available",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "Balance.Reserved",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "Balance.Claimable",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "Balance.Paid",
+          "ok": true,
+          "actual": 300000,
+          "expected": 300000
+        },
+        {
+          "name": "Earmark.Funded",
+          "ok": true,
+          "actual": 200000,
+          "expected": 200000
+        },
+        {
+          "name": "Earmark.Refunded",
+          "ok": true,
+          "actual": 150000,
+          "expected": 150000
+        },
+        {
+          "name": "Earmark.Contributed",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "General.Refunded",
+          "ok": true,
+          "actual": 100000,
+          "expected": 100000
+        },
+        {
+          "name": "GetDeposit.Contributed",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "GetDeposit.Redeemed",
+          "ok": true,
+          "actual": 150000,
+          "expected": 150000
+        },
+        {
+          "name": "GetDeposit.Waiting",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "GetDeposit.State",
+          "ok": true,
+          "actual": "refund",
+          "expected": "refund"
+        }
+      ],
+      "get_program": {
+        "ID": 5,
+        "Title": "GovDAO Return Proof",
+        "Sponsor": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+        "PendingSponsor": "",
+        "Status": "closed",
+        "Asset": "ugnot",
+        "AssetSymbol": "ugnot",
+        "AssetDecimals": 6,
+        "ReserveFloor": 0,
+        "GovDelay": 0,
+        "PendingFloor": 0,
+        "PendingFloorETA": 0,
+        "CurrentHeight": 1703895,
+        "StartHeight": 1703885,
+        "IssueEndHeight": 1708885,
+        "IssueClosedHeight": 1703892,
+        "IssueBlocks": 5000,
+        "PeriodBlocks": 1000,
+        "MaxHoldBlocks": 500,
+        "CurrentPeriod": 0,
+        "ClosedHeight": 1703893,
+        "ClosedPeriod": 0,
+        "Pruned": false,
+        "ActiveReservations": 0,
+        "Balance": {
+          "Funded": 300000,
+          "Available": 0,
+          "Reserved": 0,
+          "Claimable": 0,
+          "Paid": 300000
+        },
+        "Policies": [
+          {
+            "Lane": "ops",
+            "Path": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6",
+            "Address": "g1yfya9ptvz5w9z60lxfy2sp5jq4yxsynxl22p0d",
+            "PeriodCap": 500000,
+            "ItemCap": 500000,
+            "CanBreachFloor": false,
+            "Registered": true,
+            "Used": 50000,
+            "PendingPeriodCap": 0,
+            "PendingItemCap": 0,
+            "PendingCapsETA": 0,
+            "Frozen": false,
+            "PendingUnfreezeETA": 0,
+            "Retired": false,
+            "Earmark": {
+              "Earmark": "ops",
+              "Balance": {
+                "Funded": 200000,
+                "Available": 0,
+                "Reserved": 0,
+                "Claimable": 0,
+                "Paid": 200000
+              },
+              "Contributed": 0,
+              "Donors": 0,
+              "Refunded": 150000,
+              "Lapsed": 0,
+              "Redeemable": false
+            }
+          }
+        ],
+        "General": {
+          "Earmark": "",
+          "Balance": {
+            "Funded": 100000,
+            "Available": 0,
+            "Reserved": 0,
+            "Claimable": 0,
+            "Paid": 100000
+          },
+          "Contributed": 0,
+          "Donors": 0,
+          "Refunded": 100000,
+          "Lapsed": 0,
+          "Redeemable": false
+        },
+        "PendingPolicies": [],
+        "UnpaidClaims": 0
+      },
+      "get_deposit": {
+        "Address": "g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4",
+        "Subpath": "5/ops.lane/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+        "Asset": "ugnot",
+        "Waiting": 0,
+        "State": "refund",
+        "Reason": "the fund no longer accepts deposits",
+        "Contributed": 0,
+        "Redeemed": 150000,
+        "Redeemable": false
+      }
+    },
+    "stipends_showcase": {
+      "passed": true,
+      "checks": [
+        {
+          "name": "Fund status",
+          "ok": true,
+          "actual": "active",
+          "expected": "active"
+        },
+        {
+          "name": "Balance.Funded",
+          "ok": true,
+          "actual": 150000,
+          "expected": 150000
+        },
+        {
+          "name": "Balance.Paid",
+          "ok": true,
+          "actual": 20000,
+          "expected": 20000
+        },
+        {
+          "name": "Balance.Available",
+          "ok": true,
+          "actual": 130000,
+          "expected": 130000
+        },
+        {
+          "name": "Balance.Reserved",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "Balance.Claimable",
+          "ok": true,
+          "actual": 0,
+          "expected": 0
+        },
+        {
+          "name": "Config.Quorum",
+          "ok": true,
+          "actual": 2,
+          "expected": 2
+        },
+        {
+          "name": "Schedule #1 Status",
+          "ok": true,
+          "actual": "active",
+          "expected": "active"
+        },
+        {
+          "name": "Schedule #1 Recipient",
+          "ok": true,
+          "actual": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+          "expected": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8"
+        },
+        {
+          "name": "Schedule #1 Amount",
+          "ok": true,
+          "actual": 20000,
+          "expected": 20000
+        },
+        {
+          "name": "Schedule #1 EveryBlocks",
+          "ok": true,
+          "actual": 30,
+          "expected": 30
+        },
+        {
+          "name": "Schedule #1 TotalPayments",
+          "ok": true,
+          "actual": 3,
+          "expected": 3
+        },
+        {
+          "name": "Schedule #1 PaidCount",
+          "ok": true,
+          "actual": 1,
+          "expected": 1
+        },
+        {
+          "name": "Schedule #1 PaidItems",
+          "ok": true,
+          "actual": [
+            1
+          ],
+          "expected": [
+            1
+          ]
+        },
+        {
+          "name": "Reservation #1 Status",
+          "ok": true,
+          "actual": "approved",
+          "expected": "approved"
+        },
+        {
+          "name": "Reservation #1 Paid",
+          "ok": true,
+          "actual": true,
+          "expected": true
+        },
+        {
+          "name": "Reservation #1 Amount",
+          "ok": true,
+          "actual": 20000,
+          "expected": 20000
+        },
+        {
+          "name": "Team page renders",
+          "ok": true,
+          "actual": true,
+          "expected": true
+        },
+        {
+          "name": "Schedule page renders",
+          "ok": true,
+          "actual": true,
+          "expected": true
+        }
+      ],
+      "get_program": {
+        "ID": 6,
+        "Title": "Contributor Stipends",
+        "Sponsor": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+        "PendingSponsor": "",
+        "Status": "active",
+        "Asset": "ugnot",
+        "AssetSymbol": "ugnot",
+        "AssetDecimals": 6,
+        "ReserveFloor": 20000,
+        "GovDelay": 10,
+        "PendingFloor": 0,
+        "PendingFloorETA": 0,
+        "CurrentHeight": 1704177,
+        "StartHeight": 1704141,
+        "IssueEndHeight": 4704141,
+        "IssueClosedHeight": 0,
+        "IssueBlocks": 3000000,
+        "PeriodBlocks": 1000000,
+        "MaxHoldBlocks": 1000000,
+        "CurrentPeriod": 0,
+        "ClosedHeight": 0,
+        "ClosedPeriod": 0,
+        "Pruned": false,
+        "ActiveReservations": 0,
+        "Balance": {
+          "Funded": 150000,
+          "Available": 130000,
+          "Reserved": 0,
+          "Claimable": 0,
+          "Paid": 20000
+        },
+        "Policies": [
+          {
+            "Lane": "stipends",
+            "Path": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+            "Address": "g1x6095vdh73f22gurzasal7jzuw8h6rvjgagqld",
+            "PeriodCap": 100000,
+            "ItemCap": 50000,
+            "CanBreachFloor": false,
+            "Registered": true,
+            "Used": 20000,
+            "PendingPeriodCap": 0,
+            "PendingItemCap": 0,
+            "PendingCapsETA": 0,
+            "Frozen": false,
+            "PendingUnfreezeETA": 0,
+            "Retired": false,
+            "Earmark": {
+              "Earmark": "stipends",
+              "Balance": {
+                "Funded": 0,
+                "Available": 0,
+                "Reserved": 0,
+                "Claimable": 0,
+                "Paid": 0
+              },
+              "Contributed": 0,
+              "Donors": 0,
+              "Refunded": 0,
+              "Lapsed": 0,
+              "Redeemable": false
+            }
+          }
+        ],
+        "General": {
+          "Earmark": "",
+          "Balance": {
+            "Funded": 150000,
+            "Available": 130000,
+            "Reserved": 0,
+            "Claimable": 0,
+            "Paid": 20000
+          },
+          "Contributed": 150000,
+          "Donors": 1,
+          "Refunded": 0,
+          "Lapsed": 0,
+          "Redeemable": false
+        },
+        "PendingPolicies": [],
+        "UnpaidClaims": 0
+      },
+      "get_config": {
+        "Lane": "stipends",
+        "Approvers": [
+          "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54",
+          "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+          "g14ea90sqtuyxmrl0ekzcnyhm8dm69s220c8yct9"
+        ],
+        "Quorum": 2
+      },
+      "get_schedule": {
+        "Pruned": false,
+        "ID": 1,
+        "Proposer": "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54",
+        "Recipient": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+        "Amount": 20000,
+        "EveryBlocks": 30,
+        "TotalPayments": 3,
+        "PaidCount": 1,
+        "ApprovedHeight": 1704144,
+        "NextDueHeight": 1704204,
+        "DueNow": false,
+        "Status": "active",
+        "Memo": "Monthly contributor stipend",
+        "Votes": [
+          "approved",
+          "approved",
+          ""
+        ],
+        "Voters": [
+          "g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54",
+          "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+          ""
+        ],
+        "StoppedBy": "",
+        "StopReason": "",
+        "LastItemID": 1,
+        "PaidItems": [
+          1
+        ]
+      }
     }
   },
   "urls": {
@@ -4907,6 +6124,21 @@
       "deposit_fund": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:4",
       "deposit_docs_donor": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq",
       "check_docs_item_cap": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:4/check/docs/150000"
+    },
+    "govdao_return": {
+      "program": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5",
+      "earmark": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5/earmark/ops",
+      "expense_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6:5/ops/1",
+      "deposit_govdao": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+      "govdao_treasury_onyx": "https://onyx.testnets.gno.land/r/gov/dao/treasury/v0",
+      "govdao_treasury_mainnet": "https://gno.land/r/gov/dao/treasury/v0"
+    },
+    "stipends_showcase": {
+      "program": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6",
+      "stipends_team": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends",
+      "stipends_schedule_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/1",
+      "stipends_source": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6$source",
+      "treasury_item_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6/stipends/1"
     }
   },
   "budget_package": "gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4",
@@ -4928,6 +6160,15 @@
       "subpath": "4/docs.lane/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq",
       "address": "g16lz5yaeyc4w8sewutc72qnuhkz589ex9rdff2h",
       "gnoweb": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq"
+    },
+    "5/ops/govdao_treasury": {
+      "fund": 5,
+      "earmark": "ops",
+      "refund_to": "g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+      "refund_role": "govdao_treasury",
+      "subpath": "5/ops.lane/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+      "address": "g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4",
+      "gnoweb": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t"
     }
   },
   "agent_records": {
@@ -5100,5 +6341,424 @@
         "tx_hash": "0x148260fe9b8208a5a347fb4b3e6e0734202fc80550c7e547e2afbadc13d804c5"
       }
     ]
+  },
+  "govdao_return": {
+    "govdao_balance_before_ugnot": 0,
+    "govdao_render_before": "## Coins Banker\n### Address\ng19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t\n\n### Balances\nNo balances found.\n\n### History\nNo payments sent yet.\n\n## GRC20 Banker\n### Address\ng19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t\n\n### Balances\nNo balances found.\n\n### History\nNo payments sent yet.",
+    "fund_id": 5,
+    "title": "GovDAO Return Proof",
+    "lane": "ops",
+    "govdao_treasury_pkg": "gno.land/r/gov/dao/treasury/v0",
+    "govdao_treasury_address": "g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+    "deposit_address": "g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4",
+    "deposit_subpath": "5/ops.lane/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+    "open_general_ugnot": 100000,
+    "allocated_ugnot": 200000,
+    "spent_ugnot": 50000,
+    "returned_ugnot": 150000,
+    "govdao_balance_after_ugnot": 150000,
+    "govdao_balance_delta_ugnot": 150000,
+    "govdao_render_after": "## Coins Banker\n### Address\ng19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t\n\n### Balances\n| Denom | Amount |\n| --- | --- |\n| ugnot | 150000 |\n### History\nNo payments sent yet.\n\n## GRC20 Banker\n### Address\ng19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t\n\n### Balances\nNo balances found.\n\n### History\nNo payments sent yet.",
+    "transactions": {
+      "create": {
+        "step_id": "govdao_return.create",
+        "block_height": 1703882,
+        "tx_hash": "0x5f60b5a3c6c8defc2eec797e5bdb45ccfd894042b5992de35447e844b4704f59",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x5f60b5a3c6c8defc2eec797e5bdb45ccfd894042b5992de35447e844b4704f59"
+      },
+      "add_policy": {
+        "step_id": "govdao_return.add_policy.ops",
+        "block_height": 1703883,
+        "tx_hash": "0xe193dbdda307ed32af41cc861d8e6f7ec8008908b6c0b3aa739ddbf511f61afa",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xe193dbdda307ed32af41cc861d8e6f7ec8008908b6c0b3aa739ddbf511f61afa"
+      },
+      "configure": {
+        "step_id": "govdao_return.configure.ops",
+        "block_height": 1703884,
+        "tx_hash": "0xa5a8cc8bc6abb1861d3d3e14799cbced95b29046104f0254bff5ebbde444ea45",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xa5a8cc8bc6abb1861d3d3e14799cbced95b29046104f0254bff5ebbde444ea45"
+      },
+      "open": {
+        "step_id": "govdao_return.open",
+        "block_height": 1703885,
+        "tx_hash": "0x2de582741bd385495c4e8471f3f7552fc31a77b089c11a22bcb788ee5517f74f",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x2de582741bd385495c4e8471f3f7552fc31a77b089c11a22bcb788ee5517f74f"
+      },
+      "deposit_bank_send": {
+        "step_id": "govdao_return.deposit.bank_send",
+        "block_height": 1703886,
+        "tx_hash": "0x9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701"
+      },
+      "deposit_sweep": {
+        "step_id": "govdao_return.deposit.sweep",
+        "block_height": 1703887,
+        "tx_hash": "0x52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf"
+      },
+      "submit_expense": {
+        "step_id": "govdao_return.ops.submit_1",
+        "block_height": 1703888,
+        "tx_hash": "0xb26773c2c5e58334c74947840554b3af47e14090b63787c3de004edc22906b56",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xb26773c2c5e58334c74947840554b3af47e14090b63787c3de004edc22906b56"
+      },
+      "decide_expense": {
+        "step_id": "govdao_return.ops.decide_1",
+        "block_height": 1703890,
+        "tx_hash": "0x5dee5c71dea468c85d3b9bc144949f0be9fe2a285994be66382a9e1f645dcdbf",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x5dee5c71dea468c85d3b9bc144949f0be9fe2a285994be66382a9e1f645dcdbf"
+      },
+      "withdraw_expense": {
+        "step_id": "govdao_return.ops.withdraw_1",
+        "block_height": 1703891,
+        "tx_hash": "0x34f2cf770a53fd92e1a3309389f5d93a7d9c213071652bb796f787939c0e81ef",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x34f2cf770a53fd92e1a3309389f5d93a7d9c213071652bb796f787939c0e81ef"
+      },
+      "close_issuance": {
+        "step_id": "govdao_return.close_issuance",
+        "block_height": 1703892,
+        "tx_hash": "0x8bff7c13982a0cd1a9b83ab535d2f02d4bb82c65d8f1bd7ea7b54e8df2b4f0af",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x8bff7c13982a0cd1a9b83ab535d2f02d4bb82c65d8f1bd7ea7b54e8df2b4f0af"
+      },
+      "finalize_close": {
+        "step_id": "govdao_return.finalize_close",
+        "block_height": 1703893,
+        "tx_hash": "0xca142d76eb83bf927df76b7c5406a1091e7149b9e8aa3e9a25685ff0be127ce1",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xca142d76eb83bf927df76b7c5406a1091e7149b9e8aa3e9a25685ff0be127ce1"
+      },
+      "deposit_return": {
+        "step_id": "govdao_return.deposit.return",
+        "block_height": 1703894,
+        "tx_hash": "0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b"
+      },
+      "sponsor_redeem": {
+        "step_id": "govdao_return.sponsor.redeem",
+        "block_height": 1703895,
+        "tx_hash": "0x03648bff065ca022418ddb3ce5b82ef2a4146506d1f8489e7e90e282b5a775ad",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x03648bff065ca022418ddb3ce5b82ef2a4146506d1f8489e7e90e282b5a775ad"
+      }
+    },
+    "urls": {
+      "program": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5",
+      "earmark": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5/earmark/ops",
+      "expense_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6:5/ops/1",
+      "deposit_govdao": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t",
+      "govdao_treasury_onyx": "https://onyx.testnets.gno.land/r/gov/dao/treasury/v0",
+      "govdao_treasury_mainnet": "https://gno.land/r/gov/dao/treasury/v0"
+    },
+    "verified_at_height": 1703895,
+    "timestamp": "2026-12-08T03:54:02Z"
+  },
+  "stipends_showcase": {
+    "fund_id": 6,
+    "title": "Contributor Stipends",
+    "lane": "stipends",
+    "stipends_pkg": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+    "reserve_floor_ugnot": 20000,
+    "open_general_ugnot": 150000,
+    "recipient": "g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8",
+    "amount_per_payment_ugnot": 20000,
+    "every_blocks": 30,
+    "total_payments": 3,
+    "paid_count": 1,
+    "next_due_height": 1704204,
+    "schedule_status": "active",
+    "transactions": {
+      "create": {
+        "step_id": "stipends_showcase.create",
+        "status": "ok",
+        "block_height": 1704137,
+        "tx_hash": "0x9b39a83eab919916574b60268c842e68624057ff8bfb1af377dad367389be1a7",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9b39a83eab919916574b60268c842e68624057ff8bfb1af377dad367389be1a7",
+        "error": null
+      },
+      "add_policy": {
+        "step_id": "stipends_showcase.add_policy.stipends",
+        "status": "ok",
+        "block_height": 1704139,
+        "tx_hash": "0x45852f1f70c5b1316ed6f25fd95348e369e987666bafa487b330ca7b647f3070",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x45852f1f70c5b1316ed6f25fd95348e369e987666bafa487b330ca7b647f3070",
+        "error": null
+      },
+      "configure": {
+        "step_id": "stipends_showcase.configure.stipends",
+        "status": "ok",
+        "block_height": 1704140,
+        "tx_hash": "0x9f1860c20de0eff4112562e2c58f5c4de57423c2e5f2d81500412159b2ae8df4",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x9f1860c20de0eff4112562e2c58f5c4de57423c2e5f2d81500412159b2ae8df4",
+        "error": null
+      },
+      "open": {
+        "step_id": "stipends_showcase.open",
+        "status": "ok",
+        "block_height": 1704141,
+        "tx_hash": "0x523f11f7b171dc0858ba16e2969e08cf8ab8949126021cc259873ddd94a7de30",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x523f11f7b171dc0858ba16e2969e08cf8ab8949126021cc259873ddd94a7de30",
+        "error": null
+      },
+      "propose_schedule": {
+        "step_id": "stipends_showcase.stipends.propose_1",
+        "status": "ok",
+        "block_height": 1704142,
+        "tx_hash": "0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b",
+        "error": null
+      },
+      "approve_reviewer1": {
+        "step_id": "stipends_showcase.stipends.approve_1_reviewer1",
+        "status": "ok",
+        "block_height": 1704143,
+        "tx_hash": "0x072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c",
+        "error": null
+      },
+      "approve_reviewer2": {
+        "step_id": "stipends_showcase.stipends.approve_1_reviewer2",
+        "status": "ok",
+        "block_height": 1704144,
+        "tx_hash": "0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e",
+        "error": null
+      },
+      "sim_early_pay_due": {
+        "step_id": "stipends_showcase.stipends.sim_early_pay_due",
+        "status": "expected_error",
+        "block_height": 1704144,
+        "tx_hash": null,
+        "tx_url": null,
+        "error": "payment is not due yet"
+      },
+      "pay_due_1": {
+        "step_id": "stipends_showcase.stipends.pay_due_1",
+        "status": "ok",
+        "block_height": 1704176,
+        "tx_hash": "0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f",
+        "error": null
+      },
+      "withdraw_1": {
+        "step_id": "stipends_showcase.stipends.withdraw_1",
+        "status": "ok",
+        "block_height": 1704177,
+        "tx_hash": "0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c",
+        "error": null
+      }
+    },
+    "urls": {
+      "program": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6",
+      "stipends_team": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends",
+      "stipends_schedule_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/1",
+      "stipends_source": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6$source",
+      "treasury_item_1": "https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6/stipends/1"
+    },
+    "verified_at_height": 1704177,
+    "timestamp": "2026-12-08T04:11:50Z"
+  },
+  "wizard_batch": {
+    "fund_id": 7,
+    "title": "Gnome Tavern Prize Pool (wizard)",
+    "template": "hackathon-prize-pool",
+    "sponsor": "g1m84csy3j080nkjsfyn87m6ta0d9gwhur6l8wxp",
+    "messages": [
+      "CreateProgram",
+      "AddPolicy",
+      "AddPolicy",
+      "Configure",
+      "Configure",
+      "Open"
+    ],
+    "open_general_ugnot": 500000,
+    "gov_delay_blocks": 23352,
+    "teams": [
+      {
+        "lane": "applications",
+        "policy": "open_grants/v6",
+        "period_cap": 5000000,
+        "item_cap": 1000000,
+        "reviewers": [
+          "reviewer1",
+          "reviewer2",
+          "reviewer3"
+        ],
+        "quorum": 2,
+        "max_open": 25
+      },
+      {
+        "lane": "milestones",
+        "policy": "maintenance/v6",
+        "period_cap": 10000000,
+        "item_cap": 5000000,
+        "coordinator": "coordinator",
+        "reviewers": [
+          "reviewer1",
+          "reviewer2",
+          "reviewer3"
+        ],
+        "quorum": 2
+      }
+    ],
+    "transaction": {
+      "step_id": "wizard_batch.setup",
+      "status": "ok",
+      "block_height": 1704319,
+      "tx_hash": "0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a",
+      "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a",
+      "gas_used": 64704295,
+      "error": null
+    },
+    "events": [
+      "ProgramCreated",
+      "PolicyAdded",
+      "PolicyAdded",
+      "PolicyRegistered",
+      "OpenGrantsConfigured",
+      "PolicyRegistered",
+      "MaintenanceConfigured",
+      "ProgramOpened"
+    ],
+    "verified_state": {
+      "status": "active",
+      "funded": 500000,
+      "available": 500000,
+      "registered_teams": 2
+    }
+  },
+  "stipends_judges": {
+    "fund_id": 6,
+    "lane": "stipends",
+    "schedule_id": 2,
+    "recipient": "g1vczd3m2zx3jrcgp3qt96aclg949htu56gxk54w",
+    "amount_per_payment": 500,
+    "every_blocks": 5838,
+    "payments": 60,
+    "memo": "Community moderator stipend",
+    "approved_height": 1704970,
+    "first_due_height": 1710808,
+    "transactions": {
+      "propose": {
+        "id": "stipends_judges.stipends.propose_2",
+        "program": "stipends_showcase",
+        "module": "stipends",
+        "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+        "function": "ProposeSchedule",
+        "signer_role": "reviewer2",
+        "signer_key": "earmarked-reviewer2",
+        "signer_address": "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+        "args": [
+          "6",
+          "stipends",
+          "g1vczd3m2zx3jrcgp3qt96aclg949htu56gxk54w",
+          "500",
+          "5838",
+          "60",
+          "Community moderator stipend"
+        ],
+        "send": null,
+        "simulated": false,
+        "status": "ok",
+        "tx_hash": "0xf2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910",
+        "tx_hash_base64": "8nl9yBT/8lozI9tNHhnX5nm0bliJOxH4XjA0wlh0mRA=",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xf2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910",
+        "block_height": 1704967,
+        "gas_wanted": 25680000,
+        "gas_used": 19753386,
+        "return_data": "(2 int64)",
+        "error": null,
+        "timestamp": "2026-12-08T05:02:10Z"
+      },
+      "approve_reviewer2": {
+        "id": "stipends_judges.stipends.approve_2_reviewer2",
+        "program": "stipends_showcase",
+        "module": "stipends",
+        "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+        "function": "ApproveSchedule",
+        "signer_role": "reviewer2",
+        "signer_key": "earmarked-reviewer2",
+        "signer_address": "g1dvd0wlj3usx9xqzejzu6kamj70g76qjcyx6fj4",
+        "args": [
+          "6",
+          "stipends",
+          "2"
+        ],
+        "send": null,
+        "simulated": false,
+        "status": "ok",
+        "tx_hash": "0x67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a",
+        "tx_hash_base64": "ZwIAM60sa+52SheoY8oSx3pv3SMorqfXEfhh3+PfPyo=",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0x67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a",
+        "block_height": 1704968,
+        "gas_wanted": 14495000,
+        "gas_used": 11149897,
+        "return_data": "(\"pending\" string)",
+        "error": null,
+        "timestamp": "2026-12-08T05:02:17Z"
+      },
+      "approve_reviewer3": {
+        "id": "stipends_judges.stipends.approve_2_reviewer3",
+        "program": "stipends_showcase",
+        "module": "stipends",
+        "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+        "function": "ApproveSchedule",
+        "signer_role": "reviewer3",
+        "signer_key": "earmarked-reviewer3",
+        "signer_address": "g14ea90sqtuyxmrl0ekzcnyhm8dm69s220c8yct9",
+        "args": [
+          "6",
+          "stipends",
+          "2"
+        ],
+        "send": null,
+        "simulated": false,
+        "status": "ok",
+        "tx_hash": "0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84",
+        "tx_hash_base64": "95y/euYOFpDrL7xTtRfFgoW7BX7nJ3jRrS4ah9CT2oQ=",
+        "tx_url": "https://rpc.onyx.testnets.gno.land/tx?hash=0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84",
+        "block_height": 1704970,
+        "gas_wanted": 14763000,
+        "gas_used": 11356012,
+        "return_data": "(\"active\" string)",
+        "error": null,
+        "timestamp": "2026-12-08T05:02:24Z"
+      },
+      "sim_early_pay_due": {
+        "id": "stipends_judges.stipends.sim_early_pay_due_2",
+        "program": "stipends_showcase",
+        "module": "stipends",
+        "pkgpath": "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6",
+        "function": "PayDue",
+        "signer_role": "keeper",
+        "signer_key": "earmarked-keeper",
+        "signer_address": "g1a2f0h85cgkgraksfh5m62frdr6g7xdcs2pf62c",
+        "args": [
+          "6",
+          "stipends",
+          "2"
+        ],
+        "send": null,
+        "simulated": true,
+        "status": "expected_error",
+        "expected_error": "payment is not due yet",
+        "tx_hash": null,
+        "tx_hash_base64": null,
+        "tx_url": null,
+        "block_height": 1704970,
+        "gas_wanted": 60000000,
+        "gas_used": 5804912,
+        "return_data": "",
+        "error": "payment is not due yet",
+        "timestamp": "2026-12-08T05:02:27Z"
+      }
+    },
+    "assertions": {
+      "status_active": true,
+      "recipient_payee2": true,
+      "amount": true,
+      "every_blocks": true,
+      "total_payments": true,
+      "paid_count_zero": true,
+      "first_due": true
+    }
   }
 }

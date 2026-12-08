@@ -29,6 +29,7 @@ Release 6 keeps every release 5 rule and adds:
 | Escalation v6 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/escalation/v6$source) | [1,690,104](https://rpc.onyx.testnets.gno.land/tx?hash=0xa59a90441836720acd2188dfb0c1bc6299bd4fb9b369bbbc6ebeec50e6d5d286) |
 | Deposit v6 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6$source) | [1,690,116](https://rpc.onyx.testnets.gno.land/tx?hash=0x6eadf19aed081a88504e8be5ef176430835604698886eafa6b68060aebe0ed8e) |
 | Open Grants v6 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6$source) | [1,693,399](https://rpc.onyx.testnets.gno.land/tx?hash=0xaef25c7580d4c74de39d6dc825df257d8f2744d3f069d3738cec410ce173d077) |
+| Stipends v6 | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6$source) | [1,704,125](https://rpc.onyx.testnets.gno.land/tx?hash=0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a) |
 | Custom Policy v6 (Example) | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/custom_policy/v6$source) | [1,690,260](https://rpc.onyx.testnets.gno.land/tx?hash=0xa32d5d3fb4f67c860764b6bb2767f9cdb5752ff2ad8c402c955df39f9f852811) |
 | DAO Sponsor v6 (Example) | [Source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/dao_sponsor/v6$source) | [1,690,270](https://rpc.onyx.testnets.gno.land/tx?hash=0x9efe17d77f3a50221fa15d06c59049efa43c714eeec66bc4a42effc1a08ef0d2) |
 
@@ -43,6 +44,9 @@ python3 scripts/onyx_release6.py deploy          # 9 packages in dependency orde
 python3 scripts/onyx_release6.py showcase        # Fund #1 (settled, with a deposit address) and Fund #2
 python3 scripts/onyx_release6.py live-showcase   # Fund #3, with the agent's session key
 python3 scripts/onyx_release6.py grants          # Fund #4, the open micro-grants pool
+python3 scripts/onyx_release6.py govdao-return   # Fund #5, return proof into GovDAO treasury/v0
+python3 scripts/onyx_release6.py stipends-showcase  # Fund #6, recurring stipends on stipends/v6
+python3 scripts/onyx_release6.py stipends-judges     # Fund #6 Schedule #2, a payment due every ~6 hours for visitors
 python3 scripts/onyx_release6.py verify          # read-only page and refusal checks
 ```
 
@@ -147,6 +151,59 @@ An open grants fund: `ID = 4`, no reserve floor, two `open_grants/v6` teams (`do
 | `tooling` #1: `applicant2` applies (80k) → `reviewer1` approves; a second open application is refused in simulation | [1,693,428](https://rpc.onyx.testnets.gno.land/tx?hash=0x75095ffb8af08df3a5a81293216adf184239c0fbc573fc2d4723f4140107ddf3) · [1,693,429](https://rpc.onyx.testnets.gno.land/tx?hash=0xbc0c05c3cdb66e24a2245722bef3d3535d0414fca7f60ecdf8d500e91f3d2e86) · simulated at block 1,693,429 |
 | `tooling` #2: `reviewer3` applies (20k); their own approval is refused in simulation | [1,693,431](https://rpc.onyx.testnets.gno.land/tx?hash=0x9a64f2c2fabf2c48d730c09b7443d65bb0c8a6d43559735a452679e34897ecd4) · simulated at block 1,693,431 |
 
+### Release 6 · Fund #5 · GovDAO treasury return proof (`GovDAO Return Proof`)
+
+Proves the return leg from an Earmarked deposit address straight back into Gno.land's live GovDAO treasury realm (`gno.land/r/gov/dao/treasury/v0`, address `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`, live on [Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0) and [mainnet](https://gno.land/r/gov/dao/treasury/v0)). Run on **8 December 2026** between blocks **1,703,882** and **1,703,895**; 16 of 16 assertions passed and full evidence is under `govdao_return` in [`docs/evidence/release-6.json`](evidence/release-6.json).
+
+- **Scope of the Onyx proof:** Only GovDAO members can create and pass proposals on chain, so a passed GovDAO vote was not run on Onyx (the full proposal, vote, execution and return path is tested locally in [`examples/govdao_funding/propose_test.gno`](../examples/govdao_funding/propose_test.gno)). On Onyx, a showcase account funded the deposit address with a plain `bank/send`, proving the sweep, partial spend, close and return leg into the real GovDAO treasury realm.
+- **Setup:** `ID = 5`, `ugnot`, `reserveFloor = 0`, `govDelay = 0`, one `reimbursements/v6` team (`ops`, caps 500,000). Sponsor opened general with **100,000 ugnot**.
+- **Deposit address for GovDAO:** `g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4` (`Subpath = 5/ops.lane/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`), verified against `deposit/v6.DepositAddress`. Before the return, `bank/balances/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t` was **0 ugnot**.
+- **Flow:** **200,000 ugnot** sent via `bank/send` → keeper calls `Sweep` → `ops` spends **50,000 ugnot** under dual control (`clerk` submits, `finance` approves, `payee1` withdraws) → sponsor closes and keeper finalizes → keeper calls `deposit.Return`, forwarding **150,000 ugnot** straight to `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t` → sponsor redeems **100,000 ugnot** from general. Final balance: **300,000 ugnot funded, 300,000 paid, 0 remaining**.
+- **GovDAO treasury after:** `bank/balances/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t` rose from **0** to **150,000 ugnot** (+150,000), and `vm/qrender gno.land/r/gov/dao/treasury/v0:` displays `| ugnot | 150000 |` under **Coins Banker**.
+- **Live gnoweb links:** [treasury/v6:5](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5) · [Ops earmark](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5/earmark/ops) · [Expense #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/reimbursements/v6:5/ops/1) · [GovDAO deposit address](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t) · [GovDAO treasury on Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0) · [GovDAO treasury on mainnet](https://gno.land/r/gov/dao/treasury/v0)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create Fund #5 (`ugnot`, no floor), add `ops` on `reimbursements/v6`, configure `clerk`/`finance`, open general (100k) | [1,703,882](https://rpc.onyx.testnets.gno.land/tx?hash=0x5f60b5a3c6c8defc2eec797e5bdb45ccfd894042b5992de35447e844b4704f59) · [1,703,883](https://rpc.onyx.testnets.gno.land/tx?hash=0xe193dbdda307ed32af41cc861d8e6f7ec8008908b6c0b3aa739ddbf511f61afa) · [1,703,884](https://rpc.onyx.testnets.gno.land/tx?hash=0xa5a8cc8bc6abb1861d3d3e14799cbced95b29046104f0254bff5ebbde444ea45) · [1,703,885](https://rpc.onyx.testnets.gno.land/tx?hash=0x2de582741bd385495c4e8471f3f7552fc31a77b089c11a22bcb788ee5517f74f) |
+| Plain `bank/send` of 200k to the GovDAO deposit address `g1x7puf9rvx78ycj6hyazqyqhh95yz8l6y5sk7a4` → keeper `Sweep` | [1,703,886](https://rpc.onyx.testnets.gno.land/tx?hash=0x9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701) · [1,703,887](https://rpc.onyx.testnets.gno.land/tx?hash=0x52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf) |
+| `ops` #1 (50k): `clerk` submits → `finance` approves → `payee1` withdraws | [1,703,888](https://rpc.onyx.testnets.gno.land/tx?hash=0xb26773c2c5e58334c74947840554b3af47e14090b63787c3de004edc22906b56) · [1,703,890](https://rpc.onyx.testnets.gno.land/tx?hash=0x5dee5c71dea468c85d3b9bc144949f0be9fe2a285994be66382a9e1f645dcdbf) · [1,703,891](https://rpc.onyx.testnets.gno.land/tx?hash=0x34f2cf770a53fd92e1a3309389f5d93a7d9c213071652bb796f787939c0e81ef) |
+| `CloseIssuance` → `FinalizeClose` → keeper `deposit.Return` (150k to `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`) → Sponsor `Redeem` (100k general) | [1,703,892](https://rpc.onyx.testnets.gno.land/tx?hash=0x8bff7c13982a0cd1a9b83ab535d2f02d4bb82c65d8f1bd7ea7b54e8df2b4f0af) · [1,703,893](https://rpc.onyx.testnets.gno.land/tx?hash=0xca142d76eb83bf927df76b7c5406a1091e7149b9e8aa3e9a25685ff0be127ce1) · [1,703,894](https://rpc.onyx.testnets.gno.land/tx?hash=0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b) · [1,703,895](https://rpc.onyx.testnets.gno.land/tx?hash=0x03648bff065ca022418ddb3ce5b82ef2a4146506d1f8489e7e90e282b5a775ad) |
+
+### Release 6 · Fund #6 · Contributor Stipends (`stipends/v6`)
+
+Proves that a new team rule plugs straight into the already-deployed `treasury/v6` with no change to the treasury. `stipends/v6` was deployed on **8 December 2026** at block [1,704,125](https://rpc.onyx.testnets.gno.land/tx?hash=0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a) and activated by GPAS in 41 s (`status = live`). Fund #6 ran between blocks **1,704,137** and **1,704,177**; 19 of 19 assertions passed and full evidence is under `stipends_showcase` in [`docs/evidence/release-6.json`](evidence/release-6.json).
+
+- **Setup:** `ID = 6`, `ugnot`, `reserveFloor = 20,000`, `govDelay = 10`, one `stipends/v6` team (`stipends`, period cap `100,000`, item cap `50,000`, 2-of-3 approvers `reviewer1`, `reviewer2`, `reviewer3`). Sponsor opened general with **150,000 ugnot**.
+- **Schedule #1:** `reviewer1` proposed **20,000 ugnot every 30 blocks for 3 payments** ("Monthly contributor stipend") to `payee1` (`g1wv9nlntnwn870wqmmcc9x59fu5hlpqrsnchzf8`). `reviewer1` and `reviewer2` approved it at block **1,704,144**, setting the first due block to **1,704,174**.
+- **Refusal in simulation:** `keeper` simulated `PayDue` at block **1,704,144** and was refused with `payment is not due yet`.
+- **Permissionless `PayDue` and `Withdraw`:** after block **1,704,174**, `keeper` (a third account) ran `PayDue` at block **1,704,176**, which reserved and approved treasury item `#1` in one call under the treasury's own caps and reserve floor. `payee1` withdrew **20,000 ugnot** at block **1,704,177**.
+- **Left active for judges:** Schedule #1 remains active with **2 of 3 payments remaining** (next due block **1,704,204**, catching up one installment per `PayDue` call). Final verified balance after payment #1: **150,000 ugnot funded, 130,000 available, 20,000 paid**.
+- **Schedule #2, a payment due every ~6 hours through judging:** `reviewer2` proposed **500 ugnot every 5,838 blocks (~6 hours) for 60 payments** ("Community moderator stipend") to `payee2` (`g1vczd3m2zx3jrcgp3qt96aclg949htu56gxk54w`); `reviewer2` and `reviewer3` approved it at block **1,704,970**, an early `PayDue` was refused in simulation (`payment is not due yet`), and the first payment comes due at block **1,710,808**. None of it is paid by us: about four payments come due each day, so any visitor can run one with any wallet, and the 60 payments (30,000 ugnot) stay inside the team's 100,000 period cap together with Schedule #1. Recorded by `python3 scripts/onyx_release6.py stipends-judges`; evidence under `stipends_judges` in [`docs/evidence/release-6.json`](evidence/release-6.json). [Schedule #2](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/2)
+- **Live gnoweb links:** [treasury/v6:6](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6) · [Stipends team](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) · [Schedule #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/1) · [Treasury item #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:6/stipends/1) · [Stipends source](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6$source)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Deploy `stipends/v6` (`gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6`) | [1,704,125](https://rpc.onyx.testnets.gno.land/tx?hash=0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a) |
+| Create Fund #6 (`ugnot`, 20k reserve floor, 10-block `govDelay`), add `stipends` team, configure 2-of-3 approvers, open general (150k) | [1,704,137](https://rpc.onyx.testnets.gno.land/tx?hash=0x9b39a83eab919916574b60268c842e68624057ff8bfb1af377dad367389be1a7) · [1,704,139](https://rpc.onyx.testnets.gno.land/tx?hash=0x45852f1f70c5b1316ed6f25fd95348e369e987666bafa487b330ca7b647f3070) · [1,704,140](https://rpc.onyx.testnets.gno.land/tx?hash=0x9f1860c20de0eff4112562e2c58f5c4de57423c2e5f2d81500412159b2ae8df4) · [1,704,141](https://rpc.onyx.testnets.gno.land/tx?hash=0x523f11f7b171dc0858ba16e2969e08cf8ab8949126021cc259873ddd94a7de30) |
+| Propose Schedule #1 (20k every 30 blocks, 3 payments to `payee1`) → `reviewer1` approves → `reviewer2` approves (quorum active, due block 1,704,174) | [1,704,142](https://rpc.onyx.testnets.gno.land/tx?hash=0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b) · [1,704,143](https://rpc.onyx.testnets.gno.land/tx?hash=0x072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c) · [1,704,144](https://rpc.onyx.testnets.gno.land/tx?hash=0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e) |
+| Simulated early `PayDue` refused (`payment is not due yet`) | Simulated at block 1,704,144 (no broadcast) |
+| Keeper runs permissionless `PayDue` (payment 1 of 3 → treasury item #1) → `payee1` withdraws 20k | [1,704,176](https://rpc.onyx.testnets.gno.land/tx?hash=0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f) · [1,704,177](https://rpc.onyx.testnets.gno.land/tx?hash=0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c) |
+| Propose Schedule #2 (500 every 5,838 blocks, 60 payments to `payee2`) → `reviewer2` approves → `reviewer3` approves (active, first due block 1,710,808) | [1,704,967](https://rpc.onyx.testnets.gno.land/tx?hash=0xf2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910) · [1,704,968](https://rpc.onyx.testnets.gno.land/tx?hash=0x67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a) · [1,704,970](https://rpc.onyx.testnets.gno.land/tx?hash=0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84) |
+
+### Release 6 · Fund #7 · One-signature setup (`Gnome Tavern Prize Pool (wizard)`)
+
+Proves the setup wizard's atomic batch on Onyx: one transaction from `sponsor` carried six messages (`CreateProgram`, two `AddPolicy`, two `Configure`, `Open`) and left a fully configured, open fund. Gno runs every message of a transaction or none of them, so a mistake in any step would have left no half-made fund behind. The wizard predicted the new fund's ID as `LatestProgramID() + 1` before signing.
+
+- **Template:** Hackathon prize pool, run on **8 December 2026** at block [1,704,319](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) (64,704,295 gas used).
+- **Fund:** `ID = 7`, `ugnot`, no reserve floor, a 1-day safety delay (`govDelay = 23,352` blocks), opened with **500,000 ugnot**.
+- **Teams:** `applications` on `open_grants/v6` (2 of 3 reviewers `reviewer1`, `reviewer2`, `reviewer3`; up to 25 open applications; 1,000,000 per request, 5,000,000 per period) and `milestones` on `maintenance/v6` (`coordinator` asks, 2 of the same 3 reviewers approve; 5,000,000 per request, 10,000,000 per period).
+- **Events in the one transaction:** `ProgramCreated` → `PolicyAdded` ×2 → `PolicyRegistered` + `OpenGrantsConfigured` → `PolicyRegistered` + `MaintenanceConfigured` → `ProgramOpened`.
+- **Live gnoweb links:** [treasury/v6:7](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:7) · [Applications committee](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:7/applications)
+
+| Action | Onyx block and transaction |
+| --- | ---: |
+| Create Fund #7, add and configure `applications` (open grants) and `milestones` (maintenance), open with 500k: six messages, one signature | [1,704,319](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
+
 ### Release 6 page checks
 
 `python3 scripts/onyx_release6.py verify` rendered these pages on Onyx at block 1,693,435 and re-ran the live `CheckSpend` refusals on Fund #3 (12 of 12 passed):
@@ -183,6 +240,7 @@ An open grants fund: `ID = 4`, no reserve floor, two `open_grants/v6` teams (`do
 | `contracts/escalation/escalation.gno` | `67b66030f15e6b373f3e5edbc923fcd9eebf1cbc0914d496b05c2ebde7d889b0` |
 | `contracts/deposit/deposit.gno` | `6fc622ed2ed74091a839cc41ce3756653dc599bd7dfd3789f2a2cb726e49823f` |
 | `contracts/open_grants/open_grants.gno` | `5530117deb7ff9add00dda4a087fea4914a13986e700197d48879f8ade3fbaa1` |
+| `contracts/stipends/stipends.gno` | `5206975c1dfac5426791d7c1e4722cc4338b5fe7c372229dc7872c994c0984cf` |
 | `examples/custom_policy/custom_policy.gno` | `3f78d3ea7143bf7e88402ed81fea4a3c8627bdd699284bdc5886f203a8f241be` |
 | `examples/dao_sponsor/dao_sponsor.gno` | `caec4ad6948bdb5e2752ab363f92d55fb4e95f1c23d9c960f0ec2078a78ee563` |
 

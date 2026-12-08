@@ -172,7 +172,7 @@ test('programAttention marks queued unfreeze, reserve floor, and pending policy 
     assert.equal(oItem?.yours, false)
   }
 
-  // At/after ETA (height 200 >= 200): amber and yours=true for any signed-in user (permissionless on v5)
+  // At/after ETA (height 200 >= 200): amber, anyone=true, and yours=false (permissionless keeper duty on v5)
   const readyOther = programAttention(makeV5Workspace('200'), v5Teams, roles, clerk)
   const readyAnon = programAttention(makeV5Workspace('200'), v5Teams, roles)
   for (const key of ['unfreeze:maintenance', 'floor', 'pending-policy:grants']) {
@@ -180,9 +180,11 @@ test('programAttention marks queued unfreeze, reserve floor, and pending policy 
     const aItem = readyAnon.find((a) => a.key === key)
     assert.ok(oItem, `expected ${key} when ready`)
     assert.equal(oItem.tone, 'amber')
-    assert.equal(oItem.yours, true)
+    assert.equal(oItem.yours, false)
+    assert.equal(oItem.anyone, true)
     assert.equal(aItem?.tone, 'amber')
     assert.equal(aItem?.yours, false)
+    assert.equal(aItem?.anyone, true)
   }
 
   // issuance_closed still shows queued unfreeze, but closed hides it
@@ -198,7 +200,8 @@ test('programAttention marks queued unfreeze, reserve floor, and pending policy 
   v4Ready.program.pendingFloorETA = '200'
   const v4Floor = programAttention(v4Ready, teams, roles, clerk).find((a) => a.key === 'floor')
   assert.equal(v4Floor?.tone, 'amber')
-  assert.equal(v4Floor?.yours, true)
+  assert.equal(v4Floor?.yours, false)
+  assert.equal(v4Floor?.anyone, true)
 
   const v3Ready = workspace(policies)
   v3Ready.height = '200'
@@ -249,7 +252,8 @@ test('an optimistic proposal past its review window is ready to finalize for any
   const settle = after.find((a) => a.key === 'settle:agent:3')
   assert.ok(settle)
   assert.equal(settle.tone, 'amber')
-  assert.equal(settle.yours, true)
+  assert.equal(settle.yours, false)
+  assert.equal(settle.anyone, true)
   assert.match(settle.title, /Agent proposal #3 is ready to finalize/)
   assert.equal(after.some((a) => a.key === 'decide:agent:3'), false)
 

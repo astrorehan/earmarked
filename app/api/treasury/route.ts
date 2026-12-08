@@ -16,6 +16,7 @@ import {
   resolvePeriodCap,
 } from '@/lib/budget'
 import { validateRefundAddress } from '@/lib/deposit'
+import { getWalletInbox } from '@/lib/inbox'
 import {
   checkPolicyAdapter,
   getActivity,
@@ -81,9 +82,16 @@ export async function GET(request: NextRequest) {
     }
     if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
     if (view === 'latest') return dynamicJson(await getLatestProgram(release))
-    if (view === 'balance' || view === 'wallet-programs') {
+    if (view === 'balance' || view === 'wallet-programs' || view === 'inbox') {
       if (!isAddress(address)) throw new OnyxError('Enter a valid wallet address.', 400)
       if (view === 'balance') return dynamicJson(await getWalletBalance(address))
+      if (view === 'inbox') {
+        const openProgramId = query.get('program') ?? undefined
+        if (openProgramId !== undefined && !isPositiveInt64(openProgramId)) {
+          throw new OnyxError('Enter a valid program ID.', 400)
+        }
+        return dynamicJson(await getWalletInbox(release, address, { openProgramId }))
+      }
       return dynamicJson(await getWalletPrograms(release, address, readCursor(query)))
     }
     if (view === 'directory') {

@@ -26,7 +26,26 @@ function withCors(response: Response): Response {
   })
 }
 
-function methodNotAllowed(): Response {
+function methodNotAllowed(request?: Request): Response {
+  const accept = request?.headers.get('accept') ?? ''
+  if (accept.includes('text/html')) {
+    return withCors(
+      new Response(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Earmarked MCP endpoint</title></head><body>' +
+          '<h1>Earmarked MCP endpoint</h1>' +
+          '<p>This URL is a stateless Model Context Protocol (MCP) endpoint for AI assistants. It accepts POST requests, reads Onyx state, and prepares unsigned calls (it never signs or broadcasts).</p>' +
+          '<p>To connect Claude, ChatGPT, Gemini, Cursor, VS Code, or Claude Code, see <a href="https://earmarked.space/ai">https://earmarked.space/ai</a>.</p>' +
+          '</body></html>',
+        {
+          status: 405,
+          headers: {
+            Allow: 'POST, OPTIONS',
+            'Content-Type': 'text/html; charset=utf-8',
+          },
+        },
+      ),
+    )
+  }
   return withCors(
     new Response(
       JSON.stringify({
@@ -34,7 +53,7 @@ function methodNotAllowed(): Response {
         error: {
           code: -32000,
           message:
-            'Method not allowed. This stateless MCP endpoint reads chain state and prepares unsigned calls (it never signs or broadcasts) and accepts POST requests.',
+            'Method not allowed. This stateless MCP endpoint reads chain state and prepares unsigned calls (it never signs or broadcasts) and accepts POST requests. Setup guide: https://earmarked.space/ai',
         },
         id: null,
       }),
@@ -53,8 +72,8 @@ export async function OPTIONS(): Promise<Response> {
   return new Response(null, { status: 204, headers: CORS_HEADERS })
 }
 
-export async function GET(): Promise<Response> {
-  return methodNotAllowed()
+export async function GET(request?: Request): Promise<Response> {
+  return methodNotAllowed(request)
 }
 
 export async function DELETE(): Promise<Response> {

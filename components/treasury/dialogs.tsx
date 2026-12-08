@@ -44,11 +44,13 @@ import {
   type WalletAccount,
 } from '@/lib/wallet'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
+import { actionStorageDepositHint } from '@/lib/storage-deposit'
 import { formatBlocksPreview, FUND_PRESETS, fundPresetValues, isCreateFundAction } from '@/lib/fund-presets'
 import { readTreasury, useTreasuryRead } from './read'
 import { DurationChips } from './duration-chips'
 import { EvidenceInput } from './evidence'
 import { Address, Dialog } from './dialog'
+import { SetupWizardWithRouter } from './setup-wizard'
 import { EmptyState, Skeleton } from './states'
 
 const fieldLengths: Partial<Record<Field['kind'], number>> = {
@@ -413,6 +415,23 @@ const gnotText = (ugnot: string) => formatGnot(ugnot).replace(/ GNOT$/, '').repl
 const gnotLabel = (label: string) => label.replace(/\((?:ugnot|asset units)\)/, '(GNOT)')
 
 export function ActionDialog({
+  action,
+  account,
+  onComplete,
+  onClose,
+}: {
+  action: Action
+  account: WalletAccount
+  onComplete: (receipt: Receipt) => void
+  onClose: () => void
+}) {
+  if (action.setupWizard === '6') {
+    return <SetupWizardWithRouter account={account} onComplete={onComplete} onClose={onClose} />
+  }
+  return <SingleCallActionDialog action={action} account={account} onComplete={onComplete} onClose={onClose} />
+}
+
+function SingleCallActionDialog({
   action,
   account,
   onComplete,
@@ -871,7 +890,7 @@ export function ActionDialog({
             )}
           </p>
         )}
-        {action.storageDepositEstimate && (
+        {action.storageDepositEstimate ? (
           <p className="dialog-intro">
             Budget about <strong>{action.storageDepositEstimate.range}</strong> for the refundable storage deposit based on local tests.
             The deposit can vary. Your wallet pays the deposit and a separate gas fee. The fund covers the expense.
@@ -880,7 +899,10 @@ export function ActionDialog({
               Onyx example ({formatGnot(action.storageDepositEstimate.sampleUgnot)})
             </a>
           </p>
-        )}
+        ) : (() => {
+          const depositHint = actionStorageDepositHint(action)
+          return depositHint ? <p className="muted">{depositHint}</p> : null
+        })()}
         <details className="advanced-settings cli-disclosure" ref={commandDetails} onToggle={updateCommand}>
           <summary>Copy gnokey CLI command</summary>
           {command ? (

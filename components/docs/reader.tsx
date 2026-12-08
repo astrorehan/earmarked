@@ -81,21 +81,21 @@ function CodeBlock({ label, code }: { label: string; code: string }) {
   )
 }
 
-function BlockView({ block, section }: { block: Block; section: Section }) {
+function BlockView({ block, section, site = '' }: { block: Block; section: Section; site?: string }) {
   switch (block.kind) {
     case 'p':
-      return <p><RichText text={block.text} /></p>
+      return <p><RichText text={block.text} site={site} /></p>
     case 'note':
       return (
         <p className="dx-note">
           <Icon name="info" size={18} />
-          <span><RichText text={block.text} /></span>
+          <span><RichText text={block.text} site={site} /></span>
         </p>
       )
     case 'list':
-      return <ul className="dx-list">{block.items.map((item) => <li key={item}><RichText text={item} /></li>)}</ul>
+      return <ul className="dx-list">{block.items.map((item) => <li key={item}><RichText text={item} site={site} /></li>)}</ul>
     case 'steps':
-      return <ol className="dx-steps">{block.items.map((item) => <li key={item}><RichText text={item} /></li>)}</ol>
+      return <ol className="dx-steps">{block.items.map((item) => <li key={item}><RichText text={item} site={site} /></li>)}</ol>
     case 'checks':
       return (
         <ul className="dx-checks">
@@ -104,7 +104,7 @@ function BlockView({ block, section }: { block: Block; section: Section }) {
               <span className={`dx-mark dx-mark-${ok ? 'yes' : 'no'}`} role="img" aria-label={ok ? 'Guaranteed' : 'Out of scope'}>
                 <Icon name={ok ? 'tick' : 'close'} size={13} strokeWidth={2.4} />
               </span>
-              <span><RichText text={text} /></span>
+              <span><RichText text={text} site={site} /></span>
             </li>
           ))}
         </ul>
@@ -114,13 +114,13 @@ function BlockView({ block, section }: { block: Block; section: Section }) {
         <div className="dx-table-wrap">
           <table className="dx-table" aria-label={section.title}>
             <thead>
-              <tr>{block.head.map((cell) => <th key={cell} scope="col"><RichText text={cell} /></th>)}</tr>
+              <tr>{block.head.map((cell) => <th key={cell} scope="col"><RichText text={cell} site={site} /></th>)}</tr>
             </thead>
             <tbody>
               {block.rows.map((row) => (
                 <tr key={row.join('|')}>
                   {row.map((cell, index) => (
-                    <td key={index} data-label={block.head[index].replaceAll('`', '')}><RichText text={cell} /></td>
+                    <td key={index} data-label={block.head[index].replaceAll('`', '')}><RichText text={cell} site={site} /></td>
                   ))}
                 </tr>
               ))}
@@ -133,7 +133,7 @@ function BlockView({ block, section }: { block: Block; section: Section }) {
   }
 }
 
-function SectionView({ section, hidden }: { section: Section; hidden: boolean }) {
+function SectionView({ section, hidden, site = '' }: { section: Section; hidden: boolean; site?: string }) {
   return (
     <section id={section.id} className="dx-sub" aria-labelledby={`${section.id}-title`} hidden={hidden}>
       <h3 id={`${section.id}-title`}>
@@ -142,7 +142,7 @@ function SectionView({ section, hidden }: { section: Section; hidden: boolean })
           <span className="dx-anchor-mark" aria-hidden>#</span>
         </a>
       </h3>
-      {section.blocks.map((block, index) => <BlockView key={index} block={block} section={section} />)}
+      {section.blocks.map((block, index) => <BlockView key={index} block={block} section={section} site={site} />)}
     </section>
   )
 }
@@ -177,7 +177,7 @@ function ReaderNav({ visible, active, onPick }: { visible: Set<string> | null; a
   )
 }
 
-export function Reader() {
+export function Reader({ site = '' }: { site?: string }) {
   const [query, setQuery] = useState('')
   const deferred = useDeferredValue(query)
   const visible = useMemo(() => matchSections(deferred), [deferred])
@@ -353,7 +353,7 @@ export function Reader() {
                   <CopyMarkdown chapter={chapter} />
                 </header>
                 {chapter.sections.map((section) => (
-                  <SectionView key={section.id} section={section} hidden={!shown.includes(section)} />
+                  <SectionView key={section.id} section={section} hidden={!shown.includes(section)} site={site} />
                 ))}
               </article>
             )

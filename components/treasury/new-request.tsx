@@ -43,14 +43,17 @@ export function requestOptions(
               ? 'Takes requests through its own rules on Onyx'
               : !details
                 ? loading ? 'Reading who asks…' : 'Who asks could not be read'
-                : max === 0n
+                : max === 0n && team.kind !== 'stipends'
                   ? 'Nothing left to ask for this period'
                   : undefined
     return {
       team,
       details,
       max,
-      yours: Boolean(signer && (team.kind === 'open_grants' || details?.submitter === signer)),
+      yours: Boolean(signer && (
+        team.kind === 'open_grants' || details?.submitter === signer ||
+        (team.kind === 'stipends' && details?.reviewers.includes(signer))
+      )),
       closed,
     }
   })
@@ -78,7 +81,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
   const allOpenGrants = options.length > 0 && options.every((option) => option.team.kind === 'open_grants')
   const hasOpenGrants = options.some((option) => option.team.kind === 'open_grants')
   return (
-    <Dialog title="New request" onClose={onClose}>
+    <Dialog title={allOpenGrants ? 'Apply for a grant' : 'New request'} onClose={onClose}>
       <p className="request-intro muted">
         {allOpenGrants
           ? 'Pick the team to apply to. Anyone with a wallet can submit an application.'
@@ -108,6 +111,10 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
                 <span className="request-team-who">
                   {yours ? <span className="dash-yours">Anyone can apply</span> : <span>Anyone can apply</span>}
                 </span>
+              ) : team.kind === 'stipends' ? (
+                <span className="request-team-who">
+                  {yours ? <span className="dash-yours">You propose schedules</span> : <span>Approvers propose schedules</span>}
+                </span>
               ) : details?.submitter && (
                 <span className="request-team-who">
                   <Avatar address={details.submitter} size={22} />
@@ -118,9 +125,10 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
               )}
             </>
           )
+          const selectable = !closed && (yours || (team.kind === 'open_grants' && Boolean(details)))
           return (
             <li key={team.lane}>
-              {yours && !closed ? (
+              {selectable ? (
                 <button type="button" className="request-team" onClick={() => onChoose(option)}>
                   {body}
                   <Icon name="arrow" size={16} className="request-team-arrow" />

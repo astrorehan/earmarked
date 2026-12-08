@@ -1,18 +1,70 @@
 import {
   findPolicy,
+  formatAmount,
   formatBlocksDuration,
   hasEarmarks,
+  isExitWindowOpen,
   isSettleReady,
   hasMultiAsset,
   policyApprovers,
   policyInfo,
+  type ItemDetails,
   type PolicyDetails,
   type PolicyKind,
   type ProgramRoles,
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
-import type { Team } from './workspace'
+import { evaluateReviewEligibility } from '@/lib/review-eligibility'
+import type { ProgramFailure, Team } from './workspace'
+
+export type OnyxStatusState = {
+  tone: 'green' | 'amber' | 'red'
+  label: 'Live on Onyx' | 'Onyx is slow' | 'Onyx unavailable'
+  title: string
+}
+
+/** Derives the workspace header's Onyx status pill from the fund read's failure/error state. */
+export function onyxStatusPill({
+  failure,
+  error,
+  hasProgram,
+  height,
+}: {
+  failure?: ProgramFailure
+  error?: string
+  hasProgram: boolean
+  height?: string
+}): OnyxStatusState {
+  if (failure === 'unavailable') {
+    return {
+      tone: 'red',
+      label: 'Onyx unavailable',
+      title: error ?? 'Onyx is temporarily unavailable.',
+    }
+  }
+  if (hasProgram && error) {
+    return {
+      tone: 'amber',
+      label: 'Onyx is slow',
+      title: height && height !== '0'
+        ? `Onyx did not answer the last refresh. Showing block ${formatAmount(height)}.`
+        : 'Onyx did not answer the last refresh.',
+    }
+  }
+  return {
+    tone: 'green',
+    label: 'Live on Onyx',
+    title: height && height !== '0'
+      ? `Read from Onyx testnet at block ${formatAmount(height)}`
+      : 'Onyx testnet',
+  }
+}
+
+/** True when every team on the fund is an open-grants team. */
+export function isOpenGrantsFund(teams: Pick<Team, 'kind'>[]) {
+  return teams.length > 0 && teams.every((team) => team.kind === 'open_grants')
+}
 
 export type AttentionTone = 'violet' | 'amber' | 'green' | 'muted'
 
@@ -22,11 +74,44 @@ export type Attention = {
   tone: AttentionTone
   title: string
   detail: string
-  /** The connected signer can take the next step. */
+  /** The connected signer's own address or role is needed for the next step. */
   yours: boolean
+  /** Permissionless keeper duty that any wallet can run (settle, expire, deadlock, ready queued changes, finalize). */
+  anyone?: boolean
   team?: Team
   item?: Reservation
   open?: 'item' | 'refund' | 'program' | 'policy'
+}
+
+export type ItemDetailsLookup =
+  | ReadonlyMap<string, ItemDetails>
+  | Partial<Record<string, ItemDetails>>
+
+function lookupItemDetails(
+  itemDetails: ItemDetailsLookup | undefined,
+  lane: string,
+  id: string,
+): ItemDetails | undefined {
+  if (!itemDetails) return undefined
+  const key = `${lane}:${id}`
+  return itemDetails instanceof Map ? itemDetails.get(key) : (itemDetails as Partial<Record<string, ItemDetails>>)[key]
+}
+
+/** Splits attention entries into personal items ("Needs you"), permissionless duties ("Anyone can do this"), and others. */
+export function partitionAttention(items: Attention[]): {
+  yours: Attention[]
+  anyone: Attention[]
+  other: Attention[]
+} {
+  const yours: Attention[] = []
+  const anyone: Attention[] = []
+  const other: Attention[] = []
+  for (const item of items) {
+    if (item.yours) yours.push(item)
+    else if (item.anyone) anyone.push(item)
+    else other.push(item)
+  }
+  return { yours, anyone, other }
 }
 
 const waitingOn: Record<PolicyKind, string> = {
@@ -35,6 +120,7 @@ const waitingOn: Record<PolicyKind, string> = {
   optimistic: 'pays out unless a guardian blocks it',
   escalation: 'needs tier approval',
   open_grants: 'needs committee review',
+  stipends: 'paid by its schedule',
   custom: 'needs a decision',
 }
 
@@ -50,15 +136,19 @@ function whenQueued(target: string, height: string) {
   return left === undefined ? 'Queued' : left ? `Can take effect in ${left}` : 'Can take effect now'
 }
 
-function deciders(roles?: PolicyDetails) {
-  return policyApprovers(roles)
-}
-
 /**
- * What the program is waiting on, read from the first page of each team's reservations, the sponsor refund and
- * the governance queue. With a signer, items they can act on come first and are marked as theirs.
+ * What the program is waiting on, read from each team's reservations, the sponsor refund and
+ * the governance queue. Personal items (`yours: true`) are strictly separated from permissionless
+ * keeper duties (`anyone: true`). When `itemDetails` is omitted, review items are never marked
+ * `yours` unless eligibility is known without vote state (optimistic guardians during the review window).
  */
-export function programAttention(workspace: Workspace, teams: Team[], roles: ProgramRoles, signer?: string): Attention[] {
+export function programAttention(
+  workspace: Workspace,
+  teams: Team[],
+  roles: ProgramRoles,
+  signer?: string,
+  itemDetails?: ItemDetailsLookup,
+): Attention[] {
   const { program, activity, refund } = workspace
   const list: Attention[] = []
   const sponsor = Boolean(signer && signer === program.sponsor)
@@ -71,6 +161,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         title: `${team.title} needs setting up`,
         detail: 'The treasurer picks who asks and who approves before the fund opens.',
         yours: sponsor,
+        anyone: false,
         team,
         open: 'policy',
       })
@@ -87,7 +178,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           detail: ready
             ? 'New requests and earmarked deposits are paused. Anyone can apply the new limits to unpause this team, or the treasurer can cancel them.'
             : `${whenQueued(policy.pendingCapsETA, workspace.height)}. New requests and earmarked deposits are paused while earmark donors can exit.`,
-          yours: ready ? Boolean(signer) : sponsor,
+          yours: ready ? false : sponsor,
+          anyone: ready,
           team,
           open: 'policy',
         })
@@ -97,7 +189,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           tone: ready ? 'amber' : 'muted',
           title: `${team.title} budget change is queued`,
           detail: whenQueued(policy.pendingCapsETA, workspace.height),
-          yours: ready ? Boolean(signer) : sponsor,
+          yours: ready ? false : sponsor,
+          anyone: ready,
           team,
           open: 'policy',
         })
@@ -116,12 +209,47 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         tone: ready ? 'amber' : 'muted',
         title: `${team.title} unfreeze is queued`,
         detail: whenQueued(policy.pendingUnfreezeETA, workspace.height),
-        yours: ready && permissionless ? Boolean(signer) : sponsor,
+        yours: ready && permissionless ? false : sponsor,
+        anyone: ready && permissionless,
         team,
         open: 'policy',
       })
     }
     const laneRoles = roles[team.lane]
+    if (team.kind === 'stipends' && laneRoles?.schedules && policy?.registered) {
+      const paused = policy.frozen || policy.retired || (hasEarmarks(program.release) && isExitWindowOpen(policy, program.status))
+      for (const schedule of laneRoles.schedules) {
+        const memo = schedule.memo ? `“${schedule.memo}” · ` : ''
+        if (schedule.status === 'active' && schedule.dueNow && program.status === 'active' && !paused) {
+          list.push({
+            key: `pay-due:${team.lane}:${schedule.id}`,
+            tone: 'amber',
+            title: `${team.title} schedule #${schedule.id}: payment ${BigInt(schedule.paidCount) + 1n} of ${schedule.totalPayments} is due`,
+            detail: `${memo}Anyone can run it now; the payee then collects it.`,
+            yours: false,
+            anyone: true,
+            team,
+            open: 'policy',
+          })
+        }
+        if (schedule.status === 'pending' && program.status === 'active' && signer) {
+          const seat = laneRoles.reviewers.indexOf(signer)
+          const canVote = seat >= 0 && signer !== schedule.recipient && schedule.votes[seat] === '' && !schedule.voters.includes(signer)
+          if (canVote) {
+            list.push({
+              key: `schedule-vote:${team.lane}:${schedule.id}`,
+              tone: 'violet',
+              title: `${team.title} schedule #${schedule.id} needs your vote`,
+              detail: `${memo}A recurring payment is waiting for approvers to agree.`,
+              yours: true,
+              anyone: false,
+              team,
+              open: 'policy',
+            })
+          }
+        }
+      }
+    }
     for (const item of activity[team.lane]?.items ?? []) {
       const name = `${team.title} ${team.item.toLowerCase()} #${item.id}`
       const memo = item.memo ? `“${item.memo}” · ` : ''
@@ -131,7 +259,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           tone: 'amber',
           title: `${name} ran out of time`,
           detail: `${memo}Anyone can close it and return the money to the fund.`,
-          yours: Boolean(signer),
+          yours: false,
+          anyone: true,
           team,
           item,
           open: 'item',
@@ -144,6 +273,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           title: `${name} is waiting for the unfreeze`,
           detail: `${memo}No guardian blocked it, but nobody can finalize it while ${team.title} is frozen.`,
           yours: false,
+          anyone: false,
           team,
           item,
           open: 'item',
@@ -157,14 +287,53 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
             const left = untilBlock(item.deadline, workspace.height)
             return left ? `, within ${left}.` : '.'
           })()}`,
-          yours: Boolean(signer),
+          yours: false,
+          anyone: true,
           team,
           item,
           open: 'item',
         })
       } else if (item.status === 'reserved') {
-        const canDecide = Boolean(signer && deciders(laneRoles).includes(signer) &&
-          (team.kind === 'optimistic' || item.recipient !== signer))
+        const details = lookupItemDetails(itemDetails, team.lane, item.id)
+        const eligibility = details
+          ? evaluateReviewEligibility({
+              release: program.release,
+              kind: team.kind,
+              policy,
+              roles: laneRoles,
+              item,
+              details: details.challengeEnd || !item.challengeEnd
+                ? details
+                : { ...details, challengeEnd: item.challengeEnd },
+              address: signer,
+              height: workspace.height,
+            })
+          : undefined
+        if (eligibility?.deadlocked) {
+          list.push({
+            key: `deadlock:${team.lane}:${item.id}`,
+            tone: 'amber',
+            title: `${name} is deadlocked`,
+            detail: `${memo}Remaining reviewers can no longer reach quorum. Anyone can release the funds back to the treasury.`,
+            yours: false,
+            anyone: true,
+            team,
+            item,
+            open: 'item',
+          })
+          continue
+        }
+        const canDecide = eligibility
+          ? team.kind === 'optimistic'
+            ? eligibility.canVeto
+            : eligibility.canReview
+          : team.kind === 'optimistic'
+            ? Boolean(
+                signer &&
+                  laneRoles?.guardians?.includes(signer) &&
+                  !isSettleReady(item, workspace.height),
+              )
+            : false
         list.push({
           key: `decide:${team.lane}:${item.id}`,
           tone: 'violet',
@@ -181,6 +350,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
             return `${memo}${left === undefined ? 'Waiting for a decision' : left ? `${left} left to decide` : 'Time is up'}`
           })(),
           yours: canDecide,
+          anyone: false,
           team,
           item,
           open: 'item',
@@ -192,6 +362,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
           title: `${name} is ready to collect`,
           detail: `${memo}Approved. The payee can collect it now.`,
           yours: Boolean(signer && signer === item.recipient),
+          anyone: false,
           team,
           item,
           open: 'item',
@@ -206,7 +377,19 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       title: 'Leftover money is ready to collect',
       detail: 'The fund closed and set aside what was not spent for the treasurer.',
       yours: Boolean(signer && signer === refund.recipient),
+      anyone: false,
       open: 'refund',
+    })
+  }
+  if (program.pendingSponsor) {
+    list.push({
+      key: 'sponsor-transfer',
+      tone: 'violet',
+      title: 'Treasurer transfer is waiting to be accepted',
+      detail: 'The incoming treasurer can accept the role in fund settings.',
+      yours: Boolean(signer && signer === program.pendingSponsor),
+      anyone: false,
+      open: 'program',
     })
   }
   if (program.status === 'active' && program.pendingFloorETA && program.pendingFloorETA !== '0') {
@@ -215,9 +398,10 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
     list.push({
       key: 'floor',
       tone: ready ? 'amber' : 'muted',
-      title: 'Emergency reserve change is queued',
+      title: 'Reserve floor change is queued',
       detail: whenQueued(program.pendingFloorETA, workspace.height),
-      yours: ready && permissionless ? Boolean(signer) : sponsor,
+      yours: ready && permissionless ? false : sponsor,
+      anyone: ready && permissionless,
       open: 'program',
     })
   }
@@ -230,7 +414,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
         tone: ready ? 'amber' : 'muted',
         title: `${policyInfo(queued.lane).title} is queued to be added`,
         detail: whenQueued(queued.eta, workspace.height),
-        yours: ready && permissionless ? Boolean(signer) : sponsor,
+        yours: ready && permissionless ? false : sponsor,
+        anyone: ready && permissionless,
         open: 'program',
       })
     }
@@ -241,7 +426,8 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
       tone: 'amber',
       title: 'Ready to finalize',
       detail: 'The fund stopped taking requests and every request is settled. Anyone can finalize it.',
-      yours: Boolean(signer),
+      yours: false,
+      anyone: true,
       open: 'program',
     })
   }

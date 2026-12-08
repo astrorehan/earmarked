@@ -39,9 +39,11 @@ const lightMethods = new Set([
   'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
   'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
   'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
+  // stipends/v6: a quorum vote measured 11.1M gas on Onyx; PayDue (24M) keeps the default budget.
+  'ApproveSchedule', 'RejectSchedule', 'StopSchedule',
 ])
 
-function gasForCall({ method }: Call) {
+export function gasForCall({ method }: Pick<Call, 'method'>) {
   if (lightMethods.has(method) || method.startsWith('Cancel')) {
     return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
   }
@@ -177,6 +179,60 @@ export async function verifiedSponsorRealm({ release, sponsor, sponsorRealm }: P
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pkgPath:${path}`))
   const derived = bech32.encode('g', bech32.toWords(new Uint8Array(digest, 0, 20)))
   if (derived === sponsor) return path
+}
+
+export const WALLET_SESSION_KEY = 'earmarked-wallet'
+
+/**
+ * Checks whether the user chose to stay connected in this browser.
+ * Reads localStorage first so deep links opened in new tabs reconnect silently;
+ * falls back to sessionStorage for legacy tabs or test fixtures.
+ */
+export function isWalletRemembered(storage?: {
+  local?: Pick<Storage, 'getItem'> | null
+  session?: Pick<Storage, 'getItem'> | null
+}): boolean {
+  const local = storage ? storage.local : (typeof localStorage !== 'undefined' ? localStorage : null)
+  try {
+    if (local?.getItem(WALLET_SESSION_KEY) === 'connected') return true
+  } catch {
+    /* Local storage is optional. */
+  }
+  const session = storage ? storage.session : (typeof sessionStorage !== 'undefined' ? sessionStorage : null)
+  try {
+    if (session?.getItem(WALLET_SESSION_KEY) === 'connected') return true
+  } catch {
+    /* Session storage is optional. */
+  }
+  return false
+}
+
+/**
+ * Saves or clears the user's choice to stay connected in localStorage.
+ * Disconnecting clears both localStorage and sessionStorage so reloads stay disconnected.
+ */
+export function setWalletRemembered(
+  connected: boolean,
+  storage?: {
+    local?: Pick<Storage, 'setItem' | 'removeItem'> | null
+    session?: Pick<Storage, 'removeItem'> | null
+  },
+): void {
+  const local = storage ? storage.local : (typeof localStorage !== 'undefined' ? localStorage : null)
+  try {
+    if (connected) local?.setItem(WALLET_SESSION_KEY, 'connected')
+    else local?.removeItem(WALLET_SESSION_KEY)
+  } catch {
+    /* Local storage is optional. */
+  }
+  if (!connected) {
+    const session = storage ? storage.session : (typeof sessionStorage !== 'undefined' ? sessionStorage : null)
+    try {
+      session?.removeItem(WALLET_SESSION_KEY)
+    } catch {
+      /* Session storage is optional. */
+    }
+  }
 }
 
 export async function readWallet(): Promise<WalletAccount> {

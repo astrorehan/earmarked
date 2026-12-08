@@ -112,7 +112,7 @@ function Hero() {
             </span>
           </div>
           <p className="hero-ecosystem-caption">
-            Gno.land Onyx · Adena wallet · Maintenance, Reimbursements, Operations, Emergency, AI agent &amp; Open grants
+            Gno.land Onyx · Adena wallet · Maintenance, Reimbursements, Operations, Emergency, AI agent, Open grants &amp; Stipends
           </p>
         </div>
       </div>
@@ -157,7 +157,7 @@ const questions = [
   {
     question: 'Who approves a request?',
     answer:
-      'Each team has its own on-chain rule. Maintenance needs two of three reviewers. Reimbursements pairs a submitter who files infrastructure or ops reimbursements with a separate finance approver who decides, in full or in part. Operations escalates bigger requests to more approvers and catches split payments. Emergency and the AI agent propose, a guardian can veto during the challenge window, and anyone settles an unvetoed proposal after it. Open grants lets anyone on Gno.land apply while a review committee decides—and nobody reviews their own application.',
+      'Each team has its own on-chain rule. Maintenance needs two of three reviewers. Reimbursements pairs a submitter who files infrastructure or ops reimbursements with a separate finance approver who decides, in full or in part. Operations escalates bigger requests to more approvers and catches split payments. Emergency and the AI agent propose, a guardian can veto during the challenge window, and anyone settles an unvetoed proposal after it. Open grants lets anyone on Gno.land apply while a review committee decides—and nobody reviews their own application. Stipends approves a recurring payment once, and each installment then comes due on its own for anyone to run.',
   },
   {
     question: 'What does earmarking do?',

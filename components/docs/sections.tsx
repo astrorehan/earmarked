@@ -66,7 +66,7 @@ export function Contents() {
 }
 
 /** The way out of the docs: open a real treasury, rehearse in the sandbox, or read the code. */
-export function TryIt() {
+export function TryIt({ site = '' }: { site?: string }) {
   return (
     <section className="docs-try" aria-labelledby="try-title">
       <div className="docs-try-glow" aria-hidden />
@@ -79,12 +79,25 @@ export function TryIt() {
         </p>
       </div>
       <div className="docs-try-buttons">
-        <Link href="/treasury" className="button button-large button-pill fx-shine fx-arrow docs-try-primary">
-          Open the treasury <Icon name="arrow" />
-        </Link>
-        <Link href="/treasury/playground" className="button button-large button-pill button-outline pill-fx">
-          Try the sandbox
-        </Link>
+        {site ? (
+          <>
+            <a href={`${site}/treasury`} className="button button-large button-pill fx-shine fx-arrow docs-try-primary">
+              Open the treasury <Icon name="arrow" />
+            </a>
+            <a href={`${site}/treasury/playground`} className="button button-large button-pill button-outline pill-fx">
+              Try the sandbox
+            </a>
+          </>
+        ) : (
+          <>
+            <Link href="/treasury" className="button button-large button-pill fx-shine fx-arrow docs-try-primary">
+              Open the treasury <Icon name="arrow" />
+            </Link>
+            <Link href="/treasury/playground" className="button button-large button-pill button-outline pill-fx">
+              Try the sandbox
+            </Link>
+          </>
+        )}
         <a href={REPO_URL} className="button button-large button-pill docs-try-ghost fx-external" target="_blank" rel="noreferrer">
           GitHub <Icon name="external" size={16} />
         </a>

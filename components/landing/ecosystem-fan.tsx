@@ -95,6 +95,15 @@ const CARDS: StackCard[] = [
     logo: <span className="stack-icon-glyph stack-glyph-emerald"><Icon name="globe" size={28} /></span>,
   },
   {
+    name: 'Stipends v6',
+    kind: 'Policy realm · v6',
+    role: 'Approvers agree to a recurring payment once; each installment then comes due on its own block and anyone can run it under the team’s caps.',
+    href: explorerPath(v6Realms.stipends),
+    tone: 'stack-violet',
+    tint: '#8656dd',
+    logo: <span className="stack-icon-glyph stack-glyph-violet"><Icon name="clock" size={28} /></span>,
+  },
+  {
     name: 'Deposit addresses v6',
     kind: 'Funding realm · v6',
     role: 'Plain-transfer addresses minted per fund and earmark: send GNOT from any wallet or DAO realm and redeem leftovers pro rata at close.',
@@ -344,7 +353,7 @@ export function EcosystemFan() {
 
       <p className="ecosystem-footnote mono">
         Built for the treasury rules in the draft Gno.land Constitution · Release {LIVE_PROGRAM.release} live on Onyx,
-        with v6 adding deposit addresses and open grants.{' '}
+        with v6 adding deposit addresses, open grants and stipends.{' '}
         <span>Every reservation, vote, and withdrawal is publicly auditable.</span>
       </p>
     </section>

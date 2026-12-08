@@ -23,11 +23,12 @@ import {
   freezeLane,
   fundProgram,
   hasOpenEarmarkHolds,
-  isRequestDeadlocked,
+  payDueSchedule,
   policyExplorerSuffix,
   proposeSponsorTransfer,
   pruneClosed,
   pruneOpenGrantsClosed,
+  pruneStipendsClosed,
   queueAddPolicy,
   queueEscalationLimits,
   queuePolicyCaps,
@@ -41,10 +42,12 @@ import {
   rotateReviewer,
   rotateRoles,
   settleProposal,
+  stopSchedule,
   submitItem,
   treasuryAction,
   updateReserveFloor,
   vetoProposal,
+  voteSchedule,
   type Action,
 } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit, programDenom } from '@/lib/assets'
@@ -75,7 +78,10 @@ import {
   type PolicyLane,
   type Program,
   type Reservation,
+  type StipendSchedule,
 } from '@/lib/budget'
+import { publicLinkFromMemo } from '@/lib/evidence'
+import { evaluateReviewEligibility, hasEscalationVoted } from '@/lib/review-eligibility'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Address, Dialog } from './dialog'
 import { PolicyTags } from './earmarks'
@@ -457,9 +463,12 @@ export function PolicyDialog({
     !policy.registered && (program.status === 'draft' || (v5 && program.status === 'active' && !policy.retired)) && sponsor
   const canSubmit = Boolean(
     policy.registered && !policy.frozen && !policy.retired && kind !== 'custom' && address && !details.loading &&
-    (kind === 'open_grants' || details.data?.submitter === address) && program.status === 'active',
+    (kind === 'open_grants' || details.data?.submitter === address ||
+      (kind === 'stipends' && details.data?.reviewers.includes(address))) &&
+    program.status === 'active' && !details.data?.schedulesPruned,
   )
-  const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
+  // A schedule only promises future payments; each one is checked against the limits when it runs.
+  const canReserve = kind === 'stipends' || evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
   const pendingCaps = multiAsset && program.status === 'active' && policy.pendingCapsETA !== undefined && policy.pendingCapsETA !== '0'
   const capsReady = pendingCaps && isGovernanceReady(height, policy.pendingCapsETA)
   const exitOpen = v5 && isExitWindowOpen(policy, program.status)
@@ -477,7 +486,9 @@ export function PolicyDialog({
     ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} approvers say yes` : 'Approvers vote'
     : kind === 'open_grants' && detailsData?.quorum
       ? `${detailsData.quorum} of ${detailsData.reviewers.length} reviewers decide`
-      : info.rule
+      : kind === 'stipends' && detailsData?.quorum
+        ? `${detailsData.quorum} of ${detailsData.reviewers.length} approvers agree to each schedule`
+        : info.rule
   const missingSettlementWindow = multiAsset && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
   const roleNames: Record<typeof kind, string> = {
     maintenance: 'Requester',
@@ -485,6 +496,7 @@ export function PolicyDialog({
     optimistic: 'Requester',
     escalation: 'Requester',
     open_grants: 'Applicant',
+    stipends: 'Proposer',
     custom: 'Requester',
   }
   const rotateAction = () => {
@@ -499,6 +511,7 @@ export function PolicyDialog({
     optimistic: 'Replace a guardian',
     escalation: 'Replace people',
     open_grants: 'Replace a reviewer',
+    stipends: '',
   }
 
   return (
@@ -549,7 +562,7 @@ export function PolicyDialog({
           {details.error}
         </p>
       )}
-      {detailsData && (detailsData.submitter || kind === 'open_grants') && (
+      {detailsData && (detailsData.submitter || kind === 'open_grants' || kind === 'stipends') && (
         <Facts
           rows={[
             ...(detailsData.submitter ? [{
@@ -560,6 +573,10 @@ export function PolicyDialog({
               label: 'Applicants',
               value: 'Anyone on Gno.land (one open application at a time)',
             }] : []),
+            ...(kind === 'stipends' ? [{
+              label: 'Who runs payments',
+              value: 'Anyone, once a payment is due',
+            }] : []),
             ...(kind === 'escalation' && detailsData.pettyApprover ? [{
               label: 'Petty approver (Tier 1)',
               value: <Address address={detailsData.pettyApprover} />,
@@ -569,7 +586,7 @@ export function PolicyDialog({
               value: <Address address={detailsData.financeOfficer} />,
             }] : []),
             ...detailsData.reviewers.map((reviewer, index) => ({
-              label: kind === 'maintenance'
+              label: kind === 'maintenance' || kind === 'stipends'
                 ? `Approver ${index + 1}`
                 : kind === 'escalation'
                   ? `Tier 3 reviewer ${index + 1}`
@@ -592,6 +609,9 @@ export function PolicyDialog({
                 value: `${detailsData.openApplications?.length ?? 0} of ${detailsData.maxOpen} max`,
               }] : []),
               ...(detailsData.maxHoldBlocks ? [{ label: 'Review window', value: formatBlocksDuration(detailsData.maxHoldBlocks) }] : []),
+            ] : []),
+            ...(kind === 'stipends' && detailsData.quorum !== undefined ? [
+              { label: 'Quorum', value: `${detailsData.quorum} of ${detailsData.reviewers.length} approvers` },
             ] : []),
             ...(kind === 'escalation' && detailsData.limits ? [
               { label: 'Tier 1 limit (petty)', value: <ProgramAmount value={detailsData.limits.pettyLimit} program={program} /> },
@@ -630,7 +650,8 @@ export function PolicyDialog({
             className="button button-wide"
             onClick={() => onAction(submitItem(program, lane, detailsData))}
           >
-            {kind === 'optimistic' ? 'Propose spending' : kind === 'open_grants' ? 'Apply for a grant' : `Submit ${info.item.toLowerCase()}`}
+            {kind === 'optimistic' ? 'Propose spending' : kind === 'open_grants' ? 'Apply for a grant'
+              : kind === 'stipends' ? 'Propose a recurring payment' : `Submit ${info.item.toLowerCase()}`}
           </button>
         ) : (
           <p className="muted">
@@ -702,7 +723,18 @@ export function PolicyDialog({
           Retire team
         </button>
       )}
-      {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' &&
+      {kind === 'stipends' && detailsData && policy.registered && (
+        <StipendSchedules
+          program={program}
+          lane={lane}
+          details={detailsData}
+          height={height}
+          address={address}
+          sponsor={sponsor}
+          onAction={onAction}
+        />
+      )}
+      {laneRelease && sponsor && policy.registered && !program.pruned && kind !== 'custom' && kind !== 'stipends' &&
         (!multiAsset || (detailsData && !details.loading)) && (
         <button type="button" className="button button-outline button-wide" onClick={() => onAction(rotateAction())}>
           {rotateLabels[kind]}
@@ -714,10 +746,161 @@ export function PolicyDialog({
           Clear open grants records
         </button>
       )}
+      {hasOpenFunding(program.release) && sponsor && kind === 'stipends' && program.status === 'closed' && policy.registered &&
+        !detailsData?.schedulesPruned && (program.unpaidClaims ?? '0') === '0' && program.activeReservations === '0' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(pruneStipendsClosed(program, lane))}>
+          Clear stipend records
+        </button>
+      )}
       <a className="quiet-link" href={explorerPath(policy.path, explorerSuffix)}>
         View {info.title} rules on Onyx <Icon name="external" size={15} />
       </a>
     </Dialog>
+  )
+}
+
+const SCHEDULE_STATUS: Record<StipendSchedule['status'], { label: string; tone: 'muted' | 'green' | 'violet' | 'amber' | 'red' }> = {
+  pending: { label: 'Waiting for approvers', tone: 'amber' },
+  active: { label: 'Active', tone: 'green' },
+  completed: { label: 'Completed', tone: 'violet' },
+  stopped: { label: 'Stopped', tone: 'red' },
+  rejected: { label: 'Rejected', tone: 'muted' },
+}
+
+function nextPaymentText(schedule: StipendSchedule, height: string): string {
+  if (schedule.status !== 'active') return ''
+  if (schedule.dueNow) return 'Due now'
+  if (height === '0') return `At block ${formatAmount(schedule.nextDueHeight)}`
+  const wait = BigInt(schedule.nextDueHeight) - BigInt(height)
+  return wait <= 0n
+    ? 'Due now'
+    : `At block ${formatAmount(schedule.nextDueHeight)} (${formatBlocksDuration(wait.toString())} from now)`
+}
+
+export function StipendSchedules({
+  program,
+  lane,
+  details,
+  height,
+  address,
+  sponsor,
+  onAction,
+  heading = true,
+}: {
+  program: Program
+  lane: PolicyLane
+  details: PolicyDetails
+  height: string
+  address?: string
+  sponsor: boolean
+  onAction: (action: Action) => void
+  /** The team page already titles its panel, so it hides this label. */
+  heading?: boolean
+}) {
+  const schedules = details.schedules ?? []
+  const quorum = details.quorum ?? 1
+  const seat = address ? details.reviewers.indexOf(address) : -1
+  const approver = seat >= 0
+  const active = program.status === 'active'
+  if (details.schedulesPruned) {
+    return <p className="muted">Schedule records for this team were cleared after the fund closed.</p>
+  }
+  const count = Number(details.scheduleCount ?? schedules.length)
+  return (
+    <section className="schedule-section" aria-label={heading ? 'Recurring payments' : undefined}>
+      <div className="schedule-section-head">
+        {heading ? <p className="label-mono">Recurring payments</p> : <span />}
+        <small className="muted">
+          {count === 0 ? 'None yet' : count > schedules.length ? `Newest ${schedules.length} of ${count}` : `${count} in total`}
+        </small>
+      </div>
+      {count === 0 && (
+        <p className="muted">
+          {approver
+            ? 'Propose a schedule below. Once approved, each payment comes due on its own.'
+            : 'An approver proposes a schedule; once approved, each payment comes due on its own.'}
+        </p>
+      )}
+      <ul className="schedule-list">
+        {schedules.map((schedule) => {
+          const status = SCHEDULE_STATUS[schedule.status]
+          const approvals = schedule.votes.filter((vote) => vote === 'approved').length
+          const rejections = schedule.votes.filter((vote) => vote === 'rejected').length
+          const canVote = Boolean(
+            active && approver && address && schedule.status === 'pending' && address !== schedule.recipient &&
+            schedule.votes[seat] === '' && !schedule.voters.includes(address),
+          )
+          const canStop = (approver || sponsor) && (schedule.status === 'pending' || schedule.status === 'active')
+          const canPay = Boolean(address && active && schedule.status === 'active' && schedule.dueNow)
+          const next = nextPaymentText(schedule, height)
+          return (
+            <li key={schedule.id} className="schedule-card">
+              <div className="schedule-card-head">
+                <strong>Schedule #{schedule.id}</strong>
+                <Status tone={schedule.dueNow ? 'amber' : status.tone}>{schedule.dueNow ? 'Payment due' : status.label}</Status>
+              </div>
+              {schedule.memo && <p className="schedule-memo">{schedule.memo}</p>}
+              <Facts
+                rows={[
+                  { label: 'Payee', value: <Address address={schedule.recipient} short /> },
+                  { label: 'Each payment', value: <ProgramAmount value={schedule.amount} program={program} /> },
+                  { label: 'Every', value: `${formatAmount(schedule.everyBlocks)} blocks (${formatBlocksDuration(schedule.everyBlocks)})` },
+                  { label: 'Paid', value: `${schedule.paidCount} of ${schedule.totalPayments}` },
+                  ...(next ? [{ label: 'Next payment', value: next }] : []),
+                  ...(schedule.status === 'pending'
+                    ? [{ label: 'Votes', value: `${approvals} of ${quorum} approvals${rejections ? ` · ${rejections} against` : ''}` }]
+                    : []),
+                  ...(schedule.status === 'stopped'
+                    ? [{ label: 'Stopped', value: schedule.stopReason || 'No reason given' }]
+                    : []),
+                  ...(schedule.paidItems.length
+                    ? [{
+                        label: 'Payments made',
+                        value: (
+                          <span className="schedule-items">
+                            {schedule.paidItems.map((item) => (
+                              <a key={item} href={explorerPath(realms(program.release).treasury, `${program.id}/${lane}/${item}`)}>
+                                #{item}
+                              </a>
+                            ))}
+                          </span>
+                        ),
+                      }]
+                    : []),
+                ]}
+              />
+              {(canPay || canVote || canStop) && (
+                <div className="schedule-actions">
+                  {canPay && (
+                    <button type="button" className="button button-small" onClick={() => onAction(payDueSchedule(program, lane, schedule))}>
+                      Run payment
+                    </button>
+                  )}
+                  {canVote && (
+                    <>
+                      <button type="button" className="button button-small" onClick={() => onAction(voteSchedule(program, lane, schedule, true))}>
+                        Approve
+                      </button>
+                      <button type="button" className="button button-small button-outline" onClick={() => onAction(voteSchedule(program, lane, schedule, false))}>
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  {canStop && (
+                    <button type="button" className="button button-small button-outline" onClick={() => onAction(stopSchedule(program, lane, schedule))}>
+                      Stop
+                    </button>
+                  )}
+                </div>
+              )}
+              {schedule.dueNow && !address && (
+                <p className="muted">Connect any wallet to run this payment.</p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
@@ -767,67 +950,40 @@ export function ItemDialog({
     )
   }
   const item = data.reservation
+  const memoLink = publicLinkFromMemo(item.memo)
   const multiAsset = hasMultiAsset(program.release)
   const v5 = hasEarmarks(program.release)
   const laneFrozen = Boolean(policy?.frozen)
   const daoRecipient = sponsorRealm && item.recipient === program.sponsor
   const openHold = item.status === 'reserved' && !item.canExpire
   const pending = openHold && !details.loading && !details.error
-  const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
-  const reimbursementV5 = v5 || (program.release === '4' && policy?.path === realms('4').reimbursements.replace(/\/v4$/, '/v5'))
-  const blockedSubmitter = kind === 'reimbursements' && Boolean(address && data.submittedBy === address)
-  const canReviewStandard =
-    pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
-    (!reimbursementV5 || Boolean(data.submittedBy)) && !blockedSubmitter &&
-    address !== item.recipient &&
-    reviewerIndex >= 0 &&
-    data.votes[reviewerIndex] === '' &&
-    !data.voters?.includes(address ?? '')
-  const canPartialReimbursement = v5 && kind === 'reimbursements' && canReviewStandard && !laneFrozen
-  const applicantAddress = kind === 'open_grants' ? (data.applicant || item.recipient) : undefined
-  const canReviewOpenGrant = Boolean(
-    pending && !roles.loading && kind === 'open_grants' &&
-    address && address !== applicantAddress &&
-    reviewerIndex >= 0 &&
-    data.votes[reviewerIndex] === '' &&
-    !data.voters?.includes(address),
-  )
-  const canPartialOpenGrant = canReviewOpenGrant && !laneFrozen
-
   const tier = data.tier
-  const isPetty = Boolean(address && roles.data?.pettyApprover === address)
-  const isFinance = Boolean(address && roles.data?.financeOfficer === address)
-  const escalationVoted = (addr?: string) =>
-    Boolean(addr && (data.financeVoter === addr || data.voters?.includes(addr)))
-  const canEscalatePetty = Boolean(
-    pending && !roles.loading && kind === 'escalation' && tier === 1 && isPetty &&
-    address !== item.recipient && address !== data.submittedBy,
-  )
-  const canEscalateFinance = Boolean(
-    pending && !roles.loading && kind === 'escalation' &&
-    (tier === 2 || (tier === 3 && !data.financeVote)) &&
-    isFinance && address !== item.recipient &&
-    address !== data.submittedBy &&
-    !escalationVoted(address),
-  )
-  const canEscalateReviewer = Boolean(
-    pending && !roles.loading && kind === 'escalation' && tier === 3 &&
-    address !== item.recipient && address !== data.submittedBy &&
-    reviewerIndex >= 0 &&
-    data.votes[reviewerIndex] === '' && !escalationVoted(address),
-  )
-  const deadlocked = Boolean(
-    hasDynamicLanes(program.release) && pending && !roles.loading &&
-    isRequestDeadlocked(kind, roles.data, data, item.recipient),
-  )
-  const canEscalatePartial = !deadlocked && (canEscalatePetty || canEscalateFinance) && !laneFrozen
-  const canReview = !deadlocked && (canReviewStandard || canReviewOpenGrant || canEscalatePetty || canEscalateFinance || canEscalateReviewer)
+  const {
+    applicantAddress,
+    canPartialReimbursement,
+    canPartialOpenGrant,
+    canEscalateReviewer,
+    canEscalatePartial,
+    deadlocked,
+    canReview,
+    challengeOpen,
+    canVeto,
+  } = evaluateReviewEligibility({
+    release: program.release,
+    kind,
+    policy,
+    roles: roles.data,
+    item,
+    details: data,
+    address,
+    height,
+    ready: pending && !roles.loading,
+  })
+  const escalationVoted = (addr?: string) => hasEscalationVoted(data, addr)
 
   const canCancel = hasDynamicLanes(program.release) && pending && !roles.loading && kind !== 'custom' &&
     Boolean(address && (kind === 'open_grants' ? applicantAddress === address : roles.data?.submitter === address)) &&
     !data.financeVote && data.votes.every((vote) => !vote)
-  const challengeOpen = data.challengeEnd !== undefined && height !== '0' && BigInt(height) < BigInt(data.challengeEnd)
-  const canVeto = pending && !roles.loading && challengeOpen && Boolean(address && roles.data?.guardians?.includes(address))
   const canSettle = pending && kind === 'optimistic' && !laneFrozen && data.challengeEnd !== undefined && height !== '0' &&
     !challengeOpen && !data.settled && !data.vetoedBy && Boolean(address)
   const claimable = item.status === 'approved' && !item.paid
@@ -860,7 +1016,11 @@ export function ItemDialog({
       )}
       <Facts
         rows={[
-          ...(item.memo ? [{ label: 'What it is for', value: item.memo }] : []),
+          ...(item.memo ? [{ label: 'What it is for', value: memoLink ? (
+            <a className="quiet-link evidence-link" href={memoLink} target="_blank" rel="noopener noreferrer">
+              {memoLink.replace(/^https:\/\//, '')} <Icon name="external" size={14} />
+            </a>
+          ) : item.memo }] : []),
           { label: kind === 'open_grants' ? 'Applicant (payee)' : 'Payee', value: <Address address={applicantAddress || item.recipient} /> },
           ...(isPartial ? [
             { label: 'Requested', value: <ProgramAmount value={item.requested!} program={program} /> },
@@ -903,7 +1063,7 @@ export function ItemDialog({
       {kind === 'optimistic' && openHold && data.evidence && (
         <details className="advanced-settings proposal-evidence">
           <summary>{challengeOpen ? 'Check the receipt before blocking' : 'Check the receipt'}</summary>
-          <EvidenceInput key={data.evidence} context={{ program: program.id, lane, item: item.id, commitment: data.evidence }} />
+          <EvidenceInput key={data.evidence} context={{ program: program.id, lane, item: item.id, commitment: data.evidence, memo: item.memo }} />
         </details>
       )}
       {details.error && <p role="alert" className="form-error">{details.error}</p>}

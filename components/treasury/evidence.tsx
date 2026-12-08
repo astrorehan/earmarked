@@ -2,9 +2,31 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Field } from '@/lib/actions'
-import { evidenceCommitment, generateNonce, proofDigest, sampleReceiptFile } from '@/lib/evidence'
+import {
+  evidenceCommitment,
+  generateNonce,
+  linkProofDigest,
+  MAX_LINK_BYTES,
+  normalizePublicLink,
+  proofDigest,
+  publicLinkFromMemo,
+  sampleReceiptFile,
+} from '@/lib/evidence'
 import { Icon } from '@/components/ui'
 import { Address } from './dialog'
+
+export type EvidenceContext = {
+  program: string
+  lane: string
+  item?: string
+  commitment?: string
+  /** Start with the public-link mode, for requests that anyone may read, such as grant applications. */
+  preferLink?: boolean
+  /** The item's on-chain memo. When it is a public link, reviewers check that link without a secret code. */
+  memo?: string
+}
+
+type Mode = 'link' | 'file'
 
 export function EvidenceBanner({ label, value, verified = false }: {
   label: string
@@ -25,6 +47,16 @@ export function EvidenceBanner({ label, value, verified = false }: {
   )
 }
 
+/** Puts the link into the form's memo field so it is stored on chain with the request. */
+function fillMemo(form: HTMLFormElement | null | undefined, link: string) {
+  const memo = form?.elements.namedItem('memo')
+  if (!(memo instanceof HTMLInputElement) || memo.value === link) return false
+  memo.value = link
+  memo.dispatchEvent(new Event('input', { bubbles: true }))
+  memo.dispatchEvent(new Event('change', { bubbles: true }))
+  return true
+}
+
 export function EvidenceInput({
   context,
   field,
@@ -32,31 +64,40 @@ export function EvidenceInput({
   onValueChange,
   sampleNonce,
 }: {
-  context: { program: string; lane: string; item?: string; commitment?: string }
+  context: EvidenceContext
   field?: Pick<Field, 'name' | 'label'>
   disabled?: boolean
   onValueChange?: () => void
   sampleNonce?: string
 }) {
+  const verifying = Boolean(context.item && context.commitment)
+  const memoLink = verifying ? publicLinkFromMemo(context.memo) : undefined
+  const [mode, setMode] = useState<Mode>(context.preferLink || memoLink ? 'link' : 'file')
   const [manual, setManual] = useState(false)
   const [file, setFile] = useState<File>()
+  const [link, setLink] = useState(memoLink ?? '')
+  const [checkedLink, setCheckedLink] = useState('')
   const [nonce, setNonce] = useState('')
   const [digest, setDigest] = useState('')
   const [error, setError] = useState('')
+  const [memoFilled, setMemoFilled] = useState(false)
   const [tampered, setTampered] = useState(false)
   const [working, setWorking] = useState(false)
   const [copied, setCopied] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
-  const verifying = Boolean(context.item && context.commitment)
+  const fieldset = useRef<HTMLFieldSetElement>(null)
+  const autoChecked = useRef(false)
   const sourceWhere = sampleNonce ? 'in the sandbox' : 'on Onyx'
 
   useEffect(() => {
     onValueChange?.()
-  }, [digest, manual, working, onValueChange])
+  }, [digest, manual, mode, working, onValueChange])
 
   function clearResult() {
     setError('')
     setDigest('')
+    setCheckedLink('')
+    setMemoFilled(false)
     setTampered(false)
     setCopied(false)
   }
@@ -103,8 +144,48 @@ export function EvidenceInput({
     }
   }
 
-  function toggleMode() {
-    setManual((mode) => !mode)
+  async function checkLink(raw: string) {
+    clearResult()
+    setWorking(true)
+    try {
+      if (!globalThis.crypto?.subtle)
+        throw new Error('Open the app over HTTPS to check a link.')
+      const canonical = normalizePublicLink(raw)
+      const proof = await linkProofDigest(canonical)
+      if (context.item && context.commitment) {
+        const commitment = await evidenceCommitment(context.program, context.lane, context.item, proof)
+        if (commitment !== context.commitment)
+          throw new Error(`This link does not match the fingerprint ${sourceWhere}.`)
+        setDigest(commitment)
+      } else {
+        setDigest(proof)
+        setMemoFilled(fillMemo(fieldset.current?.form, canonical) || fieldset.current?.form?.elements.namedItem('memo') instanceof HTMLInputElement)
+      }
+      setLink(canonical)
+      setCheckedLink(canonical)
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The link could not be checked.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  // A reviewer opening a request whose memo is a link gets it checked at once: no file and no code to collect.
+  useEffect(() => {
+    if (autoChecked.current || !verifying || !memoLink) return
+    autoChecked.current = true
+    void checkLink(memoLink)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verifying, memoLink])
+
+  function switchMode(next: Mode) {
+    if (next === mode) return
+    setMode(next)
+    clearResult()
+  }
+
+  function toggleManual() {
+    setManual((value) => !value)
     clearResult()
   }
 
@@ -116,9 +197,13 @@ export function EvidenceInput({
     else clearResult()
   }
 
+  const legend = verifying
+    ? mode === 'link' ? 'Check the public link' : 'Check the receipt'
+    : mode === 'link' ? 'Public link' : 'Receipt'
+
   return (
-    <fieldset className="evidence-fields" disabled={disabled || working}>
-      <legend>{verifying ? 'Check the receipt' : 'Receipt'}</legend>
+    <fieldset ref={fieldset} className="evidence-fields" disabled={disabled || working}>
+      <legend>{legend}</legend>
       {manual && field ? (
         <label className="form-field">
           <span>{verifying ? 'Fingerprint checked outside this app' : field.label}</span>
@@ -126,91 +211,160 @@ export function EvidenceInput({
         </label>
       ) : (
         <>
-          <p className="muted">The receipt file and its code never leave this browser.</p>
-          <label className="form-field">
-            <span>Receipt file (up to 25 MB)</span>
-            <input
-              ref={fileInput}
-              type="file"
-              onChange={(event) => {
-                setFile(event.target.files?.[0])
-                clearResult()
-              }}
-            />
-          </label>
-          {file && <p className="evidence-filename mono muted">{file.name}</p>}
-          <button type="button" className="quiet-link" onClick={useSample}>
-            <Icon name="fileCheck" size={15} />
-            {verifying && sampleNonce ? 'Verify sample receipt' : 'Use sample receipt file'}
-          </button>
-          {verifying && (
-            <label className="form-field">
-              <span>Secret code from the requester</span>
-              <input
-                value={nonce}
-                maxLength={64}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => {
-                  setNonce(event.target.value)
-                  clearResult()
-                }}
-              />
-            </label>
-          )}
-          {field && <input type="hidden" name={field.name} value={digest} />}
-          <button
-            type="button"
-            className="button button-outline button-small"
-            disabled={!file || (verifying && !nonce)}
-            onClick={() => void calculate(file, nonce)}
-          >
-            {working
-              ? 'Checking the receipt…'
-              : verifying
-                ? 'Check receipt and code'
-                : 'Make the fingerprint'}
-          </button>
-          {!working && !file && <small className="muted">Choose a receipt file or use the sample first.</small>}
-          {!working && file && verifying && !nonce && (
-            <small className="muted">Enter the secret code from the requester to check the file.</small>
-          )}
-          {verifying && (
-            <button
-              type="button"
-              className="quiet-link"
-              disabled={!(file && nonce) && !sampleNonce}
-              onClick={() => void calculate(file ?? sampleReceiptFile(), file ? nonce : sampleNonce ?? '', true)}
-            >
-              Test tampered file mismatch
+          <div className="evidence-mode" role="group" aria-label="Kind of evidence">
+            <button type="button" aria-pressed={mode === 'link'} onClick={() => switchMode('link')}>
+              <Icon name="external" size={15} /> Public link
             </button>
-          )}
-          {digest &&
-            (verifying ? (
-              <EvidenceBanner label={`Matches the fingerprint ${sourceWhere}.`} value={digest} verified />
-            ) : (
-              <div className="proof-result">
+            <button type="button" aria-pressed={mode === 'file'} onClick={() => switchMode('file')}>
+              <Icon name="fileCheck" size={15} /> Private file
+            </button>
+          </div>
+          {field && <input type="hidden" name={field.name} value={digest} />}
+          {mode === 'link' ? (
+            <>
+              <p className="muted">
+                {verifying
+                  ? 'Anyone can check a public link: no file and no secret code.'
+                  : 'Point reviewers to a public page that explains the request, such as a GitHub issue, a gist or a HackMD note. The link goes on chain as the memo.'}
+              </p>
+              <label className="form-field">
+                <span>Link (https, up to {MAX_LINK_BYTES} characters)</span>
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={link}
+                  placeholder="https://github.com/you/project/issues/12"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setLink(event.target.value)
+                    clearResult()
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    if (link.trim()) void checkLink(link)
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="button button-outline button-small"
+                disabled={!link.trim()}
+                onClick={() => void checkLink(link)}
+              >
+                {working ? 'Checking the link…' : verifying ? 'Check the link' : 'Use this link'}
+              </button>
+              {digest && checkedLink && (
+                <>
+                  <EvidenceBanner
+                    label={verifying ? `Matches the fingerprint ${sourceWhere}.` : 'Fingerprint made from the link'}
+                    value={digest}
+                    verified={verifying}
+                  />
+                  <a className="quiet-link evidence-link" href={checkedLink} target="_blank" rel="noopener noreferrer">
+                    <Icon name="external" size={15} /> Open {checkedLink.replace(/^https:\/\//, '')}
+                  </a>
+                  {!verifying && memoFilled && (
+                    <small className="muted">The memo now holds this link, so reviewers can open it from the request.</small>
+                  )}
+                  {!verifying && !memoFilled && (
+                    <small className="muted">Share this link with the reviewers, or put it in the memo.</small>
+                  )}
+                </>
+              )}
+              {verifying && !memoLink && !digest && (
+                <small className="muted">This request has no link in its memo. Paste the link the requester shared.</small>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="muted">The receipt file and its code never leave this browser.</p>
+              <label className="form-field">
+                <span>Receipt file (up to 25 MB)</span>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  onChange={(event) => {
+                    setFile(event.target.files?.[0])
+                    clearResult()
+                  }}
+                />
+              </label>
+              {file && <p className="evidence-filename mono muted">{file.name}</p>}
+              <button type="button" className="quiet-link" onClick={useSample}>
+                <Icon name="fileCheck" size={15} />
+                {verifying && sampleNonce ? 'Verify sample receipt' : 'Use sample receipt file'}
+              </button>
+              {verifying && (
                 <label className="form-field">
-                  <span>Secret code to share with the receipt</span>
-                  <input value={nonce} readOnly onFocus={(event) => event.target.select()} />
+                  <span>Secret code from the requester</span>
+                  <input
+                    value={nonce}
+                    maxLength={64}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      setNonce(event.target.value)
+                      clearResult()
+                    }}
+                  />
                 </label>
-                <EvidenceBanner label="Fingerprint made" value={digest} />
+              )}
+              <button
+                type="button"
+                className="button button-outline button-small"
+                disabled={!file || (verifying && !nonce)}
+                onClick={() => void calculate(file, nonce)}
+              >
+                {working
+                  ? 'Checking the receipt…'
+                  : verifying
+                    ? 'Check receipt and code'
+                    : 'Make the fingerprint'}
+              </button>
+              {!working && !file && <small className="muted">Choose a receipt file or use the sample first.</small>}
+              {!working && file && verifying && !nonce && (
+                <small className="muted">Enter the secret code from the requester to check the file.</small>
+              )}
+              {verifying && (sampleNonce || (digest && file)) && (
                 <button
                   type="button"
                   className="quiet-link"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(nonce)
-                      setCopied(true)
-                    } catch {
-                      setError('Select the code above to copy it.')
-                    }
-                  }}
+                  onClick={() => void calculate(file ?? sampleReceiptFile(), file ? nonce : sampleNonce ?? '', true)}
                 >
-                  <Icon name="copy" size={15} /> {copied ? 'Code copied' : 'Copy code'}
+                  Test tampered file mismatch
                 </button>
-              </div>
-            ))}
+              )}
+              {digest &&
+                (verifying ? (
+                  <EvidenceBanner label={`Matches the fingerprint ${sourceWhere}.`} value={digest} verified />
+                ) : (
+                  <div className="proof-result">
+                    <label className="form-field">
+                      <span>Secret code to share with the receipt</span>
+                      <input value={nonce} readOnly onFocus={(event) => event.target.select()} />
+                    </label>
+                    <EvidenceBanner label="Fingerprint made" value={digest} />
+                    <button
+                      type="button"
+                      className="quiet-link"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(nonce)
+                          setCopied(true)
+                        } catch {
+                          setError('Select the code above to copy it.')
+                        }
+                      }}
+                    >
+                      <Icon name="copy" size={15} /> {copied ? 'Code copied' : 'Copy code'}
+                    </button>
+                  </div>
+                ))}
+            </>
+          )}
         </>
       )}
       {tampered && (
@@ -225,9 +379,9 @@ export function EvidenceInput({
         </p>
       )}
       {field && (
-        <button type="button" className="quiet-link" onClick={toggleMode}>
+        <button type="button" className="quiet-link" onClick={toggleManual}>
           {manual
-            ? 'Use the receipt file'
+            ? 'Use a link or a file'
             : verifying
               ? 'I checked the receipt elsewhere'
               : 'Type the fingerprint instead'}

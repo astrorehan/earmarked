@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { parseSignRecord, type RawSearchParams } from '@/components/sign/helpers'
-import { SignWorkbench } from '@/components/sign/sign-workbench'
+import { SignBatchWorkbench, SignWorkbench } from '@/components/sign/sign-workbench'
 import { Icon } from '@/components/ui'
 import './sign.css'
 
@@ -25,7 +25,11 @@ export default async function SignPage({
       <Header />
       <main id="main" className="sign-page">
         {parsed.ok ? (
-          <SignWorkbench request={parsed.request} />
+          parsed.kind === 'batch' ? (
+            <SignBatchWorkbench batch={parsed.batch} />
+          ) : (
+            <SignWorkbench request={parsed.request} />
+          )
         ) : (
           <div className="sign-container">
             <section className="sign-invalid" aria-labelledby="sign-invalid-title">

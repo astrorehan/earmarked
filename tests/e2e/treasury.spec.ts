@@ -411,7 +411,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await page.getByRole('button', { name: 'Review reimbursements', exact: true }).click()
   await page.getByRole('button', { name: /Expense #1/ }).click()
   await expect(page).toHaveURL(/lane=reimbursements&item=1/)
-  await page.evaluate(() => sessionStorage.removeItem('earmarked-wallet'))
+  await page.evaluate(() => { localStorage.removeItem('earmarked-wallet'); sessionStorage.removeItem('earmarked-wallet') })
   await page.reload()
   await page.getByRole('dialog').getByRole('button', { name: 'Connect wallet to act' }).click()
   await page.evaluate(

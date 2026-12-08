@@ -22,18 +22,29 @@ import {
   type Workspace,
 } from '@/lib/budget'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
-import { describeSignRequest, type SignRequest } from '@/lib/sign-link'
+import {
+  describeSignBatch,
+  describeSignRequest,
+  type SignBatchRequest,
+  type SignRequest,
+} from '@/lib/sign-link'
+import { estimateSetupBatchBudget, predictNextProgramId } from '@/lib/setup-plan'
 import { onChainSpendView, PLAIN_SPEND_LIMITS, spendLimitSentence } from '@/lib/spending'
 import {
   adena,
   connectWallet,
+  isWalletRemembered,
   readWallet,
+  setWalletRemembered,
+  signBatch,
   signCall,
   switchToOnyx,
+  WALLET_SESSION_KEY,
   type Receipt,
   type WalletAccount,
 } from '@/lib/wallet'
 import {
+  batchAmountUnit,
   depositRefusal,
   formatAttachedCoins,
   formatSignAmount,
@@ -45,8 +56,6 @@ import {
   signGroupLabel,
   signGroupNote,
 } from './helpers'
-
-const WALLET_SESSION_KEY = 'earmarked-wallet'
 
 // Shown once in the Fund and Team rows, so the argument list skips them.
 const SUMMARY_PARAMS = new Set(['programID', 'lane', 'earmark'])
@@ -86,11 +95,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const spendRead = useTreasuryRead<SpendCheckResult>(spendQuery, revision)
 
   useEffect(() => {
-    try {
-      shouldReadWallet.current = sessionStorage.getItem(WALLET_SESSION_KEY) === 'connected'
-    } catch {
-      /* Session storage is optional. */
-    }
+    shouldReadWallet.current = isWalletRemembered()
     let mounted = true
     let seq = 0
     let timer: number | undefined
@@ -115,25 +120,29 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
     }
 
     const onFocus = () => void syncWallet()
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== WALLET_SESSION_KEY) return
+      const remembered = isWalletRemembered()
+      shouldReadWallet.current = remembered
+      if (!remembered) setAccount(undefined)
+      else void syncWallet()
+    }
     onFocus()
     window.addEventListener('focus', onFocus)
+    window.addEventListener('storage', onStorage)
     document.addEventListener('visibilitychange', onFocus)
     return () => {
       mounted = false
       window.clearTimeout(timer)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onFocus)
     }
   }, [])
 
   function updateAccount(next?: WalletAccount) {
     shouldReadWallet.current = Boolean(next)
-    try {
-      if (next) sessionStorage.setItem(WALLET_SESSION_KEY, 'connected')
-      else sessionStorage.removeItem(WALLET_SESSION_KEY)
-    } catch {
-      /* Ignore storage failure. */
-    }
+    setWalletRemembered(Boolean(next))
     setAccount(next)
   }
 
@@ -656,6 +665,461 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
                     : depositChecking
                       ? 'Checking the fund on Onyx…'
                       : 'Review and sign in Adena'}
+              </button>
+            </div>
+          )}
+
+          <div className="sign-actions">
+            <a className="quiet-link" href={FAUCET_URL} target="_blank" rel="noreferrer">
+              Get test GNOT <Icon name="external" size={14} />
+            </a>
+            <Link className="quiet-link" href="/ai">
+              Connect your AI <Icon name="arrow" size={14} />
+            </Link>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
+  const { release, requests, calls, signer: expectedSigner } = batch
+  const unit = batchAmountUnit(batch)
+  const formatAmountForBatch = (raw: string) => formatSignAmount(raw, unit)
+  const headline = describeSignBatch(batch, formatAmountForBatch)
+  const budget = estimateSetupBatchBudget(calls)
+
+  const createRequest = requests[0]?.realm === 'treasury' && requests[0].call.method === 'CreateProgram'
+    ? requests[0]
+    : undefined
+  const addedTeams = requests.filter((entry) => entry.realm === 'treasury' && entry.call.method === 'AddPolicy')
+  const openRequest = requests.find((entry) => entry.realm === 'treasury' && entry.call.method === 'Open')
+  const predictedProgramId = addedTeams[0]?.values.programID ?? openRequest?.values.programID
+
+  const [revision, setRevision] = useState(0)
+  const [installed, setInstalled] = useState(false)
+  const [account, setAccount] = useState<WalletAccount>()
+  const [walletBusy, setWalletBusy] = useState(false)
+  const [signing, setSigning] = useState(false)
+  const [walletError, setWalletError] = useState('')
+  const [receipt, setReceipt] = useState<Receipt>()
+  const [copiedHash, setCopiedHash] = useState(false)
+  const shouldReadWallet = useRef(false)
+
+  // When creating a new fund atomically, verify the predicted program ID against Onyx's LatestProgramID.
+  const latestRead = useTreasuryRead<{ id: string }>(
+    createRequest && predictedProgramId ? `view=latest&release=${encodeURIComponent(release)}` : null,
+    revision,
+  )
+
+  useEffect(() => {
+    shouldReadWallet.current = isWalletRemembered()
+    let mounted = true
+    let seq = 0
+    let timer: number | undefined
+
+    async function syncWallet(attempt = 0) {
+      if (!mounted) return
+      window.clearTimeout(timer)
+      const provider = adena()
+      setInstalled(Boolean(provider))
+      if (!provider) {
+        if (shouldReadWallet.current && attempt < 16) {
+          timer = window.setTimeout(() => void syncWallet(attempt + 1), 250)
+        }
+        return
+      }
+      if (!shouldReadWallet.current) return
+      const current = ++seq
+      const next = await readWallet().catch(() => undefined)
+      if (mounted && shouldReadWallet.current && current === seq) {
+        setAccount(next)
+      }
+    }
+
+    const onFocus = () => void syncWallet()
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== WALLET_SESSION_KEY) return
+      shouldReadWallet.current = isWalletRemembered()
+      if (!shouldReadWallet.current) setAccount(undefined)
+      else void syncWallet()
+    }
+    onFocus()
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('storage', onStorage)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      mounted = false
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [])
+
+  function updateAccount(next?: WalletAccount) {
+    shouldReadWallet.current = Boolean(next)
+    setWalletRemembered(Boolean(next))
+    setAccount(next)
+  }
+
+  async function handleConnect() {
+    setWalletError('')
+    setWalletBusy(true)
+    try {
+      const next = await connectWallet()
+      updateAccount(next)
+    } catch (error) {
+      setWalletError(error instanceof Error ? error.message : 'Adena could not be connected.')
+    } finally {
+      setWalletBusy(false)
+    }
+  }
+
+  async function handleSwitchNetwork() {
+    setWalletError('')
+    setWalletBusy(true)
+    try {
+      const next = await switchToOnyx()
+      updateAccount(next)
+    } catch (error) {
+      setWalletError(error instanceof Error ? error.message : 'Could not switch Adena to Onyx.')
+    } finally {
+      setWalletBusy(false)
+    }
+  }
+
+  let chainNextId: string | undefined
+  if (latestRead.data?.id !== undefined) {
+    try {
+      chainNextId = predictNextProgramId(latestRead.data.id)
+    } catch {
+      chainNextId = undefined
+    }
+  }
+  const idMismatch = Boolean(createRequest && predictedProgramId && chainNextId && chainNextId !== predictedProgramId)
+
+  async function handleSignBatch() {
+    if (!account || account.chainId !== CHAIN_ID || signing || idMismatch) return
+    setWalletError('')
+    setReceipt(undefined)
+    setSigning(true)
+    try {
+      // Gno multi-message transactions are atomic: if any message fails (for example, another
+      // fund was created concurrently), none of the calls apply.
+      const result = await signBatch(calls, account.address)
+      setReceipt(result)
+      setCopiedHash(false)
+      if (result.status === 'rejected') {
+        setRevision((value) => value + 1)
+      }
+    } catch (error) {
+      setWalletError(error instanceof Error ? error.message : 'The transaction could not be signed.')
+    } finally {
+      setSigning(false)
+    }
+  }
+
+  const signerMismatch = Boolean(expectedSigner && account && account.address !== expectedSigner)
+  const onOnyx = account?.chainId === CHAIN_ID
+  const confirmed = receipt && (receipt.status === 'confirmed' || receipt.status === 'submitted')
+  const createdProgramId = receipt?.program ?? predictedProgramId
+  const fundHref = createdProgramId ? programURL(release, createdProgramId) : '/treasury'
+
+  return (
+    <div className="sign-container">
+      <header className="sign-head">
+        <div className="sign-eyebrow">
+          <span className="sign-chip">
+            <Icon name="layers" size={14} />
+            Atomic batch · {calls.length} messages
+          </span>
+          <span className="label-mono">Onyx testnet · Release {release}</span>
+        </div>
+        <h1 className="sign-headline">{headline}</h1>
+        <p className="sign-sub">
+          All {calls.length} messages run in one atomic transaction. If any step fails on Onyx, nothing applies.
+        </p>
+      </header>
+
+      {idMismatch && chainNextId && predictedProgramId && (
+        <div className="sign-note" data-tone="error" role="alert">
+          <Icon name="alert" size={18} className="sign-note-icon" />
+          <div className="sign-note-body">
+            <strong>This link is out of date</strong>
+            <p>
+              Another fund was created on Onyx since this link was prepared. This link targets Fund #{predictedProgramId},
+              but the next available fund number is now Fund #{chainNextId}. Ask your AI assistant to prepare a fresh
+              link, or use the setup wizard in Earmarked.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {createRequest && predictedProgramId && chainNextId === predictedProgramId && (
+        <div className="sign-note" data-tone="info" role="status">
+          <Icon name="check" size={18} className="sign-note-icon" />
+          <div className="sign-note-body">
+            <p>
+              Checked against Onyx: Fund #{predictedProgramId} is the next fund number. Signing once creates
+              {openRequest ? ', configures, and opens' : ' and configures'} it atomically.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <section className="sign-panel" aria-labelledby="sign-batch-summary-title">
+        <div className="sign-panel-head">
+          <h2 id="sign-batch-summary-title">Transaction summary</h2>
+          <Status tone="green">1 signature · {calls.length} messages</Status>
+        </div>
+
+        <dl className="sign-details">
+          <div className="sign-detail-row">
+            <dt>Messages</dt>
+            <dd>{budget.messageCount} calls in one transaction</dd>
+          </div>
+          {BigInt(budget.openingDepositRaw) > 0n && (
+            <div className="sign-detail-row">
+              <dt>Opening deposit</dt>
+              <dd>{formatSignAmount(budget.openingDepositRaw, budget.openingDenom)}</dd>
+            </div>
+          )}
+          <div className="sign-detail-row">
+            <dt>Storage deposit cap</dt>
+            <dd>Up to {formatGnot(budget.maxStorageDepositUgnot)} (unused amount stays in your wallet)</dd>
+          </div>
+          <div className="sign-detail-row">
+            <dt>Gas fee</dt>
+            <dd>{formatGnot(budget.gasFeeUgnot)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="sign-panel" aria-labelledby="sign-batch-steps-title">
+        <div className="sign-panel-head">
+          <h2 id="sign-batch-steps-title">What happens on chain</h2>
+          <span className="label-mono">In exact order</span>
+        </div>
+
+        <ol className="sign-batch-list">
+          {requests.map((entry, index) => {
+            const stepSummary = describeSignRequest(entry, formatAmountForBatch)
+            return (
+              <li className="sign-batch-step" key={`${entry.realm}-${entry.call.method}-${index}`}>
+                <div className="sign-batch-step-head">
+                  <span className="sign-batch-index">{index + 1}</span>
+                  <div className="sign-batch-step-copy">
+                    <p className="sign-batch-step-summary">{stepSummary}</p>
+                    <code className="sign-func-badge mono">
+                      {entry.realm}.{entry.call.method}
+                    </code>
+                  </div>
+                </div>
+                <details className="sign-batch-details">
+                  <summary>Inspect parameters</summary>
+                  <dl className="sign-details">
+                    {entry.method.params.map((name) => (
+                      <div className="sign-detail-row" key={name}>
+                        <dt>{signArgumentLabel(name)}</dt>
+                        <dd className={isMonospaceArgument(name) ? 'mono sign-mono-value' : undefined}>
+                          {formatSignArgumentValue(name, entry.values[name], unit)}
+                        </dd>
+                      </div>
+                    ))}
+                    {entry.call.amount !== undefined && (
+                      <div className="sign-detail-row">
+                        <dt>Attached coins</dt>
+                        <dd>{formatAttachedCoins(entry.call)}</dd>
+                      </div>
+                    )}
+                    <div className="sign-detail-row">
+                      <dt>Realm</dt>
+                      <dd>
+                        <code className="sign-realm-path mono">{entry.call.realm}</code>
+                      </dd>
+                    </div>
+                  </dl>
+                </details>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+
+      {confirmed && receipt ? (
+        <section className="sign-receipt" aria-labelledby="sign-batch-receipt-title" role="status">
+          <div className="sign-receipt-head">
+            <Icon name="check" size={20} />
+            <h2 id="sign-batch-receipt-title">
+              {receipt.status === 'confirmed' ? 'Fund created' : 'Transaction submitted'}
+            </h2>
+          </div>
+          {receipt.hash && (
+            <div className="sign-account-box">
+              <a
+                className="sign-hash-link mono"
+                href={transactionLink(receipt.hash)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {receipt.hash}
+                <Icon name="external" size={14} />
+              </a>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={copiedHash ? 'Transaction hash copied' : 'Copy transaction hash'}
+                title={copiedHash ? 'Copied' : 'Copy transaction hash'}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(receipt.hash!)
+                    setCopiedHash(true)
+                  } catch {
+                    setCopiedHash(false)
+                  }
+                }}
+              >
+                <Icon name={copiedHash ? 'check' : 'copy'} size={16} />
+              </button>
+            </div>
+          )}
+          <div className="sign-actions">
+            <Link className="button" href={fundHref}>
+              Open {createdProgramId ? `Fund #${createdProgramId}` : 'treasury'}
+              <Icon name="arrow" size={16} />
+            </Link>
+            {createdProgramId && addedTeams.map((teamReq) => (
+              <Link
+                key={teamReq.values.lane}
+                className="button button-outline"
+                href={`/treasury/teams/${encodeURIComponent(teamReq.values.lane)}?program=${createdProgramId}&release=${release}`}
+              >
+                {policyInfo(teamReq.values.lane).title}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="sign-panel" aria-labelledby="sign-batch-wallet-title">
+          <div className="sign-wallet-head">
+            <div className="sign-wallet-brand">
+              <BrandImage brand="adena" size={28} />
+              <div>
+                <h2 id="sign-batch-wallet-title">Sign once with Adena</h2>
+                <small>Onyx testnet ({CHAIN_ID})</small>
+              </div>
+            </div>
+            {account ? (
+              <Status tone={onOnyx ? 'green' : 'amber'}>
+                {onOnyx ? 'Connected on Onyx' : 'Switch to Onyx'}
+              </Status>
+            ) : (
+              <Status tone="muted">{installed ? 'Not connected' : 'Adena not detected'}</Status>
+            )}
+          </div>
+
+          {expectedSigner && !signerMismatch && (
+            <p className="sign-sub">
+              Expected account: <code className="mono sign-mono-value">{expectedSigner}</code>
+            </p>
+          )}
+
+          {account && (
+            <div className="sign-account-box">
+              <code className="mono">{account.address}</code>
+              <button
+                type="button"
+                className="quiet-link"
+                onClick={() => updateAccount(undefined)}
+                disabled={walletBusy || signing}
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+
+          {signerMismatch && account && expectedSigner && (
+            <div className="sign-note" data-tone="warning" role="alert">
+              <Icon name="alert" size={18} className="sign-note-icon" />
+              <div className="sign-note-body">
+                <strong>Connected account does not match the link</strong>
+                <p>
+                  This link expects <code className="mono">{expectedSigner}</code>, but Adena is connected as{' '}
+                  <code className="mono">{account.address}</code>.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {receipt?.status === 'rejected' && (
+            <div className="sign-note" data-tone="error" role="alert">
+              <Icon name="alert" size={18} className="sign-note-icon" />
+              <div className="sign-note-body">
+                <strong>Onyx rejected the transaction</strong>
+                <p>{receipt.error ?? 'Nothing was created. Check the details and try again.'}</p>
+              </div>
+            </div>
+          )}
+
+          {walletError && (
+            <p role="alert" className="form-error">
+              {walletError}
+            </p>
+          )}
+
+          {!installed ? (
+            <div className="sign-note" data-tone="warning">
+              <Icon name="wallet" size={18} className="sign-note-icon" />
+              <div className="sign-note-body">
+                <p>
+                  Adena was not found in this browser. Open this link in a desktop browser with Adena installed to sign.
+                </p>
+                <a className="sign-inline-link" href={ADENA_URL} target="_blank" rel="noreferrer">
+                  Install Adena
+                  <Icon name="external" size={14} />
+                </a>
+              </div>
+            </div>
+          ) : !account ? (
+            <div className="sign-actions">
+              <button
+                type="button"
+                className="button button-wide"
+                onClick={() => void handleConnect()}
+                disabled={walletBusy}
+              >
+                <Icon name="wallet" size={18} />
+                {walletBusy ? 'Waiting for Adena…' : 'Connect Adena'}
+              </button>
+            </div>
+          ) : !onOnyx ? (
+            <div className="sign-actions">
+              <button
+                type="button"
+                className="button button-wide"
+                onClick={() => void handleSwitchNetwork()}
+                disabled={walletBusy}
+              >
+                <Icon name="refresh" size={18} />
+                {walletBusy ? 'Switching network…' : 'Switch to Onyx'}
+              </button>
+            </div>
+          ) : (
+            <div className="sign-actions">
+              <button
+                type="button"
+                className="button button-wide"
+                onClick={() => void handleSignBatch()}
+                disabled={signing || idMismatch}
+              >
+                <Icon name="wallet" size={18} />
+                {signing
+                  ? 'Waiting for Adena…'
+                  : idMismatch
+                    ? 'Link out of date — refresh needed'
+                    : `Sign ${calls.length} messages in Adena`}
               </button>
             </div>
           )}

@@ -59,7 +59,7 @@ const POINTS: GuaranteePoint[] = [
     id: 'approval-rules',
     icon: 'users',
     title: 'Each team approves its own way',
-    body: 'Maintenance votes two of three. Reimbursements pairs a submitter with a separate finance approver who can approve in full or in part. Operations sends larger requests to more approvers. A guardian can veto an Emergency or AI agent proposal during its challenge window, and Open grants lets anyone apply to a review committee.',
+    body: 'Maintenance votes two of three. Reimbursements pairs a submitter with a separate finance approver who can approve in full or in part. Operations sends larger requests to more approvers. A guardian can veto an Emergency or AI agent proposal during its challenge window, Open grants lets anyone apply to a review committee, and Stipends approves a recurring payment once instead of every month.',
     visual: (
       <div className="trust-stack">
         <a className="trust-approval-row" href={MAINTENANCE_VOTE_TX_URL}>

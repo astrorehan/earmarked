@@ -1,18 +1,19 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
 import { submitItem } from '@/lib/actions'
-import { formatBlocksDuration, isOfficialFund, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
+import { formatBlocksDuration, hasOpenFunding, isOfficialFund, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
-import type { Attention } from '../attention'
+import { isOpenGrantsFund, type Attention } from '../attention'
 import { ItemStatus } from '../details'
 import { PolicyTags } from '../earmarks'
 import { readyOptions, requestOptions } from '../new-request'
+import { SetupWizardWithRouter } from '../setup-wizard'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
 
@@ -70,12 +71,24 @@ export function ProgramMeta() {
 
 /** The program's next steps as buttons. A page's own `main` action takes the filled button when it has one. */
 export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: ReactNode }) {
-  const { programActions } = useTreasury()
+  const { programActions, signer, account, release } = useTreasury()
+  const [guestWizardOpen, setGuestWizardOpen] = useState(false)
   const [primary, ...rest] = programActions
   const outlined = main && primary ? programActions : rest
+  const showGuestCreate = !signer && hasOpenFunding(release)
   return (
     <>
       {extra}
+      {showGuestCreate && (
+        <button
+          type="button"
+          className="button button-outline button-small"
+          aria-haspopup="dialog"
+          onClick={() => setGuestWizardOpen(true)}
+        >
+          <Icon name="plus" size={16} /> Create a fund
+        </button>
+      )}
       {outlined.map((action) => (
         <button key={action.label} type="button" className="button button-outline button-small" aria-haspopup="dialog" onClick={action.onClick}>
           {action.icon === 'adena' ? <BrandImage brand="adena" size={17} /> : <Icon name={action.icon} size={16} />} {action.label}
@@ -86,22 +99,32 @@ export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: Reac
           {primary.icon === 'adena' ? <BrandImage brand="adena" size={17} /> : <Icon name={primary.icon} size={16} />} {primary.label}
         </button>
       ))}
+      {guestWizardOpen && (
+        <SetupWizardWithRouter account={account} onClose={() => setGuestWizardOpen(false)} />
+      )}
     </>
   )
 }
 
 /**
- * What the New request button does on an open fund: go straight to the form when the wallet asks for exactly one
- * team, otherwise open the team picker, which also says who asks for each team. Undefined when the fund takes no
- * requests.
+ * What the New request / Apply for a grant button does on an open fund: go straight to the form when
+ * exactly one team is available, otherwise open the team picker. Undefined when the fund takes no requests.
  */
 export function useNewRequest() {
   const { program, teams, roles, signer, rolesLoading, openNewRequest, requestAction } = useTreasury()
   if (!program || program.status !== 'active' || teams.length === 0) return undefined
-  const ready = readyOptions(requestOptions(program, teams, roles, signer, rolesLoading))
-  const only = ready.length === 1 ? ready[0] : undefined
+  const allOpenGrants = isOpenGrantsFund(teams)
+  const options = requestOptions(program, teams, roles, signer, rolesLoading)
+  const ready = readyOptions(options)
+  const openGrantReady = allOpenGrants ? options.filter((option) => !option.closed) : []
+  const targets = signer ? ready : openGrantReady
+  const only = targets.length === 1 ? targets[0] : undefined
+  const primary = allOpenGrants ? openGrantReady.length > 0 : ready.length > 0
   return {
     canAsk: ready.length > 0,
+    primary,
+    allOpenGrants,
+    label: allOpenGrants ? 'Apply for a grant' : 'New request',
     open: () => (only?.details ? requestAction(submitItem(program, only.team.lane, only.details)) : openNewRequest()),
   }
 }
@@ -110,11 +133,11 @@ export function NewRequestButton({ request }: { request: NonNullable<ReturnType<
   return (
     <button
       type="button"
-      className={request.canAsk ? 'button button-small' : 'button button-outline button-small'}
+      className={request.primary ? 'button button-small' : 'button button-outline button-small'}
       aria-haspopup="dialog"
       onClick={request.open}
     >
-      <Icon name="plus" size={16} /> New request
+      <Icon name="plus" size={16} /> {request.label}
     </button>
   )
 }

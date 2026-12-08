@@ -19,7 +19,7 @@ export function RouteState({ code, title, children, actions }: {
         <nav className="route-state-links" aria-label="Elsewhere on Earmarked">
           <Link className="quiet-link" href="/check">Spending check</Link>
           <Link className="quiet-link" href="/treasury/playground">Sandbox</Link>
-          <Link className="quiet-link" href="/docs">Docs</Link>
+          <a className="quiet-link" href="/docs">Docs</a>
         </nav>
       </div>
     </main>

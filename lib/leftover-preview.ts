@@ -60,3 +60,11 @@ export function formatLeftoverPreviewNote(
   }
   return `${first} Leftovers are shared by contribution, so a new deposit joins the pool with earlier spent contributions.`
 }
+
+export function formatDepositLeftoverWarning(
+  preview: LeftoverPreview,
+  earmark = '',
+): string {
+  const subject = earmark ? 'This earmark' : 'The general fund'
+  return `${subject} has already spent part of what donors gave. If it closes now, every donor, including you, gets the same share of what is left: about ${preview.backingLabel} of what they gave.`
+}

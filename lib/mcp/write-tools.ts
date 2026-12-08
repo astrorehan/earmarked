@@ -13,6 +13,7 @@ import { isBankDenom, isProgramAsset, isTokenAsset, programDenom } from '../asse
 import {
   CHAIN_ID,
   findPolicy,
+  formatBlocksDuration,
   hasDynamicLanes,
   hasEarmarks,
   hasMultiAsset,
@@ -20,6 +21,7 @@ import {
   isExitWindowOpen,
   isNonNegativeInt64,
   isPolicyLane,
+  isPositiveInt64,
   knownPolicyKind,
   realms,
   RELEASES,
@@ -28,22 +30,38 @@ import {
   type SpendConstraint,
 } from '../budget'
 import { depositAddress, validateRefundAddress } from '../deposit'
-import { generateNonce, proofDigest } from '../evidence'
+import { generateNonce, linkProofDigest, normalizePublicLink, proofDigest } from '../evidence'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '../leftover-preview'
 import {
   getDeposit,
   getDonor,
   getExposure,
   getItemDetails,
+  getLatestProgram,
   getOpenApplicationOf,
   getPolicyDetails,
   getProgram,
   getSpendCheck,
+  getStipendSchedule,
   getWorkspace,
   OnyxError,
 } from '../onyx'
+import {
+  buildSetupCalls,
+  cloneTemplatePlan,
+  createBlankTeam,
+  getSetupTemplate,
+  parseAddressList,
+  predictNextProgramId,
+  validateSetupPlan,
+  type SetupPlan,
+  type SetupTeamKind,
+  type SetupTeamPlan,
+  type SetupTemplateId,
+} from '../setup-plan'
+import { buildBatchSignUrl } from '../sign-link'
 import { evaluatePolicySpend } from '../spending'
-import { isAddress, isOnyxRealmPath, type Call } from '../wallet'
+import { gnokeyCommand, isAddress, isOnyxRealmPath, type Call } from '../wallet'
 import {
   checkReviewEligibility,
   effectiveProgramStatus,
@@ -63,6 +81,7 @@ import {
   requireProgramId,
   requireTeam,
   resolveRelease,
+  resolveSignBase,
   SPEND_CONSTRAINT_EXPLANATIONS,
   toolError,
   toolSuccess,
@@ -84,6 +103,7 @@ const lightMethods = new Set([
   'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
   'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
   'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
+  'ApproveSchedule', 'RejectSchedule', 'StopSchedule',
 ])
 
 function gasForCall(method: string) {
@@ -278,6 +298,11 @@ export async function handlePrepareSubmitRequest(
         `Team "${team}" is an open grants lane where the caller applies for themselves (no separate recipient). Call prepare_apply_open_grant instead.`,
       )
     }
+    if (kind === 'stipends') {
+      return toolError(
+        `Team "${team}" pays by recurring schedule, not by one-off request. Call prepare_stipend with action "propose" instead.`,
+      )
+    }
 
     // optimistic/v3 panics on holdBlocks <= challenge; v4+ on holdBlocks < challenge + 2.
     const minHold = roles.challengeBlocks ? BigInt(roles.challengeBlocks) + (hasMultiAsset(release) ? 2n : 1n) : 0n
@@ -344,7 +369,7 @@ export async function handlePrepareSubmitRequest(
     let paramNames: string[]
 
     if (hasEarmarks(release) || kind === 'escalation') {
-      const submitMethod: Record<Exclude<PolicyKind, 'custom' | 'open_grants'>, string> = {
+      const submitMethod: Record<Exclude<PolicyKind, 'custom' | 'open_grants' | 'stipends'>, string> = {
         maintenance: 'SubmitMilestone',
         reimbursements: 'SubmitExpense',
         optimistic: 'Propose',
@@ -899,6 +924,7 @@ export async function handlePrepareKeeper(
     duty: KeeperDuty
     team?: string
     item?: string
+    schedule?: string
     release?: string
     caller?: string
   },
@@ -1250,6 +1276,53 @@ export async function handlePrepareKeeper(
         summaryBase = `Prepared unsigned FinalizeClose call for Fund #${id} (release ${release}).`
         break
       }
+
+      case 'pay_due': {
+        if (!hasOpenFunding(release)) return toolError('Stipends teams need release 6.')
+        const scheduleArg = args.schedule?.trim() || args.item?.trim()
+        if (!args.team?.trim() || !scheduleArg) return toolError('pay_due requires team and schedule.')
+        const team = requireTeam(args.team, release)
+        const scheduleId = scheduleArg
+        if (!isPositiveInt64(scheduleId)) return toolError('Enter a valid positive schedule ID.')
+        const policy = findPolicy(program, team)
+        if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+        const schedule = await getStipendSchedule(release, id, team, scheduleId)
+        if (schedule.status !== 'active') {
+          return toolError(`Schedule #${scheduleId} is ${schedule.status}; only an approved (active) schedule pays out.`)
+        }
+        if (!schedule.dueNow) {
+          return toolError(`The next payment on schedule #${scheduleId} is due at block ${schedule.nextDueHeight}; current height is ${workspace.height}.`)
+        }
+        if (status !== 'active') return toolError(`Fund #${id} is ${status}; scheduled payments only run while it is active.`)
+        if (policy.retired) return toolError(`Team "${team}" is retired, so no further payments can run.`)
+        if (policy.frozen) return toolError(`Team "${team}" is frozen; the payment can run once it is unfrozen.`)
+        const spend = await getSpendCheck(release, id, team, schedule.amount)
+        if (!spend.allowed) {
+          const constraint = spend.bindingConstraint || null
+          const info = constraint ? SPEND_CONSTRAINT_EXPLANATIONS[constraint] : null
+          return toolError(
+            `Payment ${BigInt(schedule.paidCount) + 1n} on schedule #${scheduleId} is due but does not fit right now` +
+              `${constraint ? ` (${constraint}${info ? `: ${info.label.toLowerCase()}` : ''})` : ''}. ` +
+              'It stays due; run it again once the fund or the team has room.',
+          )
+        }
+        call = {
+          realm: policy.path,
+          method: 'PayDue',
+          args: [program.id, team, scheduleId],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane', 'scheduleID']
+        extra.team = team
+        extra.schedule = scheduleId
+        extra.payment = `${BigInt(schedule.paidCount) + 1n} of ${schedule.totalPayments}`
+        extra.recipient = schedule.recipient
+        extra.amount = schedule.amount
+        summaryBase = `Prepared unsigned PayDue call for Fund #${id} (release ${release}), team "${team}" schedule #${scheduleId}: ` +
+          `payment ${extra.payment}, ${readableAmount(schedule.amount, programUnit(program))} to ${schedule.recipient}. The payee then withdraws it from the treasury.`
+        break
+      }
     }
 
     const data = formatUnsignedCall(call, paramNames, args.caller, extra, options.siteUrl)
@@ -1266,7 +1339,8 @@ export async function handlePrepareApplyOpenGrant(
     team: string
     amount: string
     holdBlocks: string
-    proofDigest: string
+    proofDigest?: string
+    link?: string
     memo?: string
     release?: string
     caller?: string
@@ -1282,11 +1356,28 @@ export async function handlePrepareApplyOpenGrant(
     const team = requireTeam(args.team, release)
     const amount = requireAmount(args.amount)
     const holdBlocks = requireAmount(args.holdBlocks, 'holdBlocks')
-    const digest = args.proofDigest.trim().toLowerCase()
-    if (!hex64Pattern.test(digest)) {
-      return toolError('Enter a 64-character lowercase hex SHA-256 proofDigest.')
+    const hasLink = Boolean(args.link?.trim())
+    const hasDigest = Boolean(args.proofDigest?.trim())
+    if (hasLink === hasDigest) {
+      return toolError('Pass exactly one of link (a public https link to the application) or proofDigest (from prepare_evidence).')
     }
-    const memo = validateMemo(args.memo ?? '', 'Memo')
+    let digest: string
+    let memo: string
+    if (hasLink) {
+      // The link is both the memo and the evidence: reviewers open it and recompute the fingerprint with no secret.
+      const link = normalizePublicLink(args.link!)
+      if (args.memo?.trim() && args.memo.trim() !== link) {
+        return toolError('With link, leave memo empty: the link itself becomes the public memo so reviewers can open it.')
+      }
+      digest = await linkProofDigest(link)
+      memo = validateMemo(link, 'Memo')
+    } else {
+      digest = args.proofDigest!.trim().toLowerCase()
+      if (!hex64Pattern.test(digest)) {
+        return toolError('Enter a 64-character lowercase hex SHA-256 proofDigest.')
+      }
+      memo = validateMemo(args.memo ?? '', 'Memo')
+    }
 
     const program = await getProgram(release, id)
     if (program.status !== 'active') {
@@ -1362,6 +1453,139 @@ export async function handlePrepareApplyOpenGrant(
       data.signUrl,
     )
     return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export const STIPEND_ACTIONS = ['propose', 'approve', 'reject', 'stop'] as const
+export type StipendAction = (typeof STIPEND_ACTIONS)[number]
+
+/** Most payments one schedule may promise from the MCP; matches the app's form. */
+const MAX_STIPEND_PAYMENTS = 520n
+
+export async function handlePrepareStipend(
+  args: {
+    fund: string
+    team: string
+    action: StipendAction
+    schedule?: string
+    recipient?: string
+    amountPerPayment?: string
+    everyBlocks?: string
+    payments?: string
+    memo?: string
+    reason?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(`Stipends teams require release 6 (requested release "${release}"). Pass release "6".`)
+    }
+    if (!STIPEND_ACTIONS.includes(args.action)) {
+      return toolError(`Choose an action: ${STIPEND_ACTIONS.join(', ')}. To run a payment that is due, call prepare_keeper with duty "pay_due".`)
+    }
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const program = await getProgram(release, id)
+    const policy = findPolicy(program, team)
+    if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+    if (!policy.registered) return toolError(`Team "${team}" is not set up yet.`)
+    const roles = await getPolicyDetails(release, id, team)
+    const kind: PolicyKind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+    if (kind !== 'stipends') {
+      return toolError(`Team "${team}" is ${kind}, not a stipends team. Use prepare_submit_request or prepare_apply_open_grant instead.`)
+    }
+    const caller = args.caller?.trim()
+    const callerAddress = caller && isAddress(caller) ? caller : undefined
+    const unit = programUnit(program)
+    let call: Call
+    let paramNames: string[]
+    let summary: string
+    const extra: Record<string, unknown> = { team, policyKind: 'stipends', action: args.action }
+
+    if (args.action === 'propose') {
+      if (program.status !== 'active') return toolError(`Fund #${id} is "${program.status}"; schedules can only be proposed while it is active.`)
+      if (roles.schedulesPruned) return toolError(`Team "${team}" had its schedule records cleared.`)
+      const recipient = args.recipient?.trim() ?? ''
+      if (!isAddress(recipient)) return toolError('Enter a valid payee Gno address (g1...) as recipient.')
+      const amount = requireAmount(args.amountPerPayment ?? '', 'amountPerPayment')
+      const everyBlocks = requireAmount(args.everyBlocks ?? '', 'everyBlocks')
+      const payments = requireAmount(args.payments ?? '', 'payments')
+      if (BigInt(payments) > MAX_STIPEND_PAYMENTS) return toolError(`payments can be at most ${MAX_STIPEND_PAYMENTS}.`)
+      if (BigInt(amount) > BigInt(policy.itemCap)) {
+        return toolError(`Each payment (${readableAmount(amount, unit)}) is above team "${team}"'s limit per request (${readableAmount(policy.itemCap, unit)}), so no payment could ever run.`)
+      }
+      const memo = validateMemo(args.memo ?? '', 'Memo')
+      if (callerAddress && !roles.reviewers.includes(callerAddress)) {
+        return toolError(`Only an approver of team "${team}" can propose a schedule. Approvers: ${roles.reviewers.join(', ')}.`)
+      }
+      if (roles.quorum !== undefined && roles.reviewers.filter((approver) => approver !== recipient).length < roles.quorum) {
+        return toolError('This payee is an approver and would leave too few other approvers to reach the votes needed.')
+      }
+      call = {
+        realm: policy.path,
+        method: 'ProposeSchedule',
+        args: [program.id, team, recipient, amount, everyBlocks, payments, memo],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'lane', 'recipient', 'amountPerPayment', 'everyBlocks', 'payments', 'memo']
+      summary = `Prepared unsigned ProposeSchedule call on stipends team "${team}" in Fund #${id}: ${readableAmount(amount, unit)} to ${recipient} ` +
+        `every ${everyBlocks} blocks (${formatBlocksDuration(everyBlocks)}), ${payments} payments. ` +
+        `${roles.quorum ?? 1} of ${roles.reviewers.length} approvers must agree; each payment then comes due on its own and anyone can run it with prepare_keeper duty "pay_due".`
+    } else {
+      const scheduleId = args.schedule?.trim() ?? ''
+      if (!isPositiveInt64(scheduleId)) return toolError(`${args.action} requires a schedule ID.`)
+      const schedule = await getStipendSchedule(release, id, team, scheduleId)
+      extra.schedule = scheduleId
+      if (args.action === 'stop') {
+        if (schedule.status !== 'pending' && schedule.status !== 'active') {
+          return toolError(`Schedule #${scheduleId} is already ${schedule.status}.`)
+        }
+        if (callerAddress && callerAddress !== program.sponsor && !roles.reviewers.includes(callerAddress)) {
+          return toolError(`Only an approver of team "${team}" or the treasurer can stop a schedule.`)
+        }
+        const reason = validateMemo(args.reason ?? '', 'Reason', true)
+        call = {
+          realm: policy.path,
+          method: 'StopSchedule',
+          args: [program.id, team, scheduleId, reason],
+          release,
+          program: program.id,
+        }
+        paramNames = ['programID', 'lane', 'scheduleID', 'reason']
+        summary = `Prepared unsigned StopSchedule call for schedule #${scheduleId} on team "${team}" in Fund #${id}. ` +
+          `${schedule.paidCount} of ${schedule.totalPayments} payments were made; no further payments will run.`
+      } else {
+        if (schedule.status !== 'pending') {
+          return toolError(`Schedule #${scheduleId} is ${schedule.status}; votes only count while it is pending.`)
+        }
+        if (program.status !== 'active') return toolError(`Fund #${id} is "${program.status}"; schedule votes need an active fund.`)
+        if (callerAddress) {
+          const seat = roles.reviewers.indexOf(callerAddress)
+          if (seat < 0) return toolError(`${callerAddress} is not an approver of team "${team}".`)
+          if (callerAddress === schedule.recipient) return toolError('The payee cannot vote on their own schedule.')
+          if (schedule.votes[seat] !== '' || schedule.voters.includes(callerAddress)) {
+            return toolError(`${callerAddress} already voted on schedule #${scheduleId}.`)
+          }
+        }
+        const method = args.action === 'approve' ? 'ApproveSchedule' : 'RejectSchedule'
+        call = { realm: policy.path, method, args: [program.id, team, scheduleId], release, program: program.id }
+        paramNames = ['programID', 'lane', 'scheduleID']
+        const approvals = schedule.votes.filter((vote) => vote === 'approved').length
+        summary = `Prepared unsigned ${method} call for schedule #${scheduleId} on team "${team}" in Fund #${id}: ` +
+          `${readableAmount(schedule.amount, unit)} to ${schedule.recipient} every ${schedule.everyBlocks} blocks, ${schedule.totalPayments} payments ` +
+          `(${approvals} of ${roles.quorum ?? 1} approvals so far).`
+      }
+    }
+
+    const data = formatUnsignedCall(call, paramNames, args.caller, extra, options.siteUrl)
+    return toolSuccess(appendSignLine(summary, data.signUrl), data)
   } catch (error) {
     return toolError(formatError(error))
   }
@@ -1552,6 +1776,237 @@ export async function handlePrepareRegisterToken(
     const summary = appendSignLine(
       `Prepared unsigned RegisterFromRegistry call on treasury/v6 for "${regKey}". Anyone may call; idempotent. Use the returned key as grc20:<key> when creating a fund.`,
       data.signUrl,
+    )
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export type PrepareCreateFundTeamInput = {
+  lane?: string
+  kind?: SetupTeamKind
+  periodCap?: string
+  itemCap?: string
+  canBreachFloor?: boolean
+  coordinator?: string
+  clerk?: string
+  requester?: string
+  pettyApprover?: string
+  financeOfficer?: string
+  proposer?: string
+  guardian1?: string
+  guardian2?: string
+  reviewers?: string[]
+  quorum?: number
+  pettyLimit?: string
+  standardLimit?: string
+  challengeDays?: number
+  maxOpen?: number
+  maxHoldDays?: number
+}
+
+function normalizeReviewersInput(reviewers?: string[]): string[] | undefined {
+  if (!reviewers) return undefined
+  return reviewers.flatMap((entry) => parseAddressList(entry))
+}
+
+function mergeTeamWithTemplate(
+  base: SetupTeamPlan,
+  input: PrepareCreateFundTeamInput,
+): SetupTeamPlan {
+  const lane = input.lane?.trim() || base.lane
+  const periodCap = input.periodCap !== undefined ? String(input.periodCap).trim() : base.periodCap
+  const itemCap = input.itemCap !== undefined ? String(input.itemCap).trim() : base.itemCap
+  const canBreachFloor = input.canBreachFloor ?? base.canBreachFloor
+  const reviewers = normalizeReviewersInput(input.reviewers)
+
+  switch (base.kind) {
+    case 'maintenance':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        coordinator: input.coordinator?.trim() ?? base.coordinator,
+        reviewers: reviewers ?? base.reviewers,
+        quorum: input.quorum ?? base.quorum,
+      }
+    case 'reimbursements':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        clerk: input.clerk?.trim() ?? base.clerk,
+        financeOfficer: input.financeOfficer?.trim() ?? base.financeOfficer,
+      }
+    case 'escalation':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        requester: input.requester?.trim() ?? base.requester,
+        pettyApprover: input.pettyApprover?.trim() ?? base.pettyApprover,
+        financeOfficer: input.financeOfficer?.trim() ?? base.financeOfficer,
+        reviewers: reviewers ?? base.reviewers,
+        quorum: input.quorum ?? base.quorum,
+        pettyLimit: input.pettyLimit !== undefined ? String(input.pettyLimit).trim() : base.pettyLimit,
+        standardLimit: input.standardLimit !== undefined ? String(input.standardLimit).trim() : base.standardLimit,
+      }
+    case 'optimistic':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        proposer: input.proposer?.trim() ?? base.proposer,
+        guardian1: input.guardian1?.trim() ?? base.guardian1,
+        guardian2: input.guardian2?.trim() ?? base.guardian2,
+        challengeDays: input.challengeDays ?? base.challengeDays,
+      }
+    case 'open_grants':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        reviewers: reviewers ?? base.reviewers,
+        quorum: input.quorum ?? base.quorum,
+        maxOpen: input.maxOpen ?? base.maxOpen,
+        maxHoldDays: input.maxHoldDays ?? base.maxHoldDays,
+      }
+    case 'stipends':
+      return {
+        ...base,
+        lane,
+        periodCap,
+        itemCap,
+        canBreachFloor,
+        approvers: reviewers ?? base.approvers,
+        quorum: input.quorum ?? base.quorum,
+      }
+  }
+}
+
+export async function handlePrepareCreateFund(
+  args: {
+    template: SetupTemplateId
+    title?: string
+    asset?: string
+    reserveFloor?: string
+    periodDays?: number
+    issueDays?: number
+    maxHoldDays?: number
+    govDelayDays?: number
+    initialDeposit?: string
+    teams: PrepareCreateFundTeamInput[]
+    release?: string
+    caller?: string
+    predictedProgramId?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(`prepare_create_fund creates release 6 atomic batches (requested release "${release}"). Pass release "6".`)
+    }
+    const template = getSetupTemplate(args.template)
+    if (!template) {
+      return toolError(`Unknown template "${args.template}".`)
+    }
+
+    const basePlan = cloneTemplatePlan(template.id)
+    const maxHoldDays = args.maxHoldDays ?? basePlan.maxHoldDays
+    const usedLanes: string[] = []
+    const resolvedTeams: SetupTeamPlan[] = args.teams.map((entry, index) => {
+      const requestedLane = entry.lane?.trim().toLowerCase()
+      const matched =
+        (requestedLane ? basePlan.teams.find((t) => t.lane === requestedLane) : undefined) ??
+        (!entry.kind ? basePlan.teams[index] : undefined)
+      let base: SetupTeamPlan
+      if (matched && (!entry.kind || entry.kind === matched.kind)) {
+        base = matched
+      } else if (entry.kind) {
+        base = createBlankTeam(entry.kind, usedLanes, maxHoldDays)
+      } else {
+        throw new Error(`Team #${index + 1} (${requestedLane || 'unnamed'}) does not match a template team; specify its kind (maintenance, reimbursements, escalation, optimistic, open_grants, or stipends).`)
+      }
+      const merged = mergeTeamWithTemplate(base, entry)
+      usedLanes.push(merged.lane)
+      return merged
+    })
+
+    const plan: SetupPlan = {
+      ...basePlan,
+      title: args.title?.trim() || basePlan.title,
+      asset: args.asset?.trim() || basePlan.asset,
+      reserveFloor: args.reserveFloor !== undefined ? String(args.reserveFloor).trim() : basePlan.reserveFloor,
+      periodDays: args.periodDays ?? basePlan.periodDays,
+      issueDays: args.issueDays ?? basePlan.issueDays,
+      maxHoldDays,
+      govDelayDays: args.govDelayDays ?? basePlan.govDelayDays,
+      initialDeposit: args.initialDeposit !== undefined ? String(args.initialDeposit).trim() : basePlan.initialDeposit,
+      teams: resolvedTeams,
+    }
+
+    const validation = validateSetupPlan(plan)
+    if (!validation.valid) {
+      const details = Object.entries(validation.errors)
+        .map(([field, message]) => `${field}: ${message}`)
+        .join(' ')
+      return toolError(`Fund setup plan has validation errors. ${details}`)
+    }
+
+    const predictedProgramId = args.predictedProgramId?.trim()
+      ? requireProgramId(args.predictedProgramId)
+      : predictNextProgramId((await getLatestProgram(release)).id)
+
+    const built = buildSetupCalls(plan, predictedProgramId)
+    const trimmedCaller = args.caller?.trim()
+    const signer = trimmedCaller && isAddress(trimmedCaller) ? trimmedCaller : undefined
+    const signUrl = buildBatchSignUrl(built.calls, {
+      ...(signer && { signer }),
+      base: resolveSignBase({ siteUrl: options.siteUrl }),
+    })
+    if (!signUrl) {
+      return toolError('Could not encode this setup batch into a sign link.')
+    }
+
+    const signerLabel = trimmedCaller || '<your-address>'
+    const gnokeyCommands = built.calls.map((call) => gnokeyCommand(call, signerLabel))
+    const data = {
+      release,
+      template: template.id,
+      predictedProgramId,
+      opensFund: built.opensFund,
+      messageCount: built.budget.messageCount,
+      storageDepositCapUgnot: built.budget.maxStorageDepositUgnot,
+      gasFeeUgnot: built.budget.gasFeeUgnot,
+      openingDepositRaw: built.budget.openingDepositRaw,
+      signUrl,
+      summaryLines: built.summaryLines,
+      calls: built.calls.map((call) => ({
+        realm: call.realm,
+        method: call.method,
+        args: call.args,
+        ...(call.amount !== undefined && { amount: call.amount }),
+        ...(call.denom !== undefined && { denom: call.denom }),
+      })),
+      gnokeyCommands,
+    }
+
+    const summary = appendSignLine(
+      `Prepared atomic release 6 fund setup for “${plan.title}” (predicted Fund #${predictedProgramId}, ${built.budget.messageCount} messages in 1 signature, up to ${readableAmount(built.budget.maxStorageDepositUgnot, 'ugnot')} refundable storage deposit cap). ` +
+        built.summaryLines.join(' '),
+      signUrl,
     )
     return toolSuccess(summary, data)
   } catch (error) {

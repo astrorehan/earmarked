@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import type { Program } from '../lib/budget'
+import { buildSetupCalls, cloneTemplatePlan, type SetupPlan } from '../lib/setup-plan'
+import { buildBatchSignUrl } from '../lib/sign-link'
 import {
+  batchAmountUnit,
   depositRefusal,
   formatAttachedCoins,
   formatSignAmount,
@@ -14,6 +19,7 @@ import {
   signGroupLabel,
   signGroupNote,
 } from '../components/sign/helpers'
+import { SignBatchWorkbench } from '../components/sign/sign-workbench'
 import {
   AI_CAPABILITY_GROUPS,
   AI_CLIENTS,
@@ -306,4 +312,50 @@ test('depositRefusal mirrors the treasury/v5 Open and Fund refusals', () => {
   assert.equal(depositRefusal(open, program({ status: 'draft' }), sponsor), undefined)
   assert.match(depositRefusal(open, program({ status: 'draft' }), other)!, /Only the treasurer/)
   assert.match(depositRefusal(open, program({ status: 'draft', policyList: [policy('ops', { registered: false })] as Program['policyList'] }))!, /all registered/)
+})
+
+test('parseSignRecord and SignBatchWorkbench handle multi-message create-fund batches', () => {
+  const a1 = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+  const a2 = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
+  const a3 = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
+  const a4 = 'g1act22s2s2vwfq44r9nlg0vrwycrud8yucldsq8'
+  const plan: SetupPlan = {
+    ...cloneTemplatePlan('oss-project-budget'),
+    teams: [
+      {
+        lane: 'maintenance',
+        kind: 'maintenance',
+        periodCap: '2',
+        itemCap: '1',
+        canBreachFloor: false,
+        coordinator: a1,
+        reviewers: [a2, a3, a4],
+        quorum: 2,
+      },
+      {
+        lane: 'reimbursements',
+        kind: 'reimbursements',
+        periodCap: '1',
+        itemCap: '0.5',
+        canBreachFloor: false,
+        clerk: a1,
+        financeOfficer: a2,
+      },
+    ],
+  }
+  const built = buildSetupCalls(plan, '7')
+  const url = buildBatchSignUrl(built.calls)
+  assert.ok(url)
+  const record = Object.fromEntries(new URL(url).searchParams.entries())
+  const parsed = parseSignRecord(record)
+  assert.equal(parsed.ok, true)
+  if (!parsed.ok || parsed.kind !== 'batch') return
+
+  assert.equal(parsed.batch.calls.length, 6)
+  assert.equal(batchAmountUnit(parsed.batch), 'ugnot')
+  const html = renderToStaticMarkup(createElement(SignBatchWorkbench, { batch: parsed.batch }))
+  assert.match(html, /Open-source project budget/)
+  assert.match(html, /6 messages/)
+  assert.match(html, /12\.00 GNOT/)
+  assert.match(html, /Sign once with Adena/)
 })
