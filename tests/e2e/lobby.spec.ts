@@ -1,8 +1,57 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '../../components/landing/live-program'
-import { CHAIN_ID, CURRENT_RELEASE, programURL, realms } from '../../lib/budget'
+import { CHAIN_ID, CURRENT_RELEASE, programURL, realms, SHOWCASES } from '../../lib/budget'
 
 const walletAddress = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+const TREASURY_V6 = realms('6').treasury
+
+function mockAdenaForWizard(page: Page, remembered: boolean) {
+  return page.addInitScript(({ address, chainId, treasury, remembered: isRemembered }) => {
+    if (isRemembered) window.localStorage.setItem('earmarked-wallet', 'connected')
+    ;(window as unknown as { adena?: unknown }).adena = {
+      AddEstablish: async () => ({ status: 'success', type: 'SUCCESS' }),
+      GetAccount: async () => ({ status: 'success', type: 'SUCCESS', data: { address, chainId } }),
+      GetNetwork: async () => ({ status: 'success', data: { chainId } }),
+      SwitchNetwork: async () => ({ status: 'success', type: 'SUCCESS' }),
+      DoContract: async () => ({
+        status: 'success',
+        type: 'SUCCESS',
+        data: {
+          hash: 'ab'.repeat(32),
+          height: '1705001',
+          deliver_tx: {
+            ResponseBase: {
+              Error: null,
+              Events: [
+                {
+                  type: 'ProgramCreated',
+                  pkg_path: treasury,
+                  attrs: [{ key: 'program', value: '8' }],
+                },
+              ],
+            },
+          },
+        },
+      }),
+    }
+  }, { address: walletAddress, chainId: CHAIN_ID, treasury: TREASURY_V6, remembered })
+}
+
+async function fillWizardToReview(page: Page) {
+  const wizard = page.getByRole('dialog', { name: 'Create a fund' })
+  await expect(wizard).toBeVisible()
+  await wizard.getByRole('button', { name: /Next: Fund details/ }).click()
+  await wizard.getByRole('button', { name: /Next: Teams/ }).click()
+  await wizard.getByRole('textbox', { name: 'Coordinator' }).fill(walletAddress)
+  await wizard
+    .getByRole('textbox', { name: /Reviewers/ })
+    .fill('g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6, g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p')
+  await wizard
+    .getByRole('textbox', { name: /Approvers/ })
+    .fill('g1cfjr0j0cgrzgqe8eslae7x546kxf5lj9jtl9g7, g1act22s2s2vwfq44r9nlg0vrwycrud8yucldsq8')
+  await wizard.getByRole('button', { name: /Next: Review/ }).click()
+  return wizard
+}
 
 function mockLiveWorkspace(id: string = LIVE_PROGRAM.id, release = CURRENT_RELEASE) {
   const paths = realms(release)
@@ -70,7 +119,7 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
   await expect(page.getByRole('heading', { level: 1, name: 'Open a shared fund.' })).toBeVisible()
   await expect(page.getByText('Every limit lives on chain.')).toBeVisible()
   await expect(page.getByRole('link', { name: /Explore live Fund #/ })).toHaveAttribute('href', LIVE_PROGRAM_URL)
-  await expect(page.getByRole('link', { name: /Watch the 2-minute demo/ })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /Try the 2-minute demo/ })).toHaveAttribute(
     'href',
     '/treasury/playground?story=release5',
   )
@@ -80,7 +129,7 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
   expect(defaultProgramReads).toBe(0)
 
   // Hovering an action card cross-talks with the left guarantee card.
-  await page.getByRole('link', { name: /Watch the 2-minute demo/ }).hover()
+  await page.getByRole('link', { name: /Try the 2-minute demo/ }).hover()
   await expect(page.getByText('Play every role, zero wallet.')).toBeVisible()
   await page.getByRole('button', { name: /Connect Adena wallet/ }).hover()
   await expect(page.getByText('Your keys never leave Adena.')).toBeVisible()
@@ -105,6 +154,14 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
   await expect(page).toHaveURL(/\/treasury\?program=3&release=6/)
   await expect(page.getByRole('heading', { level: 1, name: LIVE_PROGRAM.title })).toBeVisible()
   expect(defaultProgramReads).toBeGreaterThan(0)
+
+  // The workspace brand links back to the lobby at /treasury.
+  const workspaceBrand = page.locator('.ws-sidebar a.ws-brand')
+  await expect(workspaceBrand).toHaveAttribute('href', '/treasury')
+  await expect(workspaceBrand).toHaveAttribute('aria-label', 'Earmarked home: all funds')
+  await workspaceBrand.click()
+  await expect(page).toHaveURL(/\/treasury$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Open a shared fund.' })).toBeVisible()
 })
 
 test('lobby adapts cleanly on mobile without horizontal overflow', async ({ page }) => {
@@ -185,4 +242,203 @@ test('connected Adena wallet sees Your treasury hub with personal funds and pend
   )
   await expect(page.getByRole('button', { name: /Create a new fund/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Browse live funds/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: new RegExp(`Explore live Fund #${LIVE_PROGRAM.id}`) })).toHaveAttribute(
+    'href',
+    LIVE_PROGRAM_URL,
+  )
+  await expect(page.getByRole('link', { name: /Try the 2-minute demo/ })).toHaveAttribute(
+    'href',
+    '/treasury/playground?story=release5',
+  )
+})
+
+test('connected hub with no funds shows live fund, micro-grants, stipends, and preserves the wizard done screen', async ({ page }) => {
+  await mockAdenaForWizard(page, true)
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    if (view === 'inbox') {
+      return route.fulfill({
+        json: {
+          address: walletAddress,
+          release: CURRENT_RELEASE,
+          noFunds: true,
+          hasMoreFunds: false,
+          funds: [],
+          needsYou: [],
+          anyone: [],
+        },
+      })
+    }
+    if (view === 'latest') return route.fulfill({ json: { id: '7' } })
+    if (view === 'policy') return route.fulfill({ json: { submitter: walletAddress, reviewers: [] } })
+    if (!view) return route.fulfill({ json: mockLiveWorkspace(query.get('program') ?? '8') })
+    return route.fulfill({ json: {} })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/treasury')
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Your treasury hub.' })).toBeVisible()
+  await expect(page.getByRole('link', { name: new RegExp(`Explore live Fund #${LIVE_PROGRAM.id}`) })).toHaveAttribute(
+    'href',
+    LIVE_PROGRAM_URL,
+  )
+  await expect(page.getByRole('link', { name: /Apply for a micro-grant/ })).toHaveAttribute(
+    'href',
+    programURL(SHOWCASES.grants.release, SHOWCASES.grants.program),
+  )
+  await expect(page.getByRole('link', { name: /Run a due stipend payment/ })).toHaveAttribute(
+    'href',
+    `/treasury/teams/stipends?program=${SHOWCASES.stipends.program}&release=${SHOWCASES.stipends.release}`,
+  )
+
+  await page.getByRole('button', { name: /Create your first fund/ }).click()
+  const wizard = await fillWizardToReview(page)
+  await wizard.getByRole('button', { name: /1 signature/ }).click()
+
+  await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
+  const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })
+  await expect(doneDialog).toBeVisible()
+  await expect(doneDialog.getByText('Share these links with your approvers')).toBeVisible()
+
+  await doneDialog.getByRole('button', { name: /Open Fund #8/ }).click()
+  await expect(doneDialog).toHaveCount(0)
+  await expect(page.getByText('Transaction confirmed.')).toBeVisible()
+})
+
+test('guest connecting inside the lobby wizard lands on the new fund with a connected sidebar', async ({ page }) => {
+  await mockAdenaForWizard(page, false)
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    if (view === 'inbox') {
+      return route.fulfill({
+        json: {
+          address: walletAddress,
+          release: CURRENT_RELEASE,
+          noFunds: true,
+          hasMoreFunds: false,
+          funds: [],
+          needsYou: [],
+          anyone: [],
+        },
+      })
+    }
+    if (view === 'latest') return route.fulfill({ json: { id: '7' } })
+    if (view === 'policy') return route.fulfill({ json: { submitter: walletAddress, reviewers: [] } })
+    if (!view) return route.fulfill({ json: mockLiveWorkspace(query.get('program') ?? '8') })
+    return route.fulfill({ json: {} })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/treasury')
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Open a shared fund.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create a fund', exact: true }).click()
+  const wizard = await fillWizardToReview(page)
+  await wizard.getByRole('button', { name: /Connect Adena to create/ }).click()
+  await wizard.getByRole('button', { name: /1 signature/ }).click()
+
+  await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
+  const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })
+  await expect(doneDialog).toBeVisible()
+  await doneDialog.getByRole('button', { name: /Open Fund #8/ }).click()
+
+  await expect(page.locator('.ws-sidebar')).not.toContainText('Not connected')
+  await expect(page.locator('.ws-sidebar')).toContainText('Connected · Onyx testnet')
+  await expect(page.getByText('Transaction confirmed.')).toBeVisible()
+})
+
+test('connected hub with more than 2 funds shows All your funds, keeper duties, and no mobile overflow', async ({ page }) => {
+  await mockAdenaForWizard(page, true)
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'inbox') {
+      return route.fulfill({
+        json: {
+          address: walletAddress,
+          release: CURRENT_RELEASE,
+          noFunds: false,
+          hasMoreFunds: false,
+          funds: [
+            {
+              id: '7',
+              release: CURRENT_RELEASE,
+              title: 'Core Contributor Grants',
+              status: 'active',
+              roles: [{ role: 'Treasurer' }],
+              needsYouCount: 0,
+              anyoneCount: 1,
+              member: true,
+            },
+            {
+              id: '6',
+              release: CURRENT_RELEASE,
+              title: 'Recurring Stipends',
+              status: 'active',
+              roles: [{ role: 'Approver', team: 'Stipends' }],
+              needsYouCount: 0,
+              anyoneCount: 1,
+              member: true,
+            },
+            {
+              id: '3',
+              release: CURRENT_RELEASE,
+              title: LIVE_PROGRAM.title,
+              status: 'active',
+              roles: [{ role: 'Treasurer' }],
+              needsYouCount: 0,
+              anyoneCount: 0,
+              member: true,
+            },
+          ],
+          needsYou: [],
+          anyone: [
+            {
+              key: '6:stipends:1',
+              fundId: '6',
+              fundTitle: 'Recurring Stipends',
+              release: CURRENT_RELEASE,
+              tone: 'green',
+              kind: 'pay_due',
+              scope: 'anyone',
+              title: 'Stipend #1 payment due',
+              detail: '0.02 GNOT · Stipends',
+              href: `/treasury/teams/stipends?program=6&release=${CURRENT_RELEASE}`,
+            },
+            {
+              key: '7:agent:3',
+              fundId: '7',
+              fundTitle: 'Core Contributor Grants',
+              release: CURRENT_RELEASE,
+              tone: 'green',
+              kind: 'settle',
+              scope: 'anyone',
+              title: 'Proposal #3 ready to settle',
+              detail: '0.04 GNOT · Agent',
+              href: `/treasury?program=7&release=${CURRENT_RELEASE}&lane=agent&item=3`,
+            },
+          ],
+        },
+      })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/treasury')
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Your treasury hub.' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /All your funds \(3\)/ })).toHaveAttribute(
+    'href',
+    `/treasury/for-me?program=7&release=${CURRENT_RELEASE}`,
+  )
+  await expect(page.getByRole('link', { name: /2 tasks anyone can run/ })).toHaveAttribute(
+    'href',
+    `/treasury/for-me?program=7&release=${CURRENT_RELEASE}`,
+  )
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })

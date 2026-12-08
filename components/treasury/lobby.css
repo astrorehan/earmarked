@@ -738,6 +738,30 @@
   padding: 0.75rem 0;
 }
 
+.lobby-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  padding: 0.72rem 0.95rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--danger, #c62828) 9%, var(--card));
+  color: var(--foreground);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  box-shadow: var(--lobby-shadow);
+}
+
+.lobby-error svg {
+  flex: none;
+  color: var(--danger, #c62828);
+}
+
+.lobby-error span {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
 /* ---------------------------------------------------- Divider, links & meta */
 
 .lobby-divider {

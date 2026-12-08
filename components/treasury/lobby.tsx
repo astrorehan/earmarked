@@ -12,17 +12,17 @@ import {
   programURL,
   realms,
   shortenAddress,
+  SHOWCASES,
   STATUS_LABELS,
 } from '@/lib/budget'
 import type { WalletInbox } from '@/lib/inbox'
-import type { Receipt, WalletAccount } from '@/lib/wallet'
+import type { WalletAccount } from '@/lib/wallet'
 import { useTreasuryRead } from './read'
-import { SetupWizardWithRouter } from './setup-wizard'
 import { Skeleton } from './states'
 
 const DEMO_URL = '/treasury/playground?story=release5'
 
-type GuaranteeKey = 'limits' | 'demo' | 'wallet' | 'create' | 'browse' | 'waiting'
+type GuaranteeKey = 'limits' | 'demo' | 'wallet' | 'create' | 'browse' | 'waiting' | 'keeper'
 
 type GuaranteeSlide = {
   key: GuaranteeKey
@@ -60,12 +60,17 @@ const HOVER_NOTES: Record<GuaranteeKey, GuaranteeSlide> = {
   browse: {
     key: 'browse',
     title: 'Every fund is publicly verifiable.',
-    copy: 'Compare live Fund #3, open micro-grants (#4), recurring stipends (#6), and settled Fund #1.',
+    copy: `Compare live Fund #${SHOWCASES.live.program}, open micro-grants (#${SHOWCASES.grants.program}), recurring stipends (#${SHOWCASES.stipends.program}), and settled Fund #${SHOWCASES.settled.program}.`,
   },
   waiting: {
     key: 'waiting',
     title: 'Only what needs your signature.',
     copy: 'Pending approvals, claimable payouts, and ready proposals gathered across all your Onyx funds.',
+  },
+  keeper: {
+    key: 'keeper',
+    title: 'Permissionless keeper duties.',
+    copy: 'Anyone on Onyx can settle finished challenge windows, sweep deposits, or run due stipends.',
   },
 }
 
@@ -109,31 +114,38 @@ export function TreasuryLobby({
   revision,
   onOpenWallet,
   onBrowseFunds,
-  onCompleteWizard,
+  onCreateFund,
 }: {
   account?: WalletAccount
   signer?: string
   revision: number
   onOpenWallet: () => void
   onBrowseFunds: () => void
-  onCompleteWizard: (receipt: Receipt) => void
+  onCreateFund: () => void
 }) {
   const dark = useDarkTheme()
   const shellRef = useRef<HTMLDivElement>(null)
-  const [wizardOpen, setWizardOpen] = useState(false)
+  const [inboxRetry, setInboxRetry] = useState(0)
   const [slideIndex, setSlideIndex] = useState(0)
   const [hoveredNote, setHoveredNote] = useState<GuaranteeKey | null>(null)
   const [artHovered, setArtHovered] = useState(false)
   const inbox = useTreasuryRead<WalletInbox>(
     signer ? `view=inbox&release=${CURRENT_RELEASE}&address=${signer}` : null,
-    revision,
+    revision + inboxRetry,
     { keepStale: true },
   )
 
   const needsYou = inbox.data?.needsYou ?? []
+  const anyone = inbox.data?.anyone ?? []
   const walletFunds = inbox.data?.funds ?? []
+  const hasMoreFunds = Boolean(inbox.data?.hasMoreFunds)
   const firstFundId = walletFunds[0]?.id ?? LIVE_PROGRAM.id
   const firstFundRelease = walletFunds[0]?.release ?? CURRENT_RELEASE
+  const forMeHref = `/treasury/for-me?program=${firstFundId}&release=${firstFundRelease}`
+  const grantsHref = programURL(SHOWCASES.grants.release, SHOWCASES.grants.program)
+  const stipendsHref = `/treasury/teams/stipends?program=${SHOWCASES.stipends.program}&release=${SHOWCASES.stipends.release}`
+  let stagger = 2
+  const nextStagger = (): CSSProperties => ({ '--i': stagger++ } as CSSProperties)
 
   // Gently rotate the three core guarantee notes while the user is not focusing a specific card.
   useEffect(() => {
@@ -278,16 +290,33 @@ export function TreasuryLobby({
                   </button>
                   <AnimatedHeading text="Your treasury hub." />
                   <p className="lobby-lead lobby-stagger" style={{ '--i': 1 } as CSSProperties}>
-                    Jump into your funds or deploy a new treasury in a single signature.
+                    {inbox.data && walletFunds.length === 0
+                      ? 'Try the live funds with your wallet, or deploy your own treasury in a single signature.'
+                      : 'Jump into your funds or deploy a new treasury in a single signature.'}
                   </p>
                 </div>
 
                 <div className="lobby-stack">
+                  {inbox.error && (
+                    <div className="lobby-error lobby-stagger" style={nextStagger()} role="alert">
+                      <Icon name="alert" size={16} />
+                      <span>Couldn&apos;t read your funds from Onyx.</span>
+                      <button
+                        type="button"
+                        className="lobby-text-action"
+                        disabled={inbox.loading}
+                        onClick={() => setInboxRetry((current) => current + 1)}
+                      >
+                        {inbox.loading ? 'Retrying…' : 'Retry'}
+                      </button>
+                    </div>
+                  )}
+
                   {needsYou.length > 0 && (
                     <Link
-                      href={`/treasury/for-me?program=${firstFundId}&release=${firstFundRelease}`}
+                      href={forMeHref}
                       className="lobby-card lobby-card-featured lobby-stagger"
-                      style={{ '--i': 2 } as CSSProperties}
+                      style={nextStagger()}
                       {...cardFx('waiting')}
                     >
                       <span className="lobby-tile lobby-tile-brand">
@@ -304,18 +333,38 @@ export function TreasuryLobby({
                     </Link>
                   )}
 
+                  {anyone.length > 0 && (
+                    <Link
+                      href={forMeHref}
+                      className="lobby-card lobby-card-compact lobby-stagger"
+                      style={nextStagger()}
+                      {...cardFx('keeper')}
+                    >
+                      <span className="lobby-tile lobby-tile-neutral">
+                        <Icon name="flash" size={18} />
+                      </span>
+                      <span className="lobby-card-copy">
+                        <strong>
+                          {anyone.length === 1 ? '1 task anyone can run' : `${anyone.length} tasks anyone can run`}
+                        </strong>
+                        <small>Keeper duties ready to settle, sweep, or pay out on Onyx.</small>
+                      </span>
+                      <Icon name="arrow" size={16} className="lobby-card-arrow" />
+                    </Link>
+                  )}
+
                   {!inbox.data && !inbox.error ? (
                     <div className="lobby-loading">
                       <Skeleton label="Finding your funds on Onyx…" />
                     </div>
-                  ) : walletFunds.length > 0 ? (
+                  ) : inbox.data && walletFunds.length > 0 ? (
                     <>
-                      {walletFunds.slice(0, 2).map((fund, idx) => (
+                      {walletFunds.slice(0, 2).map((fund) => (
                         <Link
                           key={fund.id}
                           href={programURL(fund.release, fund.id)}
                           className="lobby-card lobby-card-compact lobby-stagger"
-                          style={{ '--i': 3 + idx } as CSSProperties}
+                          style={nextStagger()}
                           {...cardFx('limits')}
                         >
                           <span className="lobby-tile lobby-tile-neutral">
@@ -339,12 +388,32 @@ export function TreasuryLobby({
                         </Link>
                       ))}
 
+                      {(walletFunds.length > 2 || hasMoreFunds) && (
+                        <Link
+                          href={forMeHref}
+                          className="lobby-card lobby-card-compact lobby-stagger"
+                          style={nextStagger()}
+                          {...cardFx('waiting')}
+                        >
+                          <span className="lobby-tile lobby-tile-neutral">
+                            <Icon name="layers" size={18} />
+                          </span>
+                          <span className="lobby-card-copy">
+                            <strong>
+                              All your funds ({walletFunds.length}{hasMoreFunds ? '+' : ''})
+                            </strong>
+                            <small>See every fund, role, and pending item on your For me page.</small>
+                          </span>
+                          <Icon name="arrow" size={16} className="lobby-card-arrow" />
+                        </Link>
+                      )}
+
                       <button
                         type="button"
                         className="lobby-card lobby-stagger"
-                        style={{ '--i': 5 } as CSSProperties}
+                        style={nextStagger()}
                         aria-haspopup="dialog"
-                        onClick={() => setWizardOpen(true)}
+                        onClick={onCreateFund}
                         {...cardFx('create')}
                       >
                         <span className="lobby-tile lobby-tile-neutral">
@@ -357,28 +426,84 @@ export function TreasuryLobby({
                         <Icon name="arrow" size={17} className="lobby-card-arrow" />
                       </button>
                     </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="lobby-card lobby-card-featured lobby-stagger"
-                      style={{ '--i': 2 } as CSSProperties}
-                      aria-haspopup="dialog"
-                      onClick={() => setWizardOpen(true)}
-                      {...cardFx('create')}
-                    >
-                      <span className="lobby-tile lobby-tile-brand">
-                        <Icon name="plus" size={19} />
-                      </span>
-                      <span className="lobby-card-copy">
-                        <strong>Create your first fund</strong>
-                        <small>Pick a template and deploy teams &amp; rules in one signature.</small>
-                      </span>
-                      <Icon name="arrow" size={17} className="lobby-card-arrow" />
-                    </button>
-                  )}
+                  ) : inbox.data ? (
+                    <>
+                      <Link
+                        href={LIVE_PROGRAM_URL}
+                        className="lobby-card lobby-card-featured lobby-stagger"
+                        style={nextStagger()}
+                        {...cardFx('limits')}
+                      >
+                        <span className="lobby-tile lobby-tile-brand">
+                          <Icon name="bank" size={19} />
+                        </span>
+                        <span className="lobby-card-copy">
+                          <strong>Explore live Fund #{LIVE_PROGRAM.id}</strong>
+                          <small>{LIVE_PROGRAM.teams} teams, donor earmarks &amp; a bounded AI agent.</small>
+                        </span>
+                        <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                      </Link>
+
+                      <Link
+                        href={grantsHref}
+                        className="lobby-card lobby-card-compact lobby-stagger"
+                        style={nextStagger()}
+                        {...cardFx('browse')}
+                      >
+                        <span className="lobby-tile lobby-tile-neutral">
+                          <Icon name="handCoins" size={18} />
+                        </span>
+                        <span className="lobby-card-copy">
+                          <span className="lobby-card-heading">
+                            <strong>Apply for a micro-grant</strong>
+                            <span className="lobby-fund-id mono">#{SHOWCASES.grants.program}</span>
+                          </span>
+                          <small>Open grants pool anyone on Onyx can apply to.</small>
+                        </span>
+                        <Icon name="arrow" size={16} className="lobby-card-arrow" />
+                      </Link>
+
+                      <Link
+                        href={stipendsHref}
+                        className="lobby-card lobby-card-compact lobby-stagger"
+                        style={nextStagger()}
+                        {...cardFx('keeper')}
+                      >
+                        <span className="lobby-tile lobby-tile-neutral">
+                          <Icon name="clock" size={18} />
+                        </span>
+                        <span className="lobby-card-copy">
+                          <span className="lobby-card-heading">
+                            <strong>Run a due stipend payment</strong>
+                            <span className="lobby-fund-id mono">#{SHOWCASES.stipends.program}</span>
+                          </span>
+                          <small>Trigger an installment on the recurring stipends fund.</small>
+                        </span>
+                        <Icon name="arrow" size={16} className="lobby-card-arrow" />
+                      </Link>
+
+                      <button
+                        type="button"
+                        className="lobby-card lobby-stagger"
+                        style={nextStagger()}
+                        aria-haspopup="dialog"
+                        onClick={onCreateFund}
+                        {...cardFx('create')}
+                      >
+                        <span className="lobby-tile lobby-tile-neutral">
+                          <Icon name="plus" size={19} />
+                        </span>
+                        <span className="lobby-card-copy">
+                          <strong>Create your first fund</strong>
+                          <small>Pick a template and deploy teams &amp; rules in one signature.</small>
+                        </span>
+                        <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                      </button>
+                    </>
+                  ) : null}
                 </div>
 
-                <div className="lobby-divider lobby-stagger" style={{ '--i': 6 } as CSSProperties} role="separator">
+                <div className="lobby-divider lobby-stagger" style={nextStagger()} role="separator">
                   <span>or</span>
                 </div>
 
@@ -386,7 +511,7 @@ export function TreasuryLobby({
                   <button
                     type="button"
                     className="lobby-card lobby-stagger"
-                    style={{ '--i': 7 } as CSSProperties}
+                    style={nextStagger()}
                     aria-haspopup="dialog"
                     onClick={onBrowseFunds}
                     {...cardFx('browse')}
@@ -402,9 +527,17 @@ export function TreasuryLobby({
                   </button>
                 </div>
 
-                <div className="lobby-links lobby-stagger" style={{ '--i': 8 } as CSSProperties} aria-label="More options">
+                <div className="lobby-links lobby-stagger" style={nextStagger()} aria-label="More options">
+                  {(walletFunds.length > 0 || Boolean(inbox.error)) && (
+                    <>
+                      <Link href={LIVE_PROGRAM_URL} className="lobby-text-action" {...cardFx('limits')}>
+                        Explore live Fund #{LIVE_PROGRAM.id}
+                      </Link>
+                      <span className="lobby-link-sep" aria-hidden>·</span>
+                    </>
+                  )}
                   <Link href={DEMO_URL} className="lobby-text-action" {...cardFx('demo')}>
-                    Watch the 2-minute demo
+                    Try the 2-minute demo
                   </Link>
                 </div>
               </>
@@ -444,7 +577,7 @@ export function TreasuryLobby({
                       <Icon name="play" size={18} />
                     </span>
                     <span className="lobby-card-copy">
-                      <strong>Watch the 2-minute demo</strong>
+                      <strong>Try the 2-minute demo</strong>
                       <small>Interactive walkthrough in your browser, no wallet.</small>
                     </span>
                     <Icon name="arrow" size={17} className="lobby-card-arrow" />
@@ -494,7 +627,7 @@ export function TreasuryLobby({
                     type="button"
                     className="lobby-text-action"
                     aria-haspopup="dialog"
-                    onClick={() => setWizardOpen(true)}
+                    onClick={onCreateFund}
                     {...cardFx('create')}
                   >
                     Create a fund
@@ -503,7 +636,7 @@ export function TreasuryLobby({
               </>
             )}
 
-            <ul className="lobby-footnotes lobby-stagger" style={{ '--i': 7 } as CSSProperties}>
+            <ul className="lobby-footnotes lobby-stagger" style={signer ? nextStagger() : ({ '--i': 7 } as CSSProperties)}>
               <li>
                 <Icon name="lock" size={14} />
                 <span>We never see your keys. Reading is always free.</span>
@@ -528,17 +661,6 @@ export function TreasuryLobby({
           </a>
         </footer>
       </div>
-
-      {wizardOpen && (
-        <SetupWizardWithRouter
-          account={account}
-          onComplete={(receipt) => {
-            setWizardOpen(false)
-            onCompleteWizard(receipt)
-          }}
-          onClose={() => setWizardOpen(false)}
-        />
-      )}
     </div>
   )
 }

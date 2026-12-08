@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { LoadingScreen } from '@/components/loading-screen'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
@@ -14,7 +14,6 @@ import { isOpenGrantsFund, type Attention } from '../attention'
 import { ItemStatus } from '../details'
 import { PolicyTags } from '../earmarks'
 import { readyOptions, requestOptions } from '../new-request'
-import { SetupWizardWithRouter } from '../setup-wizard'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
 
@@ -72,8 +71,7 @@ export function ProgramMeta() {
 
 /** The program's next steps as buttons. A page's own `main` action takes the filled button when it has one. */
 export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: ReactNode }) {
-  const { programActions, signer, account, release } = useTreasury()
-  const [guestWizardOpen, setGuestWizardOpen] = useState(false)
+  const { programActions, signer, release, openSetup } = useTreasury()
   const [primary, ...rest] = programActions
   const outlined = main && primary ? programActions : rest
   const showGuestCreate = !signer && hasOpenFunding(release)
@@ -85,7 +83,7 @@ export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: Reac
           type="button"
           className="button button-outline button-small"
           aria-haspopup="dialog"
-          onClick={() => setGuestWizardOpen(true)}
+          onClick={openSetup}
         >
           <Icon name="plus" size={16} /> Create a fund
         </button>
@@ -100,9 +98,6 @@ export function ProgramActions({ extra, main }: { extra?: ReactNode; main?: Reac
           {primary.icon === 'adena' ? <BrandImage brand="adena" size={17} /> : <Icon name={primary.icon} size={16} />} {primary.label}
         </button>
       ))}
-      {guestWizardOpen && (
-        <SetupWizardWithRouter account={account} onClose={() => setGuestWizardOpen(false)} />
-      )}
     </>
   )
 }

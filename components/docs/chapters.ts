@@ -51,7 +51,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Open the [treasury workspace](/treasury). It reads Onyx directly, so it needs no wallet and no account. Start with the live release 6 [Fund #3](${programURL('6', '3')}), which shows per-team earmark buckets, donor receipts and the AI agent team, or [Fund #4](${programURL('6', '4')}), an open micro-grants pool anyone can apply to. Release 5 stays live as a fallback and older funds such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
+            text: `Open the [app lobby](/treasury). From there you can open the live fund, try the interactive demo, connect Adena or start a new fund. The app reads Onyx directly, so looking around needs no wallet and no account. Start with the live release 6 [Fund #3](${programURL('6', '3')}), which shows per-team earmark buckets, donor receipts and the AI agent team, or [Fund #4](${programURL('6', '4')}), an open micro-grants pool anyone can apply to. Release 5 stays live as a fallback and older funds such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
           },
           {
             kind: 'list',

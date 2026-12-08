@@ -195,7 +195,8 @@ behaving.
    **Apply for a grant**, then paste a public link to your proposal (a GitHub issue, gist or HackMD note). The link
    becomes the memo and its fingerprint the evidence, so reviewers open it and the app checks it against the chain
    with no secret code. Your application waits for the committee's review.
-7. Or start your own fund: **New fund** opens a guided setup with templates (grant program, open micro-grants,
+7. Or start your own fund: **New fund** inside any fund, or **Create a fund** on the
+   [app lobby](https://earmarked.space/treasury), opens a guided setup with templates (grant program, open micro-grants,
    open-source budget, hackathon prize pool, AI agent sub-DAO). It creates the fund, adds and sets up every team, and
    opens it with a first deposit in **one Adena signature**: one transaction, all or nothing. Fund #7 was made this
    way ([transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)).

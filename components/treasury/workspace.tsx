@@ -64,10 +64,12 @@ import { TreasuryLobby } from './lobby'
 import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
 import { useProgramRoles, useTreasuryRead } from './read'
+import { SetupWizardWithRouter } from './setup-wizard'
 import { useReceipts } from './transactions'
 
 type Overlay =
   | { type: 'select' }
+  | { type: 'setup' }
   | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
   | { type: 'program' | 'refund' | 'period' | 'request' | 'follow'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
@@ -109,6 +111,7 @@ type TreasuryState = {
   openPolicy: (lane: PolicyLane) => void
   openProgram: () => void
   openProgramPicker: () => void
+  openSetup: () => void
   openPeriod: () => void
   openRefund: () => void
   openFollow: () => void
@@ -323,6 +326,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     ? policies.find((policy) => !policy.registered && !policy.retired)?.lane
     : undefined
   const openWallet = () => setOverlay({ type: 'wallet' })
+  const openSetup = () => setOverlay({ type: 'setup' })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const create = () => requestAction(createProgram(release))
 
@@ -381,6 +385,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     openPolicy,
     openProgram: () => setOverlay({ type: 'program', key: programKey }),
     openProgramPicker: () => setOverlay({ type: 'select' }),
+    openSetup,
     openPeriod: () => setOverlay({ type: 'period', key: programKey }),
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
     openFollow: () => setOverlay({ type: 'follow', key: programKey }),
@@ -459,13 +464,14 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
           revision={revision}
           onOpenWallet={openWallet}
           onBrowseFunds={() => setOverlay({ type: 'select' })}
-          onCompleteWizard={completeAction}
+          onCreateFund={openSetup}
         />
       ) : (
       <WorkspaceShell
         sections={sections}
         resources={resources}
-        homeHref="/"
+        homeHref="/treasury"
+        homeLabel="Earmarked home: all funds"
         identity={
           <ShellCard
             icon={signer ? <Icon name="wallet" /> : <BrandImage brand="adena" size={20} />}
@@ -578,6 +584,14 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
       )}
       {visibleOverlay?.type === 'select' && (
         <SelectProgramDialog current={lobby ? '' : id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
+      )}
+      {visibleOverlay?.type === 'setup' && (
+        <SetupWizardWithRouter
+          account={account}
+          onAccount={updateAccount}
+          onComplete={completeAction}
+          onClose={closeDialog}
+        />
       )}
       {visibleOverlay?.type === 'wallet' && (
         <WalletDialog
