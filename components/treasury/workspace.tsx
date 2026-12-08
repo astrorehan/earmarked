@@ -43,9 +43,21 @@ import {
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
-import { adena, readWallet, signBatch, verifiedSponsorRealm, type Receipt, type WalletAccount } from '@/lib/wallet'
+import {
+  adena,
+  isWalletRemembered,
+  readWallet,
+  setWalletRemembered,
+  signBatch,
+  verifiedSponsorRealm,
+  WALLET_SESSION_KEY,
+  type Receipt,
+  type WalletAccount,
+} from '@/lib/wallet'
+import { onyxStatusPill } from './attention'
 import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
+import { FollowDialog } from './follow-dialog'
 import { PeriodDialog } from './history'
 import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
@@ -55,7 +67,7 @@ import { useReceipts } from './transactions'
 type Overlay =
   | { type: 'select' }
   | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
-  | { type: 'program' | 'refund' | 'period' | 'request'; key: string }
+  | { type: 'program' | 'refund' | 'period' | 'request' | 'follow'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
   | { type: 'action'; action: Action; account: WalletAccount }
   | { type: 'proof'; hash: string }
@@ -97,6 +109,7 @@ type TreasuryState = {
   openProgramPicker: () => void
   openPeriod: () => void
   openRefund: () => void
+  openFollow: () => void
   inspect: (hash: string) => void
   openItem: (item: Pick<Reservation, 'lane' | 'id'>) => void
   /** Opens the team picker for a new request. */
@@ -112,8 +125,6 @@ export function useTreasury() {
   if (!state) throw new Error('useTreasury must be used inside the treasury workspace.')
   return state
 }
-
-const walletSession = 'earmarked-wallet'
 
 /** The page names the workspace shows in the breadcrumb and the browser tab. */
 const PAGES: Record<string, string> = {
@@ -203,11 +214,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   }, [release, sponsorAddress, sponsorHint])
 
   useEffect(() => {
-    try {
-      checkWallet.current = sessionStorage.getItem(walletSession) === 'connected'
-    } catch {
-      /* Session storage is optional. */
-    }
+    checkWallet.current = isWalletRemembered()
     let mounted = true
     let request = 0
     let timer: number | undefined
@@ -223,13 +230,22 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
       if (mounted && checkWallet.current && current === request) setAccount(next)
     }
     const update = () => void refreshWallet()
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== WALLET_SESSION_KEY) return
+      const remembered = isWalletRemembered()
+      checkWallet.current = remembered
+      if (!remembered) setAccount(undefined)
+      else void refreshWallet()
+    }
     update()
     window.addEventListener('focus', update)
+    window.addEventListener('storage', onStorage)
     document.addEventListener('visibilitychange', update)
     return () => {
       mounted = false
       window.clearTimeout(timer)
       window.removeEventListener('focus', update)
+      window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', update)
     }
   }, [])
@@ -244,12 +260,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
 
   function updateAccount(next?: WalletAccount) {
     checkWallet.current = Boolean(next)
-    try {
-      if (next) sessionStorage.setItem(walletSession, 'connected')
-      else sessionStorage.removeItem(walletSession)
-    } catch {
-      /* Wallet state remains available in this tab. */
-    }
+    setWalletRemembered(Boolean(next))
     setAccount(next)
   }
 
@@ -367,6 +378,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     openProgramPicker: () => setOverlay({ type: 'select' }),
     openPeriod: () => setOverlay({ type: 'period', key: programKey }),
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
+    openFollow: () => setOverlay({ type: 'follow', key: programKey }),
     inspect: (hash) => setOverlay({ type: 'proof', hash }),
     openItem: (item) => router.push(href(pathname, { lane: item.lane, item: item.id }), { scroll: false }),
     openNewRequest: () => setOverlay({ type: 'request', key: programKey }),
@@ -430,6 +442,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     { href: '/ai', label: 'Connect your AI', icon: <Icon name="code" />, external: true },
     { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
     { href: DOCS_URL, label: 'Docs', icon: <Icon name="info" />, external: true },
+    { href: '/updates', label: 'Updates', icon: <Icon name="list" />, external: true },
   ]
 
   return (
@@ -469,27 +482,42 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
               ...(teamLane ? [{ label: 'Teams', href: href('/treasury/teams') }] : []),
               { label: pageName },
             ]}
-        status={playground ? <Status tone="violet">Local sandbox</Status> : (
-          <>
-            <span
-              className="dash-live"
-              title={workspace && workspace.height !== '0' ? `Read from Onyx testnet at block ${formatAmount(workspace.height)}` : 'Onyx testnet'}
-            >
-              <Status tone="green">Live on Onyx</Status>
-            </span>
-            <button
-              type="button"
-              className="icon-button dash-refresh"
-              aria-label="Refresh fund"
-              title="Refresh fund"
-              disabled={loading}
-              data-loading={loading || undefined}
-              onClick={refresh}
-            >
-              <Icon name="refresh" size={17} />
-            </button>
-          </>
-        )}
+        status={playground ? <Status tone="violet">Local sandbox</Status> : (() => {
+          const pill = onyxStatusPill({
+            failure,
+            error,
+            hasProgram: Boolean(program),
+            height: workspace?.height,
+          })
+          return (
+            <>
+              <span className="dash-live" title={pill.title}>
+                <Status tone={pill.tone}>{pill.label}</Status>
+              </span>
+              {validId && (
+                <button
+                  type="button"
+                  className="button button-outline button-small dash-follow-trigger"
+                  aria-haspopup="dialog"
+                  onClick={state.openFollow}
+                >
+                  <Icon name="inbox" size={14} /> Follow this fund
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button dash-refresh"
+                aria-label="Refresh fund"
+                title="Refresh fund"
+                disabled={loading}
+                data-loading={loading || undefined}
+                onClick={refresh}
+              >
+                <Icon name="refresh" size={17} />
+              </button>
+            </>
+          )
+        })()}
         actions={
           <button className="nav-wallet" onClick={openWallet} type="button" aria-haspopup="dialog" data-connected={address ? '' : undefined}>
             <Icon name="wallet" size={16} />
@@ -578,6 +606,15 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
         />
       )}
       {visibleOverlay?.type === 'period' && program && <PeriodDialog program={program} onClose={closeDialog} />}
+      {visibleOverlay?.type === 'follow' && validId && (
+        <FollowDialog
+          programId={id}
+          programTitle={program?.title}
+          release={release}
+          address={address}
+          onClose={closeDialog}
+        />
+      )}
       {visibleOverlay?.type === 'policy' && context && <PolicyDialog {...context} lane={visibleOverlay.lane} />}
       {!visibleOverlay && hasItem && context && workspace && (
         <ItemDialog

@@ -37,19 +37,25 @@ export default async function DocsPage() {
                   and caps, while the treasury keeps the ledger and guards the reserve floor. Pick a lane below to follow
                   one request from submission to payout, call by call.
                 </p>
-                <Link className="docs-quicklink" href={`${site}/check`}>
-                  New here? Run the spending check <Icon name="arrow" size={16} />
-                </Link>
+                {site ? (
+                  <a className="docs-quicklink" href={`${site}/check`}>
+                    New here? Run the spending check <Icon name="arrow" size={16} />
+                  </a>
+                ) : (
+                  <Link className="docs-quicklink" href="/check">
+                    New here? Run the spending check <Icon name="arrow" size={16} />
+                  </Link>
+                )}
               </div>
             </header>
-            <RequestExplorer />
+            <RequestExplorer site={site} />
           </div>
           <StoryLine />
           <Contents />
           <LedgerAnatomy />
           <Blueprint />
-          <Reader />
-          <TryIt />
+          <Reader site={site} />
+          <TryIt site={site} />
         </div>
       </main>
       <Footer scene site={site} />

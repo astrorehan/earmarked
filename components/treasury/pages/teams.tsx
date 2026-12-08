@@ -26,6 +26,7 @@ import {
   type PolicyDetails,
 } from '@/lib/budget'
 import { Activity } from '../activity'
+import { StipendSchedules } from '../details'
 import { Address } from '../dialog'
 import { PolicyTags, TeamEarmarkSummary } from '../earmarks'
 import { People } from '../flow'
@@ -123,6 +124,13 @@ export function TeamsPage() {
 }
 
 function memberRows(team: Team, details: PolicyDetails) {
+  if (team.kind === 'stipends') {
+    return details.reviewers.map((approver, index) => ({
+      role: `Approver ${index + 1}`,
+      address: approver,
+      note: 'Proposes recurring payments and votes once on each schedule',
+    }))
+  }
   if (team.kind === 'open_grants') {
     return details.reviewers.map((reviewer, index) => ({
       role: `Reviewer ${index + 1}`,
@@ -165,7 +173,9 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
         ? { title: '3-tier matrix', note: 'Tier set by period exposure' }
         : team.kind === 'open_grants'
           ? { title: `${details.quorum ?? 1} of ${details.reviewers.length} review`, note: 'Approve full/partial or reject; no self-review' }
-          : team.kind === 'optimistic'
+          : team.kind === 'stipends'
+            ? { title: `${details.quorum ?? 1} of ${details.reviewers.length} agree once`, note: 'Per schedule; nobody votes on their own pay' }
+            : team.kind === 'optimistic'
             ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
             : { title: 'The rule decides', note: team.rule }
   return (
@@ -173,9 +183,13 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
       <li>
         {team.kind === 'open_grants'
           ? <span className="team-path-payee" aria-hidden><Icon name="globe" size={16} /></span>
-          : <People addresses={[details.submitter]} size={30} />}
-        <strong>{team.kind === 'open_grants' ? 'Anyone applies' : 'Asks'}</strong>
-        <small>{team.kind === 'open_grants' ? 'One open application per wallet' : 'The requester files it'}</small>
+          : <People addresses={team.kind === 'stipends' ? details.reviewers : [details.submitter]} size={30} />}
+        <strong>{team.kind === 'open_grants' ? 'Anyone applies' : team.kind === 'stipends' ? 'Proposes a schedule' : 'Asks'}</strong>
+        <small>
+          {team.kind === 'open_grants'
+            ? 'One open application per wallet'
+            : team.kind === 'stipends' ? 'An approver sets payee, amount and interval' : 'The requester files it'}
+        </small>
       </li>
       <li>
         <People addresses={approvers} size={30} />
@@ -184,8 +198,12 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
       </li>
       <li>
         <span className="team-path-payee" aria-hidden><Icon name="wallet" size={16} /></span>
-        <strong>Gets paid</strong>
-        <small>{team.kind === 'open_grants' ? 'The applicant collects' : 'The payee collects'}</small>
+        <strong>{team.kind === 'stipends' ? 'Paid on schedule' : 'Gets paid'}</strong>
+        <small>
+          {team.kind === 'open_grants'
+            ? 'The applicant collects'
+            : team.kind === 'stipends' ? 'Anyone runs a due payment; the payee collects' : 'The payee collects'}
+        </small>
       </li>
     </ol>
   )
@@ -239,14 +257,16 @@ export function TeamMembers({ team }: { team: Team }) {
                 ? `Anyone on Gno.land can apply (at most ${details.maxOpen ?? 10} open applications at once${details.openApplications ? `, ${details.openApplications.length} open now` : ''}${details.maxHoldBlocks ? `, review window up to ${formatBlocksDuration(details.maxHoldBlocks)}` : ''}). ${details.quorum ?? 1} of ${details.reviewers.length} reviewers decide; nobody can review their own application.`
                 : team.kind === 'optimistic' && details.challengeBlocks
                   ? `Guardians have ${formatBlocksDuration(details.challengeBlocks)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
-                  : team.rule}
+                  : team.kind === 'stipends'
+                    ? `An approver proposes a recurring payment and ${details.quorum ?? 1} of ${details.reviewers.length} approvers agree to it once; nobody votes on a schedule that pays them. Each payment then comes due on its own, anyone can run it, and it still has to fit this team's limits. An approver or the treasurer can stop a schedule.`
+                    : team.rule}
       </p>
     </>
   )
 }
 
 export function TeamPage({ lane }: { lane: string }) {
-  const { program, teams, workspace, href, openPolicy, address, roles, revision, openItem, openRefund, signer, requestAction } = useTreasury()
+  const { program, teams, workspace, href, openPolicy, address, roles, revision, openItem, openRefund, signer, sponsorRealm, requestAction } = useTreasury()
   const team = teams.find((entry) => entry.lane === lane)
   if (program && !team) {
     return (
@@ -265,7 +285,9 @@ export function TeamPage({ lane }: { lane: string }) {
   const policyObj = program && team ? teamBudget(program, team).policy : undefined
   const active = program?.status === 'active'
   const submits = Boolean(
-    program && team && (team.kind === 'open_grants' || (signer && details?.submitter === signer)) &&
+    program && team &&
+    (team.kind === 'open_grants' || (signer && details?.submitter === signer) ||
+      (team.kind === 'stipends' && signer && details?.reviewers.includes(signer) && !details.schedulesPruned)) &&
     canTeamAcceptRequests(program, policyObj, team.kind),
   )
   return (
@@ -285,7 +307,8 @@ export function TeamPage({ lane }: { lane: string }) {
           </button>
           {submits && program && details && (
             <button type="button" className="button button-small" aria-haspopup="dialog" onClick={() => requestAction(submitItem(program, team.lane, details))}>
-              <Icon name="plus" size={16} /> {team.kind === 'open_grants' ? 'Apply for a grant' : `New ${team.item.toLowerCase()}`}
+              <Icon name="plus" size={16} />{' '}
+              {team.kind === 'open_grants' ? 'Apply for a grant' : team.kind === 'stipends' ? 'Propose a recurring payment' : `New ${team.item.toLowerCase()}`}
             </button>
           )}
         </>
@@ -405,6 +428,21 @@ export function TeamPage({ lane }: { lane: string }) {
                     )}
                   </p>
                 )}
+              </section>
+            )}
+            {team.kind === 'stipends' && details && policy?.registered && (
+              <section className="dashboard-panel" aria-labelledby="team-schedules-title">
+                <PanelHeading id="team-schedules-title" title="Recurring payments" />
+                <StipendSchedules
+                  program={current.program}
+                  lane={team.lane}
+                  details={details}
+                  height={current.height}
+                  address={signer}
+                  sponsor={Boolean(signer && signer === current.program.sponsor && !sponsorRealm)}
+                  onAction={requestAction}
+                  heading={false}
+                />
               </section>
             )}
             {policy && (

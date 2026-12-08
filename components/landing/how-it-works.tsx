@@ -172,7 +172,7 @@ const STEPS: Step[] = [
     kicker: 'Approve',
     icon: 'users',
     title: 'Give each team its own approval',
-    body: 'Maintenance needs two of three reviewers. Reimbursements pairs a submitter with a separate finance approver who decides in full or in part. Operations escalates larger requests across tiers. Emergency and AI agent proposals settle after the challenge window unless a guardian vetoes. Open grants lets anyone apply while a committee reviews.',
+    body: 'Maintenance needs two of three reviewers. Reimbursements pairs a submitter with a separate finance approver who decides in full or in part. Operations escalates larger requests across tiers. Emergency and AI agent proposals settle after the challenge window unless a guardian vetoes. Open grants lets anyone apply while a committee reviews. Stipends approves a recurring payment once, then pays each installment as it comes due.',
     tint: '#6d45c2',
     visual: <PoliciesVisual />,
   },

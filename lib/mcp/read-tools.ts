@@ -23,9 +23,10 @@ import {
   depositExplorerPath,
   depositSubpath,
   gnokeyDepositSendCommand,
+  packageAddress,
   validateRefundAddress,
 } from '../deposit'
-import { evidenceCommitment, MAX_PROOF_BYTES, proofDigest } from '../evidence'
+import { evidenceCommitment, linkProofDigest, MAX_PROOF_BYTES, normalizePublicLink, proofDigest } from '../evidence'
 import {
   getActivity,
   getDeposit,
@@ -558,7 +559,8 @@ export async function handleVerifyEvidence(args: {
   item: string
   fileBase64?: string
   content?: string
-  nonce: string
+  link?: string
+  nonce?: string
   release?: string
   expectedCommitment?: string
 }): Promise<ToolResult> {
@@ -567,18 +569,28 @@ export async function handleVerifyEvidence(args: {
     const fundId = requireProgramId(args.fund)
     const team = requireTeam(args.team, release)
     const itemId = requireItemId(args.item)
-    const nonce = args.nonce.trim()
-    if (!hex64Pattern.test(nonce)) {
-      return toolError('Enter a 64-character lowercase hex nonce (32 bytes).')
-    }
     const hasFile = Boolean(args.fileBase64?.trim())
     const hasText = args.content !== undefined && args.content !== ''
-    if (hasFile === hasText) {
-      return toolError('Pass exactly one of fileBase64 (a receipt file) or content (the exact text given to prepare_evidence).')
+    const hasLink = Boolean(args.link?.trim())
+    if (Number(hasFile) + Number(hasText) + Number(hasLink) !== 1) {
+      return toolError('Pass exactly one of link (a public evidence link, usually the request memo), fileBase64 (a receipt file) or content (the exact text given to prepare_evidence).')
     }
-    // Plain text is hashed as UTF-8, exactly as prepare_evidence does, so no base64 step is needed.
-    const bytes = hasText ? new TextEncoder().encode(args.content) : decodeBase64Strict(args.fileBase64!)
-    const proof = await proofDigest(new Blob([bytes]), nonce)
+    let bytes: Uint8Array
+    let proof: string
+    if (hasLink) {
+      // A public link has no secret code: anyone can recompute its fingerprint from the memo.
+      const link = normalizePublicLink(args.link!)
+      bytes = new TextEncoder().encode(link)
+      proof = await linkProofDigest(link)
+    } else {
+      const nonce = (args.nonce ?? '').trim()
+      if (!hex64Pattern.test(nonce)) {
+        return toolError('Enter a 64-character lowercase hex nonce (32 bytes).')
+      }
+      // Plain text is hashed as UTF-8, exactly as prepare_evidence does, so no base64 step is needed.
+      bytes = hasText ? new TextEncoder().encode(args.content) : decodeBase64Strict(args.fileBase64!)
+      proof = await proofDigest(new Blob([bytes as Uint8Array<ArrayBuffer>]), nonce)
+    }
     const computedCommitment = await evidenceCommitment(fundId, team, itemId, proof)
 
     let onChainCommitment: string
@@ -598,7 +610,7 @@ export async function handleVerifyEvidence(args: {
 
     const matches = Boolean(onChainCommitment) && computedCommitment === onChainCommitment
     const summary = matches
-      ? `Match: receipt bytes (${bytes.byteLength} bytes) and nonce match the ${commitmentSource === 'on_chain' ? 'on-chain' : 'expected'} commitment for Fund #${fundId} / ${team} / item #${itemId}.`
+      ? `Match: ${hasLink ? `the public link ${normalizePublicLink(args.link!)} matches` : `receipt bytes (${bytes.byteLength} bytes) and nonce match`} the ${commitmentSource === 'on_chain' ? 'on-chain' : 'expected'} commitment for Fund #${fundId} / ${team} / item #${itemId}.`
       : onChainCommitment
         ? `Mismatch: recomputed commitment does NOT match the ${commitmentSource === 'on_chain' ? 'on-chain' : 'expected'} commitment for Fund #${fundId} / ${team} / item #${itemId}.`
         : `No commitment is recorded on-chain for Fund #${fundId} / ${team} / item #${itemId}.`
@@ -755,6 +767,117 @@ export async function handleGetDepositAddress(args: {
       explorerUrl,
       gnokeySendCommand,
       ...(deposit && { deposit }),
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+const GOVDAO_TREASURY_PKG = 'gno.land/r/gov/dao/treasury/v0'
+const GOVDAO_NETWORKS = {
+  onyx: { chainId: 'onyx-1', rpc: 'https://rpc.onyx.testnets.gno.land:443' },
+  mainnet: { chainId: 'gnoland-1', rpc: 'https://rpc.gno.land:443' },
+} as const
+
+export async function handleDraftGovDaoFunding(args: {
+  fund: string
+  earmark?: string
+  amount: string
+  reason?: string
+  network?: 'onyx' | 'mainnet'
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(
+        `GovDAO funding through deposit addresses requires release 6 (requested release "${release}").`,
+      )
+    }
+    const id = requireProgramId(args.fund)
+    const rawEarmark = args.earmark?.trim() ?? ''
+    const earmark = rawEarmark ? requireTeam(rawEarmark, release) : ''
+    const amount = requireAmount(args.amount, 'amount')
+    const network = args.network ?? 'onyx'
+    const net = GOVDAO_NETWORKS[network]
+    if (!net) return toolError(`Unknown network "${String(args.network)}". Use "onyx" or "mainnet".`)
+
+    const bucketLabel = earmark ? `${earmark} earmark` : 'general pool'
+    const reasonText = (args.reason?.trim() || `Fund Earmarked fund #${id} ${bucketLabel}; unused share returns to GovDAO treasury at close.`)
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+    if (reasonText.length > 240) {
+      return toolError('Reason must be 240 characters or fewer.')
+    }
+
+    const govdaoTreasuryAddress = packageAddress(GOVDAO_TREASURY_PKG)
+    const computedDepositAddress = depositAddress(id, earmark, govdaoTreasuryAddress, release)
+    const subpath = depositSubpath(id, earmark, govdaoTreasuryAddress)
+    const depositRealm = realms(release).deposit
+    const explorerUrl = depositExplorerPath(id, earmark, govdaoTreasuryAddress, release)
+
+    const script = [
+      'package main',
+      '',
+      'import (',
+      '\t"chain"',
+      '',
+      '\tptreasury "gno.land/p/nt/treasury/v0"',
+      `\t${JSON.stringify(depositRealm)}`,
+      '\t"gno.land/r/gov/dao"',
+      '\t"gno.land/r/gov/dao/impl/v0"',
+      `\tgovtreasury ${JSON.stringify(GOVDAO_TREASURY_PKG)}`,
+      ')',
+      '',
+      'func main(cur realm) {',
+      '\trefundTo := address(govtreasury.Address(ptreasury.CoinsBanker{}.ID()))',
+      `\tdepositAddr := deposit.DepositAddress(${id}, ${JSON.stringify(earmark)}, refundTo)`,
+      `\tcoins := chain.NewCoins(chain.NewCoin("ugnot", ${amount}))`,
+      '\tpayment := ptreasury.NewCoinsPayment(coins, depositAddr)',
+      `\treq := impl.NewTreasuryPaymentRequest(cross(cur), payment, ${JSON.stringify(reasonText)})`,
+      '\tpid := dao.MustCreateProposal(cross(cur), req)',
+      '\tprintln("Created GovDAO proposal #" + pid.String())',
+      '\tprintln("Deposit address: " + string(depositAddr))',
+      '\tprintln("Refund address:  " + string(refundTo))',
+      '}',
+      '',
+    ].join('\n')
+
+    const baseRun = [
+      'gnokey maketx run',
+      `-remote ${net.rpc}`,
+      `-chainid ${net.chainId}`,
+      '-gas-wanted 20000000',
+      '-gas-fee 20000ugnot',
+      '-max-deposit 10000000ugnot',
+    ].join(' ')
+    const gnokeySimulateCommand = `${baseRun} -simulate only <GOVDAO_MEMBER_KEY> ./propose.gno`
+    const gnokeyCommand = `${baseRun} -broadcast <GOVDAO_MEMBER_KEY> ./propose.gno`
+
+    const summary =
+      `Drafted a GovDAO Treasury Payment proposal for Fund #${id} (${bucketLabel}, ${readableAmount(amount, 'ugnot')}). ` +
+      `Deposit address: ${computedDepositAddress} (refunds to GovDAO treasury ${govdaoTreasuryAddress}). ` +
+      `Save the script as propose.gno, simulate with gnokey maketx run, then broadcast as a GovDAO member. ` +
+      `After the vote passes, anyone calls deposit.Sweep; at close, anyone calls deposit.Return to send leftovers back to GovDAO.`
+
+    return toolSuccess(summary, {
+      release,
+      network,
+      chainId: net.chainId,
+      rpc: net.rpc,
+      fund: id,
+      earmark: earmark || 'general',
+      amount,
+      reason: reasonText,
+      govdaoTreasuryPkg: GOVDAO_TREASURY_PKG,
+      govdaoTreasuryAddress,
+      depositRealm,
+      depositAddress: computedDepositAddress,
+      subpath,
+      explorerUrl,
+      script,
+      gnokeySimulateCommand,
+      gnokeyCommand,
     })
   } catch (error) {
     return toolError(formatError(error))

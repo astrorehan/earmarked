@@ -206,10 +206,18 @@ function Stage({ route, routeKey }: { route: FlowRoute; routeKey: string }) {
   )
 }
 
-function FlowAnchor({ link, className, children }: { link: FlowLink; className: string; children: ReactNode }) {
-  if (linkKind(link.href) === 'external') {
+function FlowAnchor({ link, className, site = '', children }: { link: FlowLink; className: string; site?: string; children: ReactNode }) {
+  const kind = linkKind(link.href)
+  if (kind === 'external') {
     return (
       <a className={className} href={link.href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    )
+  }
+  if (site && kind === 'route') {
+    return (
+      <a className={className} href={`${site}${link.href}`}>
         {children}
       </a>
     )
@@ -221,14 +229,14 @@ function FlowAnchor({ link, className, children }: { link: FlowLink; className: 
   )
 }
 
-function Evidence({ route }: { route: FlowRoute }) {
+function Evidence({ route, site = '' }: { route: FlowRoute; site?: string }) {
   if (!route.evidence) return null
   const { label, links } = route.evidence
   return (
     <div className="lx-chain-links" role="group" aria-label={`Recorded on Onyx: ${label}`}>
       <span className="lx-chain-links-label">On Onyx · {label}</span>
       {links.map((link) => (
-        <FlowAnchor key={link.href} link={link} className="lx-tx">
+        <FlowAnchor key={link.href} link={link} className="lx-tx" site={site}>
           <span>{link.text}</span>
           <Icon name="external" size={13} />
         </FlowAnchor>
@@ -237,7 +245,7 @@ function Evidence({ route }: { route: FlowRoute }) {
   )
 }
 
-export function RequestExplorer() {
+export function RequestExplorer({ site = '' }: { site?: string }) {
   const [index, setIndex] = useState(0)
   const [dir, setDir] = useState<1 | -1>(1)
   const flow = FLOWS[index]
@@ -388,22 +396,22 @@ export function RequestExplorer() {
                 <ol className="lx-steps">
                   {route.steps.map((step, i) => (
                     <li key={i} style={{ '--i': i } as CSSProperties}>
-                      <strong>{step.actor}</strong> <RichText text={step.text} />
+                      <strong>{step.actor}</strong> <RichText text={step.text} site={site} />
                     </li>
                   ))}
                 </ol>
                 <p className="lx-note">
-                  <RichText text={route.note} />
+                  <RichText text={route.note} site={site} />
                 </p>
               </div>
               <div className="lx-cta">
                 <a className="lx-btn lx-btn-primary" href={`#${flow.spec}`}>
                   Read the spec <Icon name="arrow" size={16} />
                 </a>
-                <FlowAnchor link={flow.practice} className="lx-btn">
+                <FlowAnchor link={flow.practice} className="lx-btn" site={site}>
                   {flow.practice.text}
                 </FlowAnchor>
-                <Evidence key={`evidence-${routeKey}`} route={route} />
+                <Evidence key={`evidence-${routeKey}`} route={route} site={site} />
               </div>
             </div>
           </div>

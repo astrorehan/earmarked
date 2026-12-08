@@ -21,6 +21,7 @@ import {
   gnokeyDepositSendCommand,
   validateRefundAddress,
 } from '@/lib/deposit'
+import { formatDepositLeftoverWarning, previewPooledLeftovers } from '@/lib/leftover-preview'
 import { Address } from './dialog'
 import { useTreasuryRead } from './read'
 import { Skeleton } from './states'
@@ -82,6 +83,13 @@ function DepositBucketRow({
   const isRedeemable = Boolean(data?.redeemable)
   const canReturn = Boolean(isRedeemable && (!exitWindowOnlyRefund || signer === refundTo))
   const exitWindowBlocked = Boolean(isRedeemable && exitWindowOnlyRefund && signer !== refundTo)
+  const policy = earmark ? findPolicy(program, earmark) : undefined
+  const bucket = earmark ? policy?.earmark : program.general
+  const leftoverPreview =
+    program.status !== 'closed' && !policy?.retired && bucket
+      ? previewPooledLeftovers(bucket)
+      : null
+  const leftoverWarning = leftoverPreview ? formatDepositLeftoverWarning(leftoverPreview, earmark) : undefined
 
   return (
     <li className="stake-row">
@@ -104,6 +112,12 @@ function DepositBucketRow({
           Deposit page on Onyx <Icon name="external" size={14} />
         </a>
       </div>
+
+      {leftoverWarning && (
+        <p className="picker-note muted" role="note">
+          {leftoverWarning}
+        </p>
+      )}
 
       {loading && !data && <Skeleton label="Reading deposit balance…" variant="chip" />}
       {error && <p className="muted">{error}</p>}

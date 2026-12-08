@@ -32,6 +32,10 @@ import {
   type Program,
   type Release,
   type Reservation,
+  type StipendSchedule,
+  blocksForSeconds,
+  formatBlocksDuration,
+  SECONDS_PER_BLOCK,
 } from './budget'
 import { formatReadableAmount, isBankDenom, isProgramAsset, isTokenAsset, programAssetUnit, programDenom } from './assets'
 import { packageAddress, validateRefundAddress } from './deposit'
@@ -66,6 +70,16 @@ const openGrantsPreset = {
   canBreachFloor: false,
 } as const
 
+const stipendsPreset = {
+  id: 'stipends',
+  label: 'Stipends · Approved once, paid on a schedule',
+  lane: 'stipends',
+  kind: 'stipends',
+  periodCap: '300000',
+  itemCap: '100000',
+  canBreachFloor: false,
+} as const
+
 export function standardPolicyPresets(release: DynamicRelease) {
   const paths = realms(release)
   const base = policyPresets.map(({ kind, ...preset }) => ({
@@ -76,8 +90,9 @@ export function standardPolicyPresets(release: DynamicRelease) {
   if (hasOpenFunding(release)) {
     const { kind: _escKind, ...esc } = escalationPreset
     const { kind: _ogKind, ...og } = openGrantsPreset
+    const { kind: _stKind, ...st } = stipendsPreset
     const v6Paths = realms(release)
-    return [...base, { ...esc, path: v6Paths.escalation }, { ...og, path: v6Paths.openGrants }]
+    return [...base, { ...esc, path: v6Paths.escalation }, { ...og, path: v6Paths.openGrants }, { ...st, path: v6Paths.stipends }]
   }
   if (hasEarmarks(release)) {
     const { kind: _, ...esc } = escalationPreset
@@ -110,11 +125,13 @@ export type Action = {
   description: string
   fields?: Field[]
   presets?: ReturnType<typeof standardPolicyPresets>
+  /** When set, ActionDialog hands off to the multi-step atomic setup wizard instead of the single-call form. */
+  setupWizard?: '6'
   tokenFunding?: { asset: string; program: string; release: MultiAssetRelease }
   fundContext?: { program: Program; unit: string }
   /** The treasurer of a community fund this action sends money to. Official funds leave it unset. */
   communityTreasurer?: string
-  evidence?: { program: string; lane: PolicyLane; item?: string; commitment?: string }
+  evidence?: { program: string; lane: PolicyLane; item?: string; commitment?: string; preferLink?: boolean; memo?: string }
   prepare: (values: string[]) => Call
 }
 
@@ -340,6 +357,7 @@ export function createProgram(release: Release): Action {
     return {
       title: 'Create a fund',
       description: 'Name the fund and set its emergency reserve and timing. Add teams before you open it.',
+      ...(hasOpenFunding(release) && { setupWizard: '6' as const }),
       fields: [
         { name: 'title', label: 'Fund name', kind: 'text', optional: true, example: 'Community budget' },
         ...(multiAsset ? [{ name: 'asset', label: 'Currency (bank denom or grc20:key)', kind: 'asset', defaultValue: 'ugnot' } as const] : []),
@@ -907,7 +925,11 @@ export function configurePolicy(lane: PolicyLane, program: Program, kindOverride
     { name: 'maxOpen', label: 'Maximum open applications', kind: 'id', min: '1', max: '50', defaultValue: '10' },
     { name: 'maxHoldBlocks', label: 'Maximum review window (blocks)', kind: 'blocks', min: '1', max: program.maxHoldBlocks, defaultValue: program.maxHoldBlocks },
   ]
-  const fields: Field[] = kind === 'maintenance'
+  const stipendsFields: Field[] = [
+    { name: 'approvers', label: 'Approver addresses (1–7, comma-separated)', kind: 'addresses', min: '1', max: '7' },
+    { name: 'quorum', label: 'Approvals needed (quorum)', kind: 'id', min: '1', max: '7', defaultValue: '1' },
+  ]
+  const fields: Field[] = kind === 'stipends' ? stipendsFields : kind === 'maintenance'
     ? multiAsset ? quorumFields : maintenanceRoles
     : kind === 'reimbursements'
       ? reimbursementRoles
@@ -927,12 +949,20 @@ export function configurePolicy(lane: PolicyLane, program: Program, kindOverride
       ? `Choose the roles and tier limits for ${policyInfo(lane, kind).title} in Fund #${id}. Requests to the same payee in one period add together to set the tier.`
       : kind === 'open_grants'
         ? `Choose the review committee, quorum, open-application cap, and review window for ${policyInfo(lane, kind).title} in Fund #${id}. Anyone on Gno.land can apply; nobody reviews their own application.`
-        : hasDynamicLanes(release)
+        : kind === 'stipends'
+          ? `Choose who agrees to recurring payments for ${policyInfo(lane, kind).title} in Fund #${id}. Approvers propose schedules and vote once per schedule; nobody votes on a schedule that pays them.`
+          : hasDynamicLanes(release)
           ? `Choose who asks and who approves for this team in Fund #${id}.`
           : `Choose the people for Fund #${id}. These choices are permanent once the transaction succeeds.`,
     fields,
     prepare: (values) => {
-      if (kind === 'open_grants') {
+      if (kind === 'stipends') {
+        if (!hasOpenFunding(release)) throw new Error('Stipends teams require a release 6 fund.')
+        const [approvers, quorum] = values
+        const addresses = approvers.split(',')
+        if (new Set(addresses).size !== addresses.length) throw new Error('Use a different address for each approver.')
+        if (Number(quorum) > addresses.length) throw new Error('Approvals needed cannot be more than the number of approvers.')
+      } else if (kind === 'open_grants') {
         if (!hasOpenFunding(release)) throw new Error('Open grants teams require a release 6 fund.')
         const [reviewers, quorum, maxOpen, maxHoldBlocks] = values
         const addresses = reviewers.split(',')
@@ -1065,6 +1095,7 @@ const onyxV4Reimbursements = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfc
 export function submitItem(program: Program, lane: PolicyLane, role?: string | PolicyDetails): Action {
   const details = typeof role === 'object' ? role : undefined
   const { policy, kind } = actionPolicy(program, lane, details?.kind)
+  if (kind === 'stipends') return proposeSchedule(program, lane, details)
   if (kind === 'open_grants') {
     if (!hasOpenFunding(program.release)) throw new Error('Open grants require a release 6 fund.')
     const unit = programDenom(program) ?? 'asset units'
@@ -1075,7 +1106,8 @@ export function submitItem(program: Program, lane: PolicyLane, role?: string | P
     return {
       title: 'Apply for a grant',
       description: `Apply to ${policyInfo(lane, kind).title} in Fund #${program.id}. Your connected wallet is the applicant and payee. One open application per applicant at a time.`,
-      evidence: { program: program.id, lane },
+      // Applications are public, so the evidence is a public link by default; it also goes in the memo.
+      evidence: { program: program.id, lane, preferLink: true },
       fields: [
         { name: 'amount', label: `Amount (${unit})`, kind: 'amount', unit, max: maxAllowed.toString() },
         { name: 'hold', label: 'Review window (blocks)', kind: 'blocks', min: '1', max: maxHold, defaultValue: maxHold },
@@ -1163,7 +1195,7 @@ export function decideItem(
     return {
       title: approve ? 'Vote to approve' : 'Vote to reject',
       description: `Check the evidence for application #${item.id} before signing your committee vote.`,
-      evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence },
+      evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence, memo: item.memo },
       fields: approve
         ? [{ name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' }]
         : [
@@ -1195,7 +1227,7 @@ export function decideItem(
           ? 'Reject request'
           : 'Reject expense',
     description: `Check the receipt for ${policyInfo(item.lane, kind).item.toLowerCase()} #${item.id} before you sign your decision.`,
-    evidence: { program: id, lane: item.lane, item: item.id, commitment: evidence },
+    evidence: { program: id, lane: item.lane, item: item.id, commitment: evidence, memo: item.memo },
     fields: [{ name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' }],
     prepare: ([value]) => {
       if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
@@ -1226,7 +1258,7 @@ export function decidePartialItem(
     description: kind === 'open_grants'
       ? `Vote to approve less than the requested ${formatReadableAmount(item.amount, programAssetUnit(program))} for ${name} #${item.id}. When approvals reach quorum, the grant pays the smallest amount any approving reviewer agreed to.`
       : `Approve less than the requested ${formatReadableAmount(item.amount, programAssetUnit(program))} for ${name} #${item.id}. The remainder returns to the fund immediately${kind === 'escalation' ? ' (or once Tier 3 quorum completes)' : ''}.`,
-    evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence },
+    evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence, memo: item.memo },
     fields: [
       { name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' },
       { name: 'amount', label: `Approved amount (${unit})`, kind: 'amount', unit, max: item.amount, defaultValue: item.amount },
@@ -1248,17 +1280,19 @@ export function cancelItem(program: Program, item: Reservation, kindOverride?: P
   requireLaneRelease(program.release)
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
   const name = policyInfo(item.lane, kind).item.toLowerCase()
-  const methods = {
+  const methods: Partial<Record<PolicyKind, string>> = {
     maintenance: 'CancelMilestone',
     reimbursements: 'CancelExpense',
     optimistic: 'CancelProposal',
     escalation: 'Cancel',
     open_grants: 'CancelApplication',
-  } as const
+  }
+  const method = methods[kind]
+  if (!method) throw new Error('Stipend payments are approved as they run. Stop the schedule to end future payments.')
   return {
     title: `Cancel ${name}`,
     description: `Return ${formatReadableAmount(item.amount, programAssetUnit(program))} from ${name} #${item.id} to the fund.`,
-    prepare: () => policyCall(program, policy.path, methods[kind], item.lane, [item.id]),
+    prepare: () => policyCall(program, policy.path, method, item.lane, [item.id]),
   }
 }
 
@@ -1282,6 +1316,85 @@ export function pruneOpenGrantsClosed(program: Program, lane: PolicyLane): Actio
   return {
     title: `Clear ${policyInfo(lane, 'open_grants').title} records`,
     description: `Permanently clear settled application records for ${policyInfo(lane, 'open_grants').title} once Fund #${program.id} is closed.`,
+    prepare: () => policyCall(program, policy.path, 'PruneClosed', lane, []),
+  }
+}
+
+/** Most payments one stipend schedule may promise; keeps a typo from committing a fund for decades. */
+export const MAX_STIPEND_PAYMENTS = 520
+
+export function proposeSchedule(program: Program, lane: PolicyLane, details?: PolicyDetails): Action {
+  if (!hasOpenFunding(program.release)) throw new Error('Stipends need a release 6 fund.')
+  const { policy } = actionPolicy(program, lane, 'stipends')
+  const unit = programDenom(program) ?? 'asset units'
+  const quorum = details?.quorum
+  const votes = quorum === undefined ? 'the approvers' : `${quorum} approver${quorum === 1 ? '' : 's'}`
+  return {
+    title: 'Propose a recurring payment',
+    description: `Propose a schedule for ${policyInfo(lane, 'stipends').title} in Fund #${program.id}. Once ${votes} agree, ` +
+      'each payment comes due after its interval and anyone can run it. Every payment still has to fit the team\'s limits and the reserve floor when it runs.',
+    fields: [
+      { name: 'recipient', label: 'Payee address', kind: 'address' },
+      { name: 'amount', label: `Amount per payment (${unit})`, kind: 'amount', unit, max: policy.itemCap },
+      {
+        name: 'every', label: 'Pay every (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '23400',
+        hint: `About ${blocksForSeconds(86_400)} blocks a day and ${blocksForSeconds(30 * 86_400)} a month at ~${SECONDS_PER_BLOCK}s per block.`,
+      },
+      { name: 'payments', label: 'Number of payments', kind: 'id', min: '1', max: String(MAX_STIPEND_PAYMENTS), defaultValue: '3' },
+      { name: 'memo', label: 'What it is for (public memo)', kind: 'text', optional: true },
+    ],
+    prepare: (values) => {
+      const [recipient] = values
+      if (quorum !== undefined && details && details.reviewers.filter((approver) => approver !== recipient).length < quorum) {
+        throw new Error('Choose a payee who leaves enough other approvers to reach the votes needed.')
+      }
+      return policyCall(program, policy.path, 'ProposeSchedule', lane, values)
+    },
+  }
+}
+
+export function voteSchedule(program: Program, lane: PolicyLane, schedule: StipendSchedule, approve: boolean): Action {
+  const { policy } = actionPolicy(program, lane, 'stipends')
+  const total = formatReadableAmount(schedule.amount, programAssetUnit(program))
+  return {
+    title: `${approve ? 'Approve' : 'Reject'} schedule #${schedule.id}`,
+    description: approve
+      ? `Agree to pay ${total} to ${schedule.recipient} every ${schedule.everyBlocks} blocks (${formatBlocksDuration(schedule.everyBlocks)}), ${schedule.totalPayments} times. The first payment comes due one interval after the schedule is approved.`
+      : `Vote against schedule #${schedule.id}. It closes once enough approvers reject it or approval can no longer be reached.`,
+    prepare: () => policyCall(program, policy.path, approve ? 'ApproveSchedule' : 'RejectSchedule', lane, [schedule.id]),
+  }
+}
+
+export function payDueSchedule(program: Program, lane: PolicyLane, schedule: StipendSchedule): Action {
+  const { policy } = actionPolicy(program, lane, 'stipends')
+  const next = BigInt(schedule.paidCount) + 1n
+  return {
+    title: `Run payment ${next} of ${schedule.totalPayments}`,
+    description: `Anyone can run a payment that is due. This sets aside and approves ${formatReadableAmount(schedule.amount, programAssetUnit(program))} ` +
+      `for ${schedule.recipient} under the team's limits; the payee then withdraws it from Fund #${program.id}.`,
+    prepare: () => policyCall(program, policy.path, 'PayDue', lane, [schedule.id]),
+  }
+}
+
+export function stopSchedule(program: Program, lane: PolicyLane, schedule: StipendSchedule): Action {
+  const { policy } = actionPolicy(program, lane, 'stipends')
+  return {
+    title: `Stop schedule #${schedule.id}`,
+    description: 'No further payments will run. Payments already made stay with the payee. This cannot be undone.',
+    fields: [{ name: 'reason', label: 'Why it stops (public)', kind: 'text' }],
+    prepare: ([reason]) => {
+      if (!reason.trim()) throw new Error('Say why the schedule stops.')
+      return policyCall(program, policy.path, 'StopSchedule', lane, [schedule.id, reason])
+    },
+  }
+}
+
+export function pruneStipendsClosed(program: Program, lane: PolicyLane): Action {
+  if (!hasOpenFunding(program.release)) throw new Error('Pruning stipend records requires a release 6 fund.')
+  const { policy } = actionPolicy(program, lane, 'stipends')
+  return {
+    title: `Clear ${policyInfo(lane, 'stipends').title} records`,
+    description: `Permanently clear schedule records for ${policyInfo(lane, 'stipends').title} once Fund #${program.id} is closed.`,
     prepare: () => policyCall(program, policy.path, 'PruneClosed', lane, []),
   }
 }

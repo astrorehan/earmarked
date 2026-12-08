@@ -4,6 +4,7 @@ import { CURRENT_RELEASE, ITEM_FILTERS, RELEASES } from '../budget'
 import { requireProgramId, resolveRequestLocalOrigin, resolveRelease } from './format'
 import {
   handleCheckSpend,
+  handleDraftGovDaoFunding,
   handleGetActivity,
   handleGetAuthority,
   handleGetDepositAddress,
@@ -19,6 +20,8 @@ import {
 } from './read-tools'
 import {
   handlePrepareApplyOpenGrant,
+  handlePrepareStipend,
+  handlePrepareCreateFund,
   handlePrepareDeposit,
   handlePrepareEvidence,
   handlePrepareFund,
@@ -30,6 +33,7 @@ import {
   handlePrepareWithdraw,
   handleSignAndBroadcast,
   KEEPER_DUTIES,
+  STIPEND_ACTIONS,
   MAX_EVIDENCE_TEXT_BYTES,
   type SignerConfig,
 } from './write-tools'
@@ -51,14 +55,17 @@ export const READ_TOOL_NAMES = [
   'verify_evidence',
   'get_donor_receipt',
   'get_deposit_address',
+  'draft_govdao_funding',
   'get_authority',
   'get_next_actions',
 ] as const
 
 export const PREPARE_TOOL_NAMES = [
+  'prepare_create_fund',
   'prepare_fund',
   'prepare_submit_request',
   'prepare_apply_open_grant',
+  'prepare_stipend',
   'prepare_review',
   'prepare_withdraw',
   'prepare_redeem',
@@ -251,7 +258,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Verify evidence',
       description:
-        'Recompute the salted SHA-256 proof digest (nonce || file bytes) and domain-separated commitment for a request and compare against the on-chain commitment. Pass a receipt file as fileBase64, or a text decision record from prepare_evidence as content. Call before approving a request.',
+        'Recompute the proof digest and domain-separated commitment for a request and compare against the on-chain commitment. Pass a public link (usually the memo of a grant application, no nonce), a receipt file as fileBase64, or a text decision record from prepare_evidence as content. Call before approving a request.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Team (lane) name.'),
@@ -266,7 +273,12 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
           .max(MAX_EVIDENCE_TEXT_BYTES)
           .optional()
           .describe('The exact UTF-8 text that was passed to prepare_evidence (no base64). Use this or fileBase64, not both.'),
-        nonce: z.string().describe('64-character lowercase hex 32-byte nonce from the submitter.'),
+        link: z
+          .string()
+          .max(200)
+          .optional()
+          .describe('A public https evidence link, usually the request memo of a grant application. Needs no nonce. Use instead of fileBase64 or content.'),
+        nonce: z.string().optional().describe('64-character lowercase hex 32-byte nonce from the submitter. Required for fileBase64 or content, not for link.'),
         release: releaseSchema,
         expectedCommitment: z
           .string()
@@ -311,6 +323,30 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
   )
 
   server.registerTool(
+    'draft_govdao_funding',
+    {
+      title: 'Draft GovDAO funding proposal',
+      description:
+        'Read-only helper that computes the release 6 deposit address whose refund address is Gno.land’s GovDAO treasury (gno.land/r/gov/dao/treasury/v0) and returns the gnokey maketx run proposal script and commands.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        earmark: z.string().optional().describe('Team name to earmark for, or omit/empty for the general pool.'),
+        amount: z.string().describe('Positive integer amount in ugnot (1 GNOT = 1,000,000 ugnot).'),
+        reason: z.string().optional().describe('Short plain-English reason shown on the GovDAO proposal.'),
+        network: z.enum(['onyx', 'mainnet']).optional().describe('Target network for the gnokey command (onyx or mainnet). Defaults to onyx.'),
+        release: releaseSchema,
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) => handleDraftGovDaoFunding(args),
+  )
+
+  server.registerTool(
     'get_authority',
     {
       title: 'Check authority',
@@ -343,6 +379,72 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
   )
 
   // --- Prepare tools (unsigned calls; available on BOTH HTTP and stdio) ---
+
+  server.registerTool(
+    'prepare_create_fund',
+    {
+      title: 'Prepare fund setup batch',
+      description:
+        'Prepare one atomic release 6 transaction that creates a fund, adds its teams, configures all team roles, and optionally opens it with an initial deposit in a single Adena signature. Takes human units (days and GNOT) and returns a batch signUrl.',
+      inputSchema: {
+        template: z
+          .enum([
+            'gno-grant-program',
+            'sub-dao-ai-agent',
+            'open-micro-grants',
+            'oss-project-budget',
+            'hackathon-prize-pool',
+          ])
+          .describe('Starting template whose defaults for timing, teams, and caps are applied unless overridden.'),
+        title: z.string().optional().describe('Fund name (max 80 UTF-8 bytes). Defaults to the template name.'),
+        asset: z.string().optional().describe('Asset denom (defaults to "ugnot" for GNOT, or a registered grc20:<key> token).'),
+        reserveFloor: z.string().optional().describe('Protected reserve floor in GNOT (or raw units for non-GNOT assets), e.g. "0.2".'),
+        periodDays: z.number().positive().optional().describe('Budget period length in days, e.g. 30.'),
+        issueDays: z.number().positive().optional().describe('How many days the fund takes requests, e.g. 180.'),
+        maxHoldDays: z.number().positive().optional().describe('Longest review window for a request in days, e.g. 14.'),
+        govDelayDays: z.number().min(0).optional().describe('Safety delay in days before queued changes apply (0 for immediate).'),
+        initialDeposit: z
+          .string()
+          .optional()
+          .describe('Opening deposit in GNOT (or raw bank units). Pass "0" to save as a configured draft and open later.'),
+        teams: z
+          .array(
+            z.object({
+              lane: z.string().optional().describe('Team slug (lowercase letters, digits, - or _), matching a template team or naming a new team.'),
+              kind: z
+                .enum(['maintenance', 'reimbursements', 'escalation', 'optimistic', 'open_grants', 'stipends'])
+                .optional()
+                .describe('Team rule kind. Optional when matching a template team by lane; required for new teams.'),
+              periodCap: z.string().optional().describe('Budget per period in GNOT (or raw units for non-GNOT assets).'),
+              itemCap: z.string().optional().describe('Limit per request in GNOT (or raw units for non-GNOT assets).'),
+              canBreachFloor: z.boolean().optional().describe('Whether this team may draw from the reserve floor.'),
+              coordinator: z.string().optional().describe('Maintenance coordinator g1 address.'),
+              clerk: z.string().optional().describe('Reimbursements requester g1 address.'),
+              requester: z.string().optional().describe('Escalation requester g1 address.'),
+              pettyApprover: z.string().optional().describe('Escalation Tier 1 approver g1 address.'),
+              financeOfficer: z.string().optional().describe('Finance approver g1 address (reimbursements or escalation).'),
+              proposer: z.string().optional().describe('Optimistic/AI agent proposer g1 address.'),
+              guardian1: z.string().optional().describe('First optimistic guardian g1 address.'),
+              guardian2: z.string().optional().describe('Second optimistic guardian g1 address.'),
+              reviewers: z.array(z.string()).optional().describe('Reviewer g1 addresses (2-7 for maintenance/escalation, 1-7 for open_grants, 1-7 approvers for stipends).'),
+              quorum: z.number().int().min(1).max(7).optional().describe('Approvals needed by reviewers.'),
+              pettyLimit: z.string().optional().describe('Escalation Tier 1 limit in GNOT (or raw units).'),
+              standardLimit: z.string().optional().describe('Escalation Tier 2 limit in GNOT (or raw units).'),
+              challengeDays: z.number().positive().optional().describe('Optimistic guardian review window in days.'),
+              maxOpen: z.number().int().min(1).max(50).optional().describe('Open grants maximum concurrent open applications (1-50).'),
+              maxHoldDays: z.number().positive().optional().describe('Open grants maximum applicant review window in days.'),
+            }),
+          )
+          .min(1)
+          .max(8)
+          .describe('Teams to add and configure in the same atomic transaction (1 to 8 teams).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional sponsor g1 address or key name.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareCreateFund(args, prepareOptions),
+  )
 
   server.registerTool(
     'prepare_fund',
@@ -394,22 +496,56 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare open grant application',
       description:
-        'Prepare an unsigned release 6 open_grants.Apply call with gnokey command, txlink, and signUrl. Anyone may apply; the caller becomes both applicant and payee. Call check_spend and prepare_evidence first.',
+        'Prepare an unsigned release 6 open_grants.Apply call with gnokey command, txlink, and signUrl. Anyone may apply; the caller becomes both applicant and payee. Prefer a public link to the application (link); for private evidence call prepare_evidence first. Call check_spend first.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Open grants team (lane) name.'),
         amount: z.string().describe('Positive integer amount in raw asset units.'),
         holdBlocks: z.string().describe("Blocks until the decision deadline (at most both the fund's and lane's maxHoldBlocks)."),
+        link: z
+          .string()
+          .max(200)
+          .optional()
+          .describe('Recommended: a public https link (at most 80 characters) to the application, such as a GitHub issue, gist or HackMD note. It becomes the memo and the evidence, so reviewers can open and check it with no secret code. Use this or proofDigest.'),
         proofDigest: z
           .string()
-          .describe('64-character lowercase hex salted SHA-256 proof digest. Get it from prepare_evidence for a text application.'),
-        memo: z.string().optional().describe('Short public memo (max 80 UTF-8 bytes, no | [ ] < >).'),
+          .optional()
+          .describe('64-character lowercase hex salted SHA-256 proof digest from prepare_evidence, for private evidence. Use this or link.'),
+        memo: z.string().optional().describe('Short public memo (max 80 UTF-8 bytes, no | [ ] < >). Leave empty with link: the link is the memo.'),
         release: releaseSchema,
         caller: z.string().optional().describe('Optional applicant g1 address or key name (preflights open-application and committee rules).'),
       },
       annotations: readOnlyAnnotations,
     },
     (args) => handlePrepareApplyOpenGrant(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_stipend',
+    {
+      title: 'Prepare stipend schedule call',
+      description:
+        'Prepare an unsigned release 6 stipends call with gnokey command, txlink, and signUrl. propose: an approver proposes a recurring payment ' +
+        '(recipient, amountPerPayment, everyBlocks, payments). approve / reject: another approver votes on a pending schedule; quorum activates it. ' +
+        'stop: an approver or the treasurer halts a pending or active schedule. To run a payment that is due, use prepare_keeper with duty "pay_due". ' +
+        'get_fund lists each stipends team\'s schedules under roles.schedules.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Stipends team (lane) name.'),
+        action: z.enum(STIPEND_ACTIONS).describe('propose, approve, reject, or stop.'),
+        schedule: z.string().optional().describe('Schedule ID, required for approve, reject, and stop.'),
+        recipient: z.string().optional().describe('propose: payee g1 address.'),
+        amountPerPayment: z.string().optional().describe("propose: raw asset units per payment, at most the team's limit per request."),
+        everyBlocks: z.string().optional().describe('propose: blocks between payments (Onyx averages about 3.7 seconds per block, so about 23,400 blocks a day).'),
+        payments: z.string().optional().describe('propose: number of payments, 1 to 520.'),
+        memo: z.string().optional().describe('propose: short public memo (max 80 UTF-8 bytes, no | [ ] < >).'),
+        reason: z.string().optional().describe('stop: public reason (required, max 80 UTF-8 bytes).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name (preflights approver and vote rules).'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareStipend(args, prepareOptions),
   )
 
   server.registerTool(
@@ -531,10 +667,12 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
             'Keeper duty. expire (team, item): a hold past its deadline. settle (team, item): an optimistic proposal after its review window. ' +
               'resolve_deadlock (team, item): a maintenance, escalation Tier 3, or open grants request that can no longer reach quorum. ' +
               'execute_caps / execute_unfreeze / execute_add_policy / execute_limits (team): a queued change whose timelock passed. ' +
-              'execute_reserve_floor: a queued reserve change. finalize_close: a fund that stopped taking requests and has no open holds.',
+              'execute_reserve_floor: a queued reserve change. finalize_close: a fund that stopped taking requests and has no open holds. ' +
+              'pay_due (team, schedule): a stipends payment whose block has arrived.',
           ),
         team: z.string().optional().describe('Team (lane) name, required for team- or item-scoped duties.'),
         item: z.string().optional().describe('Request item ID, required for expire, settle, and resolve_deadlock.'),
+        schedule: z.string().optional().describe('Stipends schedule ID, required for pay_due.'),
         release: releaseSchema,
         caller: z.string().optional().describe('Optional caller g1 address or key name.'),
       },

@@ -96,6 +96,10 @@ export const V6_PACKAGES: { name: string; path: string; kind: string; deploy: Re
     deploy: { block: '1,693,399', hash: 'aef25c7580d4c74de39d6dc825df257d8f2744d3f069d3738cec410ce173d077' },
   },
   {
+    name: 'Stipends v6', path: V6.stipends, kind: 'Policy realm',
+    deploy: { block: '1,704,125', hash: '60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a' },
+  },
+  {
     name: 'Custom Policy v6', path: `${REALM_NAMESPACE_V6}/custom_policy/v6`, kind: 'Example realm',
     deploy: { block: '1,690,260', hash: 'a32d5d3fb4f67c860764b6bb2767f9cdb5752ff2ad8c402c955df39f9f852811' },
   },
@@ -333,6 +337,30 @@ export const RECORDED = {
     { block: '1,693,429', hash: 'bc0c05c3cdb66e24a2245722bef3d3535d0414fca7f60ecdf8d500e91f3d2e86' },
     { block: '1,693,431', hash: '9a64f2c2fabf2c48d730c09b7443d65bb0c8a6d43559735a452679e34897ecd4' },
   ],
+  // Release 6 Fund #5 (GovDAO return proof): plain send to the GovDAO deposit address, sweep, then Return to GovDAO.
+  v6GovdaoDeposit: [
+    { block: '1,703,886', hash: '9d5b095d978792f5487176dd190230a9aee7f9588eef71c7180be6334e010701' },
+    { block: '1,703,887', hash: '52f58a21229ea354fc610bf4d197c20bd1fef0075bd220835f87105e972b7bcf' },
+  ],
+  v6GovdaoReturn: { block: '1,703,894', hash: '0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b' },
+  // Release 6 Fund #6 (contributor stipends): propose, two approvals, then a third account runs PayDue and the payee withdraws.
+  v6StipendsSchedule: [
+    { block: '1,704,142', hash: '06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b' },
+    { block: '1,704,143', hash: '072438cfeee7ee097b4a625710621f1a76eb2b476bee700e9b0d1657be30691c' },
+    { block: '1,704,144', hash: 'c4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e' },
+  ],
+  v6StipendsPaid: [
+    { block: '1,704,176', hash: '0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f' },
+    { block: '1,704,177', hash: '3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c' },
+  ],
+  // Release 6 Fund #6 Schedule #2: 60 small payments, one due every ~6 hours, left for visitors to run.
+  v6StipendsJudges: [
+    { block: '1,704,967', hash: 'f2797dc814fff25a3323db4d1e19d7e679b46e58893b11f85e3034c258749910' },
+    { block: '1,704,968', hash: '67020033ad2c6bee764a17a863ca12c77a6fdd2328aea7d711f861dfe3df3f2a' },
+    { block: '1,704,970', hash: 'f79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84' },
+  ],
+  // Release 6 Fund #7: the setup wizard's six-message batch in one signature.
+  v6WizardBatch: { block: '1,704,319', hash: 'e998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a' },
 } satisfies Record<string, RecordedTx | RecordedTx[]>
 
 /** Read-only spending checks rendered by the v4 Treasury realm itself, at `:program/check/<lane>/<amount>`. */
@@ -382,6 +410,15 @@ export const LEDGERS = {
   v6Program4Docs: explorerPath(V6.openGrants, '4/docs'),
   v6Program4Tooling: explorerPath(V6.openGrants, '4/tooling'),
   v6Program4Deposit: explorerPath(V6.deposit, '4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program5: explorerPath(V6.treasury, '5'),
+  v6Program5Deposit: explorerPath(V6.deposit, '5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t'),
+  govdaoTreasury: `${EXPLORER_URL}/r/gov/dao/treasury/v0`,
+  v6Program6: explorerPath(V6.treasury, '6'),
+  v6Program6Stipends: explorerPath(V6.stipends, '6/stipends'),
+  v6Program6Schedule: explorerPath(V6.stipends, '6/stipends/1'),
+  v6Program6Schedule2: explorerPath(V6.stipends, '6/stipends/2'),
+  v6Program7: explorerPath(V6.treasury, '7'),
+  v6Program7Applications: explorerPath(V6.openGrants, '7/applications'),
 }
 
 export const NETWORK = { chain: CHAIN_ID, rpc: `${RPC_URL}:443`, explorer: EXPLORER_URL }

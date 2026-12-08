@@ -6,15 +6,17 @@ import test from 'node:test'
 import { isRequestDeadlocked, resolveDeadlock } from '../lib/actions'
 import { realms, type ItemDetails, type PolicyDetails, type Program, type Reservation } from '../lib/budget'
 import { packageAddress } from '../lib/deposit'
+import { linkProofDigest } from '../lib/evidence'
 import { isItemDeadlocked } from '../lib/mcp/authority'
 import { keeperTasks, runKeeperRound } from '../lib/mcp/keeper'
 import { donorPayoutText, handleGetAuthority, handleGetDepositAddress, handleGetNextActions, reviewWindowNote } from '../lib/mcp/read-tools'
 import {
   handlePrepareApplyOpenGrant,
+  handlePrepareCreateFund,
   handlePrepareDeposit,
   handlePrepareRegisterToken,
 } from '../lib/mcp/write-tools'
-import { parseSignParams } from '../lib/sign-link'
+import { parseSignBatchParams, parseSignParams } from '../lib/sign-link'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const reviewer1 = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
@@ -712,6 +714,33 @@ test('prepare_apply_open_grant builds Apply with caller as applicant and enforce
   assert.deepEqual(parsed.call.args, okData.args)
   assert.equal(parsed.signer, freshApplicant)
 
+  // 1b. A public link becomes both the memo and the evidence, with no secret code
+  const viaLink = await handlePrepareApplyOpenGrant({
+    fund: '1',
+    team: 'grants',
+    amount: '120000',
+    holdBlocks: '200',
+    link: 'https://github.com/you/onyx-docs-plugin/issues/3',
+    release: '6',
+    caller: freshApplicant,
+  })
+  assert.equal(viaLink.isError, undefined, viaLink.content[0]?.text)
+  const linkArgs = (viaLink.structuredContent as { args: string[] }).args
+  assert.equal(linkArgs[4], await linkProofDigest('https://github.com/you/onyx-docs-plugin/issues/3'))
+  assert.equal(linkArgs[5], 'https://github.com/you/onyx-docs-plugin/issues/3')
+  const bothEvidence = await handlePrepareApplyOpenGrant({
+    fund: '1', team: 'grants', amount: '120000', holdBlocks: '200',
+    link: 'https://github.com/you/onyx-docs-plugin/issues/3', proofDigest: digest, release: '6', caller: freshApplicant,
+  })
+  assert.equal(bothEvidence.isError, true)
+  assert.match(bothEvidence.content[0].text, /exactly one of link/)
+  const longLink = await handlePrepareApplyOpenGrant({
+    fund: '1', team: 'grants', amount: '120000', holdBlocks: '200',
+    link: `https://example.com/${'x'.repeat(90)}`, release: '6', caller: freshApplicant,
+  })
+  assert.equal(longLink.isError, true)
+  assert.match(longLink.content[0].text, /at most 80 characters/)
+
   // 2. Refuses an amount over the team's item cap via CheckSpend preflight
   const overCap = await handlePrepareApplyOpenGrant({
     fund: '1',
@@ -1394,4 +1423,112 @@ test('list_requests reports an ended review window as ready to settle', () => {
   // An unknown height never claims the window is over.
   assert.equal(reviewWindowNote(item, '0'), ', review window ends at block 1693270')
   assert.equal(reviewWindowNote({ ...item, status: 'approved' as const }, '1695570'), '')
+})
+
+test('prepare_create_fund predicts next program id, builds batch signUrl, and enforces validation', async (t) => {
+  const originalFetch = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const expr = decodeExpr(input)
+    if (expr.includes('LatestProgramID()')) {
+      return qeval(gnoNumber(5))
+    }
+    throw new Error(`Unexpected query: ${expr}`)
+  }) as typeof fetch
+
+  // 1. Open-source project budget template with custom title, durations, and caps
+  const created = await handlePrepareCreateFund(
+    {
+      template: 'oss-project-budget',
+      title: 'Gno Core OSS 2027',
+      periodDays: 30,
+      issueDays: 180,
+      maxHoldDays: 14,
+      govDelayDays: 2,
+      reserveFloor: '0.5',
+      initialDeposit: '4',
+      caller: sponsor,
+      teams: [
+        {
+          lane: 'maintenance',
+          periodCap: '3',
+          itemCap: '1.5',
+          coordinator: clerk,
+          reviewers: [reviewer1, reviewer2, reviewer3],
+          quorum: 2,
+        },
+        {
+          lane: 'reimbursements',
+          periodCap: '1',
+          itemCap: '0.5',
+          clerk: applicant,
+          financeOfficer: freshApplicant,
+        },
+      ],
+    },
+    { siteUrl: 'https://earmarked.space' },
+  )
+
+  assert.equal(created.isError, undefined, created.content[0]?.text)
+  const data = created.structuredContent as {
+    predictedProgramId: string
+    messageCount: number
+    opensFund: boolean
+    signUrl: string
+    calls: { method: string; args: string[] }[]
+  }
+  assert.equal(data.predictedProgramId, '6')
+  assert.equal(data.messageCount, 6)
+  assert.equal(data.opensFund, true)
+  assert.ok(data.signUrl.startsWith('https://earmarked.space/sign?'))
+  assert.match(created.content[0].text, /Fund #6/)
+  assert.match(created.content[0].text, /6 messages in 1 signature/)
+
+  const parsed = parseSignBatchParams(new URL(data.signUrl).searchParams)
+  assert.equal(parsed.calls.length, 6)
+  assert.equal(parsed.signer, sponsor)
+  assert.equal(parsed.calls[0].method, 'CreateProgram')
+  assert.equal(parsed.calls[0].args[0], 'Gno Core OSS 2027')
+  assert.equal(parsed.calls[1].method, 'AddPolicy')
+  assert.equal(parsed.calls[1].args[0], '6')
+  assert.equal(parsed.calls[5].method, 'Open')
+  assert.equal(parsed.calls[5].amount, '4000000')
+
+  // 2. Hackathon prize pool template in draft mode (initialDeposit = "0")
+  const hackathon = await handlePrepareCreateFund({
+    template: 'hackathon-prize-pool',
+    initialDeposit: '0',
+    teams: [
+      { lane: 'applications', reviewers: [reviewer1, reviewer2, reviewer3], quorum: 2 },
+      { lane: 'milestones', coordinator: clerk, reviewers: [reviewer1, reviewer2, reviewer3], quorum: 2 },
+    ],
+  })
+  assert.equal(hackathon.isError, undefined, hackathon.content[0]?.text)
+  const hackData = hackathon.structuredContent as { messageCount: number; opensFund: boolean; signUrl: string }
+  assert.equal(hackData.messageCount, 5)
+  assert.equal(hackData.opensFund, false)
+  assert.equal(parseSignBatchParams(new URL(hackData.signUrl).searchParams).calls.length, 5)
+
+  // 3. Rejects validation failures (clerk == financeOfficer)
+  const invalid = await handlePrepareCreateFund({
+    template: 'oss-project-budget',
+    teams: [
+      { lane: 'maintenance', coordinator: clerk, reviewers: [reviewer1, reviewer2], quorum: 2 },
+      { lane: 'reimbursements', clerk: applicant, financeOfficer: applicant },
+    ],
+  })
+  assert.equal(invalid.isError, true)
+  assert.match(invalid.content[0].text, /different address/)
+
+  // 4. Rejects older releases
+  const v5Err = await handlePrepareCreateFund({
+    template: 'open-micro-grants',
+    release: '5',
+    teams: [{ lane: 'grants', reviewers: [reviewer1, reviewer2], quorum: 2 }],
+  })
+  assert.equal(v5Err.isError, true)
+  assert.match(v5Err.content[0].text, /release 6/)
 })

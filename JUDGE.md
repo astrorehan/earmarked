@@ -15,6 +15,8 @@ treasury rules in the draft Gno.land Constitution. Start with one of these three
 | **Web app** | https://earmarked.space |
 | **Settled fund** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
 | **Open micro-grants** (Fund #4, anyone can apply) | [In the app](https://earmarked.space/treasury?program=4&release=6) · [Grant teams in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4) |
+| **Recurring stipends** (Fund #6, a payment is due now) | [In the app](https://earmarked.space/treasury/teams/stipends?program=6&release=6) · [Schedules in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) |
+| **Set up in one signature** (Fund #7: created, two teams configured and opened in one transaction) | [In the app](https://earmarked.space/treasury?program=7&release=6) · [The transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
 | **Release 5, the fallback** (still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
 | **Documentation** | https://docs.earmarked.space |
 | **Deployed packages** | Release 6: 9 new packages plus `budget/v4` from release 5, under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/`. `node scripts/verify-release-hashes.mjs --onyx` reads every deployed file back from the chain and matches it to this repository |
@@ -34,6 +36,7 @@ way to hold the fund to it.
    - a three-tier approval matrix
    - a challenge window with a guardian veto
    - an open grants committee that anyone can apply to
+   - recurring stipends: approvers agree to a schedule once, then each payment comes due and anyone can run it
 
    All the teams spend from the same balance.
 2. **Donors can earmark.** Money given for Reimbursements can only be spent by Reimbursements. Requests draw from
@@ -60,6 +63,22 @@ sets rules for its treasuries. Earmarked enforces the same rules in realm code, 
 | Spending is "reviewed by independent committees or entities before and after the spending decision" ([lines 237–240](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L237-L240)) | Before: each team's realm rule (2-of-3 review, a separate finance approver, the three-tier matrix, a guardian veto, an open grants committee). After: every request commits its evidence on chain, and donor receipts, spending checks and grant decisions are gnoweb pages |
 | SubDAO funds "may be frozen or returned to the origin Treasury at any time" ([lines 245–248](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L245-L248)) | `FreezeLane` stops a team at once and `RetirePolicy` ends it. At close, every bucket returns pro rata to whoever funded it, and a deposit address forwards its share to the refund address it was made for, such as the treasury that sent the coins |
 | Council members "must abstain from voting on matters with any conflict of interests" and must not "collude to reward each other unfairly in any given proposal nor over multiple proposals" ([lines 338–344](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L338-L344)) | Nobody reviews their own request or grant application. The finance approver can be neither submitter nor recipient. The approval matrix adds up every request for the same recipient in a period, so splitting a payment moves it to a higher tier |
+
+### Funding from the GovDAO treasury
+
+Gno.land's own GovDAO treasury (`gno.land/r/gov/dao/treasury/v0`, address `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`) is live on [mainnet](https://gno.land/r/gov/dao/treasury/v0) and [Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0). It only sends flat payments when a GovDAO proposal passes (`impl.NewTreasuryPaymentRequest`). By sending a GovDAO payment to an Earmarked `deposit/v6` address whose refund address is `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`, one standard GovDAO proposal creates a purpose-bound earmark whose unused share comes back to the GovDAO treasury when the fund closes.
+
+- **Proposal script and full test:** [`examples/govdao_funding/`](examples/govdao_funding/) has the `gnokey maketx run` script a GovDAO member runs, plus `propose_test.gno`, which runs the full vote, execution, sweep, partial spend, close and return path in `gno test` against the GovDAO and release 6 realms.
+- **Proven on Onyx (Fund #5, 8 December 2026):** 200,000 ugnot arrived at the `ops` deposit address for refund address `g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`, was swept in, 50,000 was spent under dual control, and after close `deposit.Return` sent 150,000 ugnot straight into the real GovDAO treasury realm. Its balance on Onyx rose from `0` to `150,000 ugnot`, visible on [Onyx gnoweb](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0). [Deposit page](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t) · [Return tx](https://rpc.onyx.testnets.gno.land/tx?hash=0x0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b) · [Full record](docs/ONYX.md#release-6--fund-5--govdao-treasury-return-proof-govdao-return-proof)
+- **What was not proven on Onyx:** a live passed GovDAO vote on Onyx. Only GovDAO members can create proposals on chain, so on Onyx the deposit was funded with a plain `bank/send` from a showcase account and the GovDAO vote-and-execute leg is tested locally in `examples/govdao_funding/propose_test.gno`.
+
+### Recurring payments without a treasury change
+
+A new team rule does not require redeploying the treasury. `stipends/v6` (`gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6`, deployed at block [1,704,125](https://rpc.onyx.testnets.gno.land/tx?hash=0x60de1b86a9f9ef0c74cd65929247c24d38d19a0943d5f53d5edee3f9a7199e1a)) plugs directly into the already-live `treasury/v6` for contributor stipends and regular bills. Approvers propose and approve schedules by quorum (nobody votes on their own stipend); once due, anyone can call `PayDue` to reserve and approve one installment under the treasury's caps, earmark order, and reserve floor, and any approver or the sponsor can call `StopSchedule` to halt future payments.
+
+- **Proven on Onyx (Fund #6, 8 December 2026):** 150,000 ugnot in Fund #6 with a 20,000 reserve floor, Schedule #1 paying 20,000 ugnot every 30 blocks for 3 payments, approved by 2 of 3 approvers. An early `PayDue` was refused in simulation (`payment is not due yet`); once due at block 1,704,174, a third account ran `PayDue` and the recipient withdrew 20,000 ugnot. [Stipends team](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) · [Schedule #1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/1) · [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0x06419e8100d8fecd4037c81d11c18c51556639ad58bac52e2c78143ee622cf0b) · [Approve quorum](https://rpc.onyx.testnets.gno.land/tx?hash=0xc4dfeed9efbe55d6807b991d3c2234da8d40f154799c9d7c8d662e8e559a437e) · [PayDue #1](https://rpc.onyx.testnets.gno.land/tx?hash=0x0802e1827499acbf0385616c273bab296aae42f886887e0510fafed3bd20d85f) · [Withdraw #1](https://rpc.onyx.testnets.gno.land/tx?hash=0x3af74ca1c40b4d8836c323a4566b3ef5aa8ac35280871631aa815ab384d3c31c) · [Full record](docs/ONYX.md#release-6--fund-6--contributor-stipends-stipendsv6)
+- **In the app and over MCP:** a stipends team's page lists its schedules with the payee, amount, interval, payments made and the next due block. Approvers use **Propose a recurring payment**, **Approve** or **Reject**, and an approver or the treasurer can **Stop** a schedule. A due payment shows **Run payment** to any connected wallet. For an AI, `prepare_stipend` prepares the same calls, `get_next_actions` lists a due payment as the `pay_due` keeper duty, and `npm run keeper -- --fund 6 --release 6` finds and runs it.
+- **Try it yourself:** a payment is due whenever you read this. Schedule #2 ("Community moderator stipend", 500 ugnot to `payee2`, approved at block [1,704,970](https://rpc.onyx.testnets.gno.land/tx?hash=0xf79cbf7ae60e1690eb2fbc53b517c58285bb057ee72778d1ad2e1a87d093da84)) has one come due every ~6 hours for 60 payments, so they pile up through judging, and Schedule #1 still has payments 2 and 3 waiting. Open [Fund #6's stipends team](https://earmarked.space/treasury/teams/stipends?program=6&release=6) and press **Run payment** from any Onyx wallet, or open [Schedule #2](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends/2) in gnoweb and click **Run PayDue**. Each call pays exactly one installment, and the payee then collects it.
 
 ## Why this only works on Gno.land
 
@@ -165,8 +184,14 @@ behaving.
 4. Do a keeper's job. Agent proposals 3 and 4 are due, and Emergency #1 is due once its challenge window ends at
    block 1,743,176. Ask your AI to **"Run a keeper round on fund 3"** and sign the
    link it gives you. Whoever settles first gets it. After that, the page shows it as settled.
-5. Or apply for a grant on [Fund #4](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/tooling):
-   **Apply for a grant** opens the call in gnoweb. Your application waits for the committee's review.
+5. Or apply for a grant on [Fund #4](https://earmarked.space/treasury/teams/tooling?program=4&release=6):
+   **Apply for a grant**, then paste a public link to your proposal (a GitHub issue, gist or HackMD note). The link
+   becomes the memo and its fingerprint the evidence, so reviewers open it and the app checks it against the chain
+   with no secret code. Your application waits for the committee's review.
+6. Or start your own fund: **New fund** opens a guided setup with templates (grant program, open micro-grants,
+   open-source budget, hackathon prize pool, AI agent sub-DAO). It creates the fund, adds and sets up every team, and
+   opens it with a first deposit in **one Adena signature**: one transaction, all or nothing. Fund #7 was made this
+   way ([transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)).
 
 Please earmark for **Reimbursements**. A deposit to the general pool or to Maintenance changes the refusals above
 for the judges after you.
@@ -196,6 +221,12 @@ for the judges after you.
 | Maintenance frozen (a request on it was refused, `lane is frozen`), then unfrozen after the timelock | [Freeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x921eb8376142f5f376fdd0179d54a7156bdc4fecac9030546d6a229059ed5036) · [Queue](https://rpc.onyx.testnets.gno.land/tx?hash=0x7ee1ffc10e646c49b2af7da8b7579f76169cbf39921a1e09406b1e2b9afb3ee6) · [Unfreeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x5c0f3eaeeec20a512246602c9ba276ba86c57062a3cdf4abddd874a1e873fb99) |
 | A donor sent 50,000 to the Emergency deposit address with a plain bank send. A keeper swept it into the earmark | [Bank send](https://rpc.onyx.testnets.gno.land/tx?hash=0x7eb4ab19b8e4ce7905e0fef307b81768e350bb9ad1a4614501e3f063f9072319) · [Sweep](https://rpc.onyx.testnets.gno.land/tx?hash=0xc1c08a3a7525732cc5de76541d07244f91ff72531f459798c1b8dd564b46b762) |
 | Closed. The deposit's 50,000 went back to its refund address, the donor redeemed 100,000 from the Reimbursements earmark, and the sponsor 440,000 from the general pool. 950,000 in, 950,000 out | [Close](https://rpc.onyx.testnets.gno.land/tx?hash=0xb1442897a70a07e98881c81d36453c05c7b2d7c0622a35855a1f910390d2e5fb) · [Finalize](https://rpc.onyx.testnets.gno.land/tx?hash=0x5ed2f2d7d750c0bf9cfa68169134d7cd40dfc90b423b4efdfd60b651b327dd02) · [Return](https://rpc.onyx.testnets.gno.land/tx?hash=0x27894bcbfec9c50b9b91c18b9f1eb49b8d17a144120ec5ed7dc7de4db6281ef7) · [Donor](https://rpc.onyx.testnets.gno.land/tx?hash=0x67ed1716fe5f1d3c0072fe81eed34e5d75d22ab0d45eb49e476d357aa4e7f936) · [Sponsor](https://rpc.onyx.testnets.gno.land/tx?hash=0x720c90b26221d27b6ee8593d17665f18e89e36e73519aa1ec8c5588ca590b395) |
+
+**Fund #7, set up in one signature (8 December 2026).**
+
+| What happened | Transaction |
+|---|---|
+| From the Hackathon prize pool template: fund created, an open grants committee (2 of 3) and a milestones team (2 of 3) added and configured, and the fund opened with 0.5 GNOT. Six messages in one transaction, so it all happened or none of it did | [Setup](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
 
 **Fund #4, open micro-grants (7 December 2026).**
 [Full table](docs/ONYX.md#release-6--fund-4--gnome-tavern-open-micro-grants-pool)
@@ -236,10 +267,10 @@ And what must hold:
 Run them yourself with Gno v1.8.0 and Node.js 20.9+:
 
 ```sh
-gno -C contracts test -v ./...        # 46 Gno tests for the package and the seven realms
+gno -C contracts test -v ./...        # 48 Gno tests for the package and the eight realms
 python3 -B test_local.py "$GNOROOT"   # an in-memory node running signed release 6 transactions
-npm ci && npm test                    # 220 unit tests for the app and the MCP server
-npm run build && npm run test:e2e     # 75 Playwright browser tests
+npm ci && npm test                    # 277 unit tests for the app and the MCP server
+npm run build && npm run test:e2e     # 76 Playwright browser tests
 ```
 
 ## Current limits
@@ -247,6 +278,12 @@ npm run build && npm run test:e2e     # 75 Playwright browser tests
 - **Deposits wait for a sweep.** Coins sent to a deposit address sit there until someone calls `Sweep`. Anyone may:
   the **Deposit addresses** panel on the fund's **Donors** tab has a **Sweep into fund** button, and the MCP tool
   `prepare_deposit` prepares the call. A plain send alone does not move the money into the fund.
+- **Someone has to run due payments.** A stipend payment that comes due stays due until someone calls `PayDue`.
+  Anyone may: the team page, the `pay_due` keeper duty over MCP, or the keeper script. Each call pays one
+  installment, it must still fit the team's caps and the reserve floor at that moment, and the payee then collects it.
+- **Pooled leftovers.** Refund shares are weighted by contribution. While a bucket still holds money, a new deposit
+  joins the same pool, so a late donor shares spending that happened before they gave. The app shows the bucket's
+  backing and a refund preview before every deposit. Share-priced accounting is planned for the mainnet release.
 - **Fund #2 has short holds.** It tells Fund #3's story with 150,000-block holds, which lapse after about a week.
   Fund #3 uses 900,000-block holds so its requests stay open through judging.
 - **Testnet only.** Everything runs on Onyx with test GNOT.
@@ -259,6 +296,13 @@ Submissions opened on 23 November 2026 and the repository's first commit is from
 during the event, across six releases on Onyx that all stay live: 1 to 4 under `.../shared_budget/...`, 5 and 6
 under `.../earmarked/...` ([record](docs/ONYX.md)). Reused: the docs page layout follows the author's earlier
 project Pusaka. The landing and footer illustrations were made with an image model.
+
+## After judging
+
+Earmarked is not on mainnet yet. If it wins, the GNOT prize pays for the mainnet deployment, and the first funds
+offered there are the ones already proven here: a GovDAO sub-budget funded by a standard GovDAO payment
+([`examples/govdao_funding/`](examples/govdao_funding/)), a hackathon prize pool, an open grants program and
+contributor stipends. The Onyx releases stay live.
 
 ## If something doesn't work
 

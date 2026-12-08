@@ -23,7 +23,7 @@ function exportedArity(dir: string) {
 test('release 6 policy signatures match the Gno contracts', () => {
   const table = dynamicPolicyFunctions['6']
   const kinds = Object.keys(table) as (keyof typeof table)[]
-  assert.deepEqual([...kinds].sort(), ['escalation', 'maintenance', 'open_grants', 'optimistic', 'reimbursements'])
+  assert.deepEqual([...kinds].sort(), ['escalation', 'maintenance', 'open_grants', 'optimistic', 'reimbursements', 'stipends'])
   for (const kind of kinds) {
     const exported = exportedArity(join('contracts', kind))
     for (const [name, count] of table[kind] ?? []) {

@@ -119,6 +119,9 @@ export function historyActor(type: string, attrs: Record<string, string>) {
     attrs.requester ?? attrs.applicant ?? attrs.petty_approver ?? attrs.finance_officer ?? attrs.refund_to
   if (type === 'ProgramFunded') return attrs.funder ?? actor
   if (type === 'Redeemed') return attrs.donor ?? actor
+  // stipends/v6 names the payee on proposals and the voter as approver; neither is "recipient first".
+  if (type === 'ScheduleProposed') return attrs.proposer ?? actor
+  if (type === 'ScheduleVote') return attrs.approver ?? actor
   return actor
 }
 
@@ -145,6 +148,11 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
       const lane = eventLane || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
       const amount = historyAmount(attrs)
       const earmark = Object.hasOwn(attrs, 'earmark') ? attrs.earmark : undefined
+      const recipient = attrs.recipient ?? (
+        event.type === 'DepositRefunded' || event.type === 'DepositReturned' || event.type === 'DepositRescued'
+          ? attrs.refund_to
+          : undefined
+      )
       events.push({
         type: event.type,
         lane,
@@ -152,14 +160,17 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
         amount: isNonNegativeInt64(amount) ? amount : undefined,
         period: isNonNegativeInt64(attrs.period) ? attrs.period : undefined,
         actor: historyActor(event.type, attrs),
+        ...(recipient && { recipient }),
         decision: attrs.decision,
         ...(earmark !== undefined && { earmark }),
         ...(isNonNegativeInt64(attrs.requested) && { requested: attrs.requested }),
         ...(isNonNegativeInt64(attrs.released) && { released: attrs.released }),
+        ...(attrs.memo && { memo: attrs.memo }),
         ...(attrs.note && { note: attrs.note }),
         ...(attrs.reason && { reason: attrs.reason }),
         ...(attrs.tier && { tier: attrs.tier }),
         ...(isNonNegativeInt64(attrs.exposure) && { exposure: attrs.exposure }),
+        ...(event.type === 'DepositRescued' && attrs.asset && { asset: attrs.asset }),
       })
     }
     return events.length ? [{ hash, height: tx.block_height, index: tx.index, events }] : []

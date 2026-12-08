@@ -49,11 +49,15 @@ import {
   type Reservation,
   type SpendCheckResult,
   type Stake,
+  type StipendSchedule,
+  type StipendStatus,
   type Workspace,
   PAGE_SIZE,
   RELEASES,
   RPC_URL,
   SPEND_CONSTRAINTS,
+  STIPEND_SCHEDULE_LIMIT,
+  STIPEND_STATUSES,
 } from './budget'
 import { eventTransfers, realmAddress, tokenOrigin } from './transfer-proof'
 import type { TokenFundingState } from './wallet'
@@ -1421,6 +1425,11 @@ dynamicPolicyFunctions['6'] = {
     ['ResolveDeadlock', 4], ['CancelApplication', 4], ['RotateReviewer', 5], ['PruneClosed', 3],
     ['GetCommittee', 2], ['GetApplication', 3], ['OpenApplications', 2], ['OpenApplicationOf', 3],
   ],
+  stipends: [
+    ['Configure', 5], ['ProposeSchedule', 8], ['ApproveSchedule', 4], ['RejectSchedule', 4],
+    ['PayDue', 4], ['StopSchedule', 5], ['PruneClosed', 3],
+    ['GetConfig', 2], ['GetSchedule', 3], ['DueSchedules', 2],
+  ],
 }
 
 async function dynamicPolicyKind(release: DynamicRelease, path: string, lane: PolicyLane): Promise<PolicyKind> {
@@ -1435,7 +1444,7 @@ async function dynamicPolicyKind(release: DynamicRelease, path: string, lane: Po
   }) ?? 'custom'
 }
 
-function roleViewSpec(release: DynamicRelease, kind: Exclude<ManagedPolicyKind, 'escalation' | 'open_grants'>) {
+function roleViewSpec(release: DynamicRelease, kind: Exclude<ManagedPolicyKind, 'escalation' | 'open_grants' | 'stipends'>) {
   if (kind === 'maintenance' && hasMultiAsset(release)) {
     return {
       method: 'GetRoles',
@@ -1474,9 +1483,90 @@ function arrayStrings(value: Value, length: number) {
   return list.map(string)
 }
 
+function stipendSchedule(value: Value): StipendSchedule {
+  const [
+    , id, proposer, recipient, amount, everyBlocks, totalPayments, paidCount, approvedHeight, nextDueHeight,
+    dueNow, status, memo, votes, voters, stoppedBy, stopReason, lastItemId, paidItems,
+  ] = fields(value, 19)
+  const state = string(status) as StipendStatus
+  if (!STIPEND_STATUSES.includes(state)) throw new OnyxError('Onyx returned an unexpected schedule status.')
+  return {
+    id: number(id),
+    proposer: string(proposer),
+    recipient: string(recipient),
+    amount: number(amount),
+    everyBlocks: number(everyBlocks),
+    totalPayments: number(totalPayments),
+    paidCount: number(paidCount),
+    approvedHeight: number(approvedHeight),
+    nextDueHeight: number(nextDueHeight),
+    dueNow: boolean(dueNow),
+    status: state,
+    memo: string(memo),
+    votes: sliceValues(votes).map(string),
+    voters: sliceValues(voters).map(string),
+    stoppedBy: string(stoppedBy),
+    stopReason: string(stopReason),
+    lastItemId: number(lastItemId),
+    paidItems: sliceValues(paidItems).map((item) => number(item)),
+  }
+}
+
+async function readStipendsDetails(
+  release: DynamicRelease, path: string, id: string, lane: PolicyLane,
+): Promise<PolicyDetails> {
+  const configShape = 'struct { Lane string; Approvers []address; Quorum int }'
+  const callArgs = `${id}, ${JSON.stringify(lane)}`
+  // The schedule counter has no getter; qeval runs inside the package, so read it from the lane.
+  const [configData, countData, prunedData, schedulesData] = await evaluate(path, `func() (${configShape}, int64, bool, []ScheduleView) {
+    c := GetConfig(${callArgs})
+    p := mustLane(${callArgs})
+    out := []ScheduleView{}
+    if p.schedules == nil {
+      return ${configShape}{c.Lane, c.Approvers, c.Quorum}, p.lastScheduleID, true, out
+    }
+    for i := p.lastScheduleID; i >= 1 && len(out) < ${STIPEND_SCHEDULE_LIMIT}; i-- {
+      v := GetSchedule(${callArgs}, i)
+      if v.Pruned {
+        return ${configShape}{c.Lane, c.Approvers, c.Quorum}, p.lastScheduleID, true, []ScheduleView{}
+      }
+      out = append(out, v)
+    }
+    return ${configShape}{c.Lane, c.Approvers, c.Quorum}, p.lastScheduleID, false, out
+  }()`)
+  const [configuredLane, approvers, quorum] = fields(configData, 3)
+  if (policyLane(configuredLane, release) !== lane) throw new OnyxError('Onyx returned an unexpected policy lane.')
+  return {
+    kind: 'stipends',
+    submitter: '',
+    reviewers: sliceValues(approvers).map(string),
+    quorum: Number(number(quorum, '32')),
+    scheduleCount: number(countData),
+    schedulesPruned: boolean(prunedData),
+    schedules: sliceValues(schedulesData).map(stipendSchedule),
+  }
+}
+
+/** One stipends schedule straight from the chain, including ones older than the newest STIPEND_SCHEDULE_LIMIT. */
+export async function getStipendSchedule(
+  release: OpenRelease, id: string, lane: PolicyLane, scheduleId: string,
+): Promise<StipendSchedule> {
+  const policy = findPolicy(await getProgram(release, id), lane)
+  if (!policy) throw new OnyxError('This team does not exist.', 404)
+  if (!policy.registered) throw new OnyxError('This team is still awaiting setup.', 404)
+  const kind = await dynamicPolicyKind(release, policy.path, lane)
+  if (kind !== 'stipends') throw new OnyxError('Schedules only apply to stipends teams.', 400)
+  const [lastData] = await evaluate(policy.path, `mustLane(${id}, ${JSON.stringify(lane)}).lastScheduleID`)
+  if (BigInt(scheduleId) > BigInt(number(lastData))) throw new OnyxError(`Schedule #${scheduleId} does not exist.`, 404)
+  const [result] = await evaluate(policy.path, `GetSchedule(${id}, ${JSON.stringify(lane)}, ${scheduleId})`)
+  if (boolean(fields(result, 19)[0])) throw new OnyxError('Schedule records were cleared after the fund closed.', 404)
+  return stipendSchedule(result)
+}
+
 async function readDynamicPolicyRoles(
   release: DynamicRelease, path: string, id: string, lane: PolicyLane, kind: ManagedPolicyKind,
 ): Promise<PolicyDetails> {
+  if (kind === 'stipends') return readStipendsDetails(release, path, id, lane)
   if (kind === 'open_grants') {
     const committeeShape = 'struct { Lane string; Reviewers []address; Quorum int; MaxOpen int; MaxHoldBlocks int64 }'
     const callArgs = `${id}, ${JSON.stringify(lane)}`
@@ -1575,7 +1665,7 @@ export async function getItemDetails(
   return { evidence: string(evidence), votes, reservation: reservation(record, release) }
 }
 
-const dynamicItemViews: Record<ManagedPolicyKind, string> = {
+const dynamicItemViews: Record<Exclude<ManagedPolicyKind, 'stipends'>, string> = {
   maintenance: 'GetMilestone',
   reimbursements: 'GetExpense',
   optimistic: 'GetProposal',
@@ -1586,7 +1676,8 @@ const dynamicItemViews: Record<ManagedPolicyKind, string> = {
 async function readDynamicItemDetails(
   release: DynamicRelease, path: string, id: string, lane: PolicyLane, item: string, kind: PolicyKind,
 ): Promise<ItemDetails & { reservation: Reservation }> {
-  if (kind === 'custom') {
+  // Stipend payments are reserved and approved in one PayDue call, so the treasury record is the whole story.
+  if (kind === 'custom' || kind === 'stipends') {
     const [data] = await evaluate(realms(release).treasury, `GetReservation(${id}, "${lane}", ${item})`)
     return { evidence: '', votes: [], reservation: reservation(data, release) }
   }
@@ -1726,7 +1817,8 @@ async function getDynamicReviewQueue(
   release: DynamicRelease, id: string, lane: PolicyLane, path: string, offset: number, address: string,
 ): Promise<ActivityPage> {
   const kind = await dynamicPolicyKind(release, path, lane)
-  if (kind === 'custom') return { items: [], next: null }
+  // Stipend payments are approved as they are reserved; schedule votes are read from the team itself.
+  if (kind === 'custom' || kind === 'stipends') return { items: [], next: null }
   const roles = await readDynamicPolicyRoles(release, path, id, lane, kind)
   if (kind === 'escalation') {
     const isPetty = roles.pettyApprover === address

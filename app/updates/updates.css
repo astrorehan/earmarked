@@ -1,0 +1,210 @@
+/* ==========================================================================
+   Earmarked · Project updates (/updates)
+   ========================================================================== */
+
+.updates-page {
+  overflow-x: clip;
+  padding-top: clamp(2.25rem, 5vw, 4rem);
+  padding-bottom: clamp(4.5rem, 8vw, 6.5rem);
+}
+
+.updates-container {
+  display: grid;
+  width: min(calc(100% - 2rem), 54rem);
+  margin-inline: auto;
+  gap: clamp(1.75rem, 4vw, 2.75rem);
+}
+
+@media (min-width: 40rem) {
+  .updates-container {
+    width: min(calc(100% - 3rem), 54rem);
+  }
+}
+
+.updates-hero {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 44rem;
+}
+
+.updates-eyebrow {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: var(--shadow-card);
+}
+
+.updates-title {
+  font-size: clamp(2.15rem, 1.5rem + 3vw, 3.4rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+.updates-intro {
+  color: var(--muted-foreground);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.updates-feed-bar {
+  display: grid;
+  min-width: 0;
+  gap: 0.6rem;
+  padding: clamp(0.95rem, 2.4vw, 1.25rem);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+}
+
+.updates-feed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+
+.updates-feed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+
+.updates-feed-url {
+  min-width: 0;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.updates-copy-btn {
+  display: inline-flex;
+  flex: none;
+  min-height: 2.1rem;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.updates-copy-btn:hover {
+  border-color: var(--input-border);
+  background: var(--muted);
+}
+
+.updates-copy-btn[data-copied='true'] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  color: var(--success);
+}
+
+.updates-list {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.update-card {
+  display: grid;
+  min-width: 0;
+  gap: 0.9rem;
+  padding: clamp(1.15rem, 2.6vw, 1.65rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+  scroll-margin-top: 5rem;
+}
+
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+}
+
+.update-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.update-date,
+.update-blocks {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.update-card h2 {
+  font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.6rem);
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.update-summary {
+  color: var(--muted-foreground);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.update-bullets {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.update-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.update-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: var(--primary);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.update-link:hover {
+  opacity: 0.82;
+}

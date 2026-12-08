@@ -61,7 +61,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   const reader = page.getByRole('region', { name: 'The full reference, on one page.' })
   const search = reader.getByRole('searchbox', { name: 'Search the docs' })
   const count = reader.getByRole('complementary').getByRole('status')
-  await expect(count).toHaveText('37 sections')
+  await expect(count).toHaveText('38 sections')
 
   await page.keyboard.press('/')
   await expect(search).toBeFocused()
@@ -79,7 +79,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   await expect(reader.getByRole('heading', { level: 3, name: /Storage reclaimed/ })).toBeVisible()
 
   await search.fill('')
-  await expect(count).toHaveText('37 sections')
+  await expect(count).toHaveText('38 sections')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const guide = reader.getByRole('article', { name: 'Using Earmarked, start to finish' })
   await guide.getByRole('button', { name: 'Copy Guide as Markdown' }).click()

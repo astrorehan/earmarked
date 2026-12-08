@@ -570,6 +570,92 @@
   gap: 0.35rem;
   min-width: 0;
 }
+.evidence-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  background: var(--card);
+}
+.evidence-mode button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  border-radius: calc(var(--radius-chip) - 0.2rem);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.evidence-mode button:hover {
+  color: var(--foreground);
+}
+.evidence-mode [aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--primary);
+  box-shadow: var(--shadow-card);
+  font-weight: 600;
+}
+.evidence-link {
+  overflow-wrap: anywhere;
+}
+.schedule-section {
+  display: grid;
+  gap: 0.6rem;
+}
+.schedule-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.schedule-section-head .label-mono {
+  margin: 0;
+}
+.schedule-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.schedule-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+.schedule-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.schedule-memo {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.schedule-items {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .evidence-filename {
   overflow-wrap: anywhere;
   font-size: 0.8rem;

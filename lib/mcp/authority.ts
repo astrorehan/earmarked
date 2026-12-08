@@ -53,6 +53,7 @@ export const KEEPER_DUTIES = [
   'execute_reserve_floor',
   'execute_limits',
   'finalize_close',
+  'pay_due',
 ] as const
 
 export type KeeperDuty = (typeof KEEPER_DUTIES)[number]
@@ -478,12 +479,15 @@ export async function withAllActivity(
   return { ...workspace, activity }
 }
 
+export type ActivityLoader = (release: Release, id: string, workspace: Workspace) => Promise<Workspace>
+
 async function loadFundContext(
   release: Release,
   id: string,
   address?: string,
+  loadActivity: ActivityLoader = withAllActivity,
 ): Promise<LoadedFundContext> {
-  const workspace = await withAllActivity(release, id, await getWorkspace(release, id))
+  const workspace = await loadActivity(release, id, await getWorkspace(release, id))
   const { program } = workspace
   const height = BigInt(workspace.height || '0')
   const status = effectiveProgramStatus(program, height)
@@ -636,6 +640,8 @@ export async function handleGetAuthority(args: {
             if (laneRoles.reviewers.includes(address)) held.push('approver')
           } else if (kind === 'open_grants') {
             if (laneRoles.reviewers.includes(address)) held.push('reviewer')
+          } else if (kind === 'stipends') {
+            if (laneRoles.reviewers.includes(address)) held.push('approver')
           }
         }
         const openAsRecipient = openRecipientByLane.get(policy.lane) ?? []
@@ -1037,12 +1043,16 @@ export type NextActionEntry = {
     | 'execute_reserve_floor'
     | 'execute_limits'
     | 'finalize_close'
+    | 'pay_due'
+    | 'vote_schedule'
   duty?: KeeperDuty
   what: string
   why: string
   who: string
   team?: string
   item?: string
+  /** Stipends: the recurring payment schedule this action is about. */
+  schedule?: string
   timing: {
     currentHeight: string
     dueAtBlock?: string
@@ -1063,12 +1073,14 @@ export type UpcomingDutyEntry = {
     | 'execute_reserve_floor'
     | 'execute_limits'
     | 'finalize_close'
+    | 'pay_due'
   duty: KeeperDuty
   what: string
   why: string
   who: 'anyone'
   team?: string
   item?: string
+  schedule?: string
   timing: {
     currentHeight: string
     dueAtBlock?: string
@@ -1135,32 +1147,48 @@ function incrementRole(counts: Record<string, number>, role: string) {
   counts[role] = (counts[role] ?? 0) + 1
 }
 
-export async function handleGetNextActions(
-  args: { fund: string; address?: string; release?: string },
-  options: { siteUrl?: string } = {},
-): Promise<ToolResult> {
-  try {
-    const release = resolveRelease(args.release)
-    const id = requireProgramId(args.fund)
-    const rawAddress = args.address?.trim() || undefined
-    if (rawAddress && !isAddress(rawAddress)) {
-      return toolError('Enter a valid Gno address (g1...).')
-    }
+export type FundNextActionsResult = {
+  release: Release
+  fund: string
+  address?: string
+  status: ProgramStatus
+  height: string
+  workspace: Workspace
+  teams: Team[]
+  rolesByLane: ProgramRoles
+  itemDetailsByKey: Map<string, ItemDetails & { reservation: Reservation }>
+  donorReceipt: DonorReceipt | null
+  actions: NextActionEntry[]
+  upcoming: UpcomingDutyEntry[]
+  waitingByRole: Record<string, number>
+  attentionCount: number
+}
 
-    const ctx = await loadFundContext(release, id, rawAddress)
-    const { workspace, height, status, policies, rolesByLane, teams, itemDetailsByKey, donorReceipt } = ctx
-    const { program, refund } = workspace
-    const unit = programUnit(program)
-    const amountText = (amount: string) => readableAmount(amount, unit)
-    const treasuryRealm = realms(release).treasury
-    const multiAsset = hasMultiAsset(release)
+/**
+ * Pure chain-backed computation of every action due now (for `rawAddress` plus permissionless keeper duties),
+ * upcoming timelocked/window duties, and waiting role counts for one fund.
+ * Shared by the MCP `get_next_actions` tool and the `/api/feed/address` Atom feed.
+ */
+export async function computeFundNextActions(
+  release: Release,
+  id: string,
+  rawAddress?: string,
+  options: { siteUrl?: string; loadActivity?: ActivityLoader } = {},
+): Promise<FundNextActionsResult> {
+  const ctx = await loadFundContext(release, id, rawAddress, options.loadActivity)
+  const { workspace, height, status, policies, rolesByLane, teams, itemDetailsByKey, donorReceipt } = ctx
+  const { program, refund } = workspace
+  const unit = programUnit(program)
+  const amountText = (amount: string) => readableAmount(amount, unit)
+  const treasuryRealm = realms(release).treasury
+  const multiAsset = hasMultiAsset(release)
 
-    // Reuse the app's attention list for parity.
-    const appAttention = programAttention(workspace, teams, rolesByLane, rawAddress)
+  // Reuse the app's attention list for parity.
+  const appAttention = programAttention(workspace, teams, rolesByLane, rawAddress, itemDetailsByKey)
 
-    const actions: NextActionEntry[] = []
-    const upcoming: UpcomingDutyEntry[] = []
-    const waitingByRole: Record<string, number> = {}
+  const actions: NextActionEntry[] = []
+  const upcoming: UpcomingDutyEntry[] = []
+  const waitingByRole: Record<string, number> = {}
 
     for (const policy of policies) {
       const laneRoles = rolesByLane[policy.lane]
@@ -1313,6 +1341,88 @@ export async function handleGetNextActions(
               ...(height > 0n && { blocksUntilDue: (eta - height).toString() }),
             },
           })
+        }
+      }
+
+      // Stipends: payments that are due (anyone), upcoming payments, and schedule votes for this approver.
+      if (kind === 'stipends' && laneRoles?.schedules && policy.registered) {
+        const lanePaused = policy.frozen || policy.retired || (hasEarmarks(release) && isExitWindowOpen(policy, status))
+        for (const schedule of laneRoles.schedules) {
+          const scheduleLabel = `schedule #${schedule.id} in team "${policy.lane}"`
+          if (schedule.status === 'active' && status === 'active' && !lanePaused) {
+            const nextPayment = (BigInt(schedule.paidCount) + 1n).toString()
+            const dueAt = BigInt(schedule.nextDueHeight)
+            const what = `Run payment ${nextPayment} of ${schedule.totalPayments} on ${scheduleLabel}`
+            if (schedule.dueNow || (height > 0n && height >= dueAt)) {
+              const call: Call = {
+                realm: policy.path,
+                method: 'PayDue',
+                args: [program.id, policy.lane, schedule.id],
+                release,
+                program: program.id,
+              }
+              actions.push({
+                kind: 'pay_due',
+                duty: 'pay_due',
+                what,
+                why: `Schedule #${schedule.id} pays ${amountText(schedule.amount)} to ${schedule.recipient} every ${schedule.everyBlocks} blocks${schedule.memo ? ` ("${schedule.memo}")` : ''}. ` +
+                  `This payment was due at block ${schedule.nextDueHeight}. Anyone can run it; it must still fit the team's limits, and the payee then withdraws it.`,
+                who: 'anyone',
+                team: policy.lane,
+                schedule: schedule.id,
+                timing: {
+                  currentHeight: workspace.height,
+                  dueAtBlock: schedule.nextDueHeight,
+                  ...(height > 0n && height >= dueAt && { blocksPastDue: (height - dueAt).toString() }),
+                },
+                call: formatUnsignedCall(call, ['programID', 'lane', 'scheduleID'], rawAddress, undefined, options.siteUrl),
+              })
+            } else {
+              upcoming.push({
+                kind: 'pay_due',
+                duty: 'pay_due',
+                what,
+                why: `Due at block ${schedule.nextDueHeight}; ${amountText(schedule.amount)} to ${schedule.recipient}.`,
+                who: 'anyone',
+                team: policy.lane,
+                schedule: schedule.id,
+                timing: {
+                  currentHeight: workspace.height,
+                  dueAtBlock: schedule.nextDueHeight,
+                  ...(height > 0n && { blocksUntilDue: (dueAt - height).toString() }),
+                },
+              })
+            }
+          }
+          if (schedule.status === 'pending') {
+            const seat = rawAddress ? laneRoles.reviewers.indexOf(rawAddress) : -1
+            const canVote = seat >= 0 && rawAddress !== schedule.recipient && schedule.votes[seat] === '' &&
+              !schedule.voters.includes(rawAddress ?? '') && status === 'active'
+            if (canVote) {
+              const call: Call = {
+                realm: policy.path,
+                method: 'ApproveSchedule',
+                args: [program.id, policy.lane, schedule.id],
+                release,
+                program: program.id,
+              }
+              const approvals = schedule.votes.filter((vote) => vote === 'approved').length
+              actions.push({
+                kind: 'vote_schedule',
+                what: `Vote on recurring payment ${scheduleLabel}`,
+                why: `Schedule #${schedule.id} would pay ${amountText(schedule.amount)} to ${schedule.recipient} every ${schedule.everyBlocks} blocks, ` +
+                  `${schedule.totalPayments} times${schedule.memo ? ` ("${schedule.memo}")` : ''}. ${approvals} of ${laneRoles.quorum ?? 1} approvals so far. ` +
+                  'The call below approves; use method RejectSchedule with the same arguments to vote against.',
+                who: 'you',
+                team: policy.lane,
+                schedule: schedule.id,
+                timing: { currentHeight: workspace.height },
+                call: formatUnsignedCall(call, ['programID', 'lane', 'scheduleID'], rawAddress, undefined, options.siteUrl),
+              })
+            } else {
+              incrementRole(waitingByRole, 'Approver')
+            }
+          }
         }
       }
 
@@ -1711,8 +1821,41 @@ export async function handleGetNextActions(
       }
     }
 
-    // When no address is given, actions already contain only who === 'anyone' duties.
-    const filteredActions = rawAddress ? actions : actions.filter((entry) => entry.who === 'anyone')
+  // When no address is given, actions already contain only who === 'anyone' duties.
+  const filteredActions = rawAddress ? actions : actions.filter((entry) => entry.who === 'anyone')
+
+  return {
+    release,
+    fund: id,
+    ...(rawAddress && { address: rawAddress }),
+    status,
+    height: workspace.height,
+    workspace,
+    teams,
+    rolesByLane,
+    itemDetailsByKey,
+    donorReceipt,
+    actions: filteredActions,
+    upcoming,
+    waitingByRole,
+    attentionCount: appAttention.length,
+  }
+}
+
+export async function handleGetNextActions(
+  args: { fund: string; address?: string; release?: string },
+  options: { siteUrl?: string } = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    const id = requireProgramId(args.fund)
+    const rawAddress = args.address?.trim() || undefined
+    if (rawAddress && !isAddress(rawAddress)) {
+      return toolError('Enter a valid Gno address (g1...).')
+    }
+
+    const result = await computeFundNextActions(release, id, rawAddress, options)
+    const { status, height, actions: filteredActions, upcoming, waitingByRole, attentionCount } = result
 
     const waitingSummary = Object.entries(waitingByRole)
       .map(([role, count]) => `${count} waiting on ${role}`)
@@ -1721,9 +1864,9 @@ export async function handleGetNextActions(
     const summaryParts = [
       filteredActions.length === 0
         ? rawAddress
-          ? `No actions due right now for ${rawAddress} in Fund #${id} (release ${release}, block ${workspace.height}).`
-          : `No permissionless keeper duties due right now in Fund #${id} (release ${release}, block ${workspace.height}).`
-        : `Found ${filteredActions.length} action${filteredActions.length === 1 ? '' : 's'} due now in Fund #${id} (release ${release}, block ${workspace.height}): ${filteredActions
+          ? `No actions due right now for ${rawAddress} in Fund #${id} (release ${release}, block ${height}).`
+          : `No permissionless keeper duties due right now in Fund #${id} (release ${release}, block ${height}).`
+        : `Found ${filteredActions.length} action${filteredActions.length === 1 ? '' : 's'} due now in Fund #${id} (release ${release}, block ${height}): ${filteredActions
             .map((a) => `${a.what} [${a.who}]`)
             .join('; ')}.`,
       upcoming.length > 0 ? `${upcoming.length} upcoming keeper ${upcoming.length === 1 ? 'duty' : 'duties'} not yet due.` : '',
@@ -1735,11 +1878,11 @@ export async function handleGetNextActions(
       fund: id,
       ...(rawAddress && { address: rawAddress }),
       status,
-      height: workspace.height,
+      height,
       actions: filteredActions,
       upcoming,
       waitingByRole,
-      attentionCount: appAttention.length,
+      attentionCount,
     })
   } catch (error) {
     return toolError(formatError(error))

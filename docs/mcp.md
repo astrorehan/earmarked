@@ -28,7 +28,7 @@ In chat apps the assistant never holds keys. Every `prepare_*` tool that builds 
 
 `prepare_evidence` builds no transaction: it hashes receipt text with a nonce into the `proofDigest` a request carries.
 
-The `/sign` page validates every parameter against release 5 and 6 Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`, plus `deposit` and `openGrants` on release 6) and rebuilds the human-readable summary directly from the call before Adena signs it.
+The `/sign` page validates every parameter against release 5 and 6 Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`, plus `deposit`, `openGrants` and `stipends` on release 6) and rebuilds the human-readable summary directly from the call before Adena signs it.
 
 Base URL order for `signUrl`:
 
@@ -123,6 +123,7 @@ Every fund tool accepts an optional `release` parameter (`"1"`–`"6"`, defaulti
 | `get_deposit_address` | Release 6 only. Derive and inspect a plain-transfer deposit address (`fund`, optional `earmark`, `refundTo`) for a native-coin fund, with its waiting balance, sweep state, live stake, and `gnokey maketx send` command. |
 | `get_authority` | Explain what an address can and cannot do in a fund right now: roles per team, spend allowances, pending reviews, claimable payouts, redeemable refunds, and contract-enforced limits. |
 | `get_next_actions` | List what needs doing now with timing in blocks and prepared unsigned calls (`signUrl` on releases 5 and 6). Without `address`, returns only due permissionless keeper duties and counts waiting on each role. |
+| `draft_govdao_funding` | Release 6 only. Compute the deposit address (`fund`, optional `earmark`) whose refund address is Gno.land's GovDAO treasury (`gno.land/r/gov/dao/treasury/v0`) and return a ready GovDAO proposal script that pays `amount` into it, with the `gnokey maketx run` commands. If the fund closes or the team retires, unspent coins go back to GovDAO, not to whoever proposed it. |
 
 ### Prepare tools (remote HTTP and local stdio; unsigned only)
 
@@ -130,15 +131,17 @@ All `prepare_*` tools are non-destructive and never sign or broadcast. Before pr
 
 | Tool | Purpose |
 | --- | --- |
+| `prepare_create_fund` | Release 6 only. Turn a template (`gno-grant-program`, `sub-dao-ai-agent`, `open-micro-grants`, `oss-project-budget`, `hackathon-prize-pool`) plus overrides in days and GNOT (title, reserve floor, period, intake window, 1 to 8 teams of any kind with their people and caps, optional opening deposit) into one atomic batch: create the fund, add its teams, configure every role, and open it, with one Adena signature through `signUrl` (plus per-message `gnokey` commands). The plan is validated as a whole (addresses, caps, quorums, timing) before any call is built. |
 | `prepare_fund` | Prepare `Open` / `Fund` with optional release 5/6 `earmark` and `signUrl`, or `OpenToken` / `FundToken` for GRC20 funds (`gnokey` command and txlink only). |
 | `prepare_submit_request` | Prepare a request for `maintenance`, `reimbursements`, `optimistic`, or release 5/6 `escalation`, with `signUrl`. For open grants, use `prepare_apply_open_grant`. |
-| `prepare_apply_open_grant` | Release 6 only. Prepare `open_grants.Apply` (`fund`, `team`, `amount`, `holdBlocks`, `proofDigest`, optional `memo`) with `signUrl`; the caller becomes both applicant and payee. |
+| `prepare_apply_open_grant` | Release 6 only. Prepare `open_grants.Apply` (`fund`, `team`, `amount`, `holdBlocks`, and either a public `link` or a `proofDigest`, optional `memo`) with `signUrl`; the caller becomes both applicant and payee. With `link`, the link is the memo and its fingerprint the evidence, so reviewers check it with no secret. |
+| `prepare_stipend` | Release 6 only. Prepare a `stipends/v6` call with `signUrl`: `propose` (an approver sets `recipient`, `amountPerPayment`, `everyBlocks`, `payments`, optional `memo`), `approve` / `reject` (another approver votes on a pending `schedule`), or `stop` (an approver or the treasurer halts a `schedule`, with a `reason`). Due payments are a keeper duty: `prepare_keeper` with `pay_due`. |
 | `prepare_review` | Prepare `approve`, `reject`, `approve_partial` (releases 5 and 6: `reimbursements` and `escalation`; release 6: `open_grants`), `veto`, or `settle`, with `signUrl`. |
 | `prepare_withdraw` | Prepare `Withdraw` for an approved claim (or legacy v1–v4 `refund/0`), with `signUrl`. |
 | `prepare_redeem` | Releases 5 and 6. Prepare `Redeem` for a donor's pro-rata refund from the general fund or an earmarked team bucket, with `signUrl`. |
 | `prepare_deposit` | Release 6 only. Prepare `deposit/v6` calls (`action`: `sweep`, `return`, or `rescue` with `denom`) for a deposit address (`fund`, optional `earmark`, `refundTo`), with `signUrl`. Anyone may call `sweep`, `rescue`, and `return` after close or retirement; during an active team's exit window, only `refundTo` may call `return`. |
 | `prepare_register_token` | Release 6 only. Prepare `treasury.RegisterFromRegistry(regKey)` to bind a token listed in `gno.land/r/nt/grc20reg/v0` under its canonical key (`t` plus 24 hex characters, returned by the call); a fund then names the token as asset `grc20:<key>`. Comes with `signUrl`. Anyone may call; idempotent. |
-| `prepare_keeper` | Check on-chain state that a keeper duty (`expire`, `settle`, `resolve_deadlock`, `execute_caps`, `execute_unfreeze`, `execute_add_policy`, `execute_reserve_floor`, `execute_limits`, `finalize_close`) is due now, refuse with a plain reason if not due, and prepare the unsigned call with `signUrl`. Executing a ready cap change (`execute_caps`) also unpauses that team so it can accept new holds and earmarked deposits again. |
+| `prepare_keeper` | Check on-chain state that a keeper duty (`expire`, `settle`, `resolve_deadlock`, `execute_caps`, `execute_unfreeze`, `execute_add_policy`, `execute_reserve_floor`, `execute_limits`, `finalize_close`, or `pay_due` with `team` and `schedule` for a stipend payment whose block has arrived) is due now, refuse with a plain reason if not due, and prepare the unsigned call with `signUrl`. Executing a ready cap change (`execute_caps`) also unpauses that team so it can accept new holds and earmarked deposits again. |
 | `prepare_evidence` | Pure local helper. Hash text evidence (such as a decision record, application text, or receipt transcript) with a 32-byte nonce into the exact salted SHA-256 `proofDigest` verified by `verify_evidence`. |
 
 ### Local bounded signer (local stdio only)
@@ -191,16 +194,17 @@ When `EARMARKED_AGENT_MASTER` is set (key name or `g1` address), `sign_and_broad
 
 ## Example prompts
 
-In release 6 on Onyx, **Fund #3** is the live fund for judging (5 teams, including the AI `agent` team), **Fund #1** is the settled showcase (with a plain-transfer deposit address), **Fund #4** is the Gnome Tavern Open Micro-Grants Pool (`docs` and `tooling` on `open_grants/v6`), and **Fund #2** ran the Fund #3 story with shorter holds. Release 5 stays live as a fallback.
+In release 6 on Onyx, **Fund #3** is the live fund for judging (5 teams, including the AI `agent` team), **Fund #1** is the settled showcase (with a plain-transfer deposit address), **Fund #4** is the Gnome Tavern Open Micro-Grants Pool (`docs` and `tooling` on `open_grants/v6`), **Fund #6** pays a contributor stipend on `stipends/v6`, **Fund #7** was created, given two configured teams and opened in one signed transaction (the setup wizard's batch), and **Fund #2** ran the Fund #3 story with shorter holds. Release 5 stays live as a fallback.
 
 1. **Affordability check:** "Can the `reimbursements` team in Fund #3 afford 300,000 ugnot right now? If not, tell me the largest amount that fits and why."
 2. **Authority and to-do check:** "What can `g1...` do in Fund #3 on release 6 right now, and what actions are waiting on it?"
 3. **Prepare a spend with a decision record:** "Check if `agent` in Fund #3 (release 6) can spend 40,000 ugnot to `g1...` for the Q2 CI runner bill. If allowed, create a decision record digest with `prepare_evidence`, prepare the request, and give me the Adena sign link."
-4. **Apply for an open micro-grant:** "Check whether `tooling` in Fund #4 (release 6) can cover 50,000 ugnot right now. If so, hash my application text with `prepare_evidence`, call `prepare_apply_open_grant`, and give me the Adena sign link."
+4. **Apply for an open micro-grant:** "Check whether `tooling` in Fund #4 (release 6) can cover 50,000 ugnot right now. If so, call `prepare_apply_open_grant` with my public proposal link `https://github.com/...` and give me the Adena sign link."
 5. **Plain-transfer deposit address:** "Get the release 6 deposit address for earmarking to `docs` in Fund #4 with refunds going to `g1...`. Show the waiting balance and, if coins are waiting, prepare the `sweep` call."
 6. **Receipt check before voting:** "Verify this base64 receipt and nonce against Fund #3, team `maintenance`, item #1. Tell me whether the SHA-256 commitment matches before preparing my approval."
 7. **Keeper round:** "Run a keeper round on Fund #3 (release 6) and give me sign links for every expired hold, ready settle, deadlock, or elapsed timelock."
-8. **Fund audit:** "Audit Fund #1 on release 6. Verify payouts on-chain and flag any split requests, repeated recipients, or end-of-period clusters for human review."
+8. **Stipend payment:** "Is a stipend payment due in Fund #6 (release 6)? If so, prepare it and give me the sign link."
+9. **Fund audit:** "Audit Fund #1 on release 6. Verify payouts on-chain and flag any split requests, repeated recipients, or end-of-period clusters for human review."
 
 ## Safety model
 

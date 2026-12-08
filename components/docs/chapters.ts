@@ -102,8 +102,8 @@ export const CHAPTERS: Chapter[] = [
             kind: 'steps',
             items: [
               '**Draft.** Name the program and set the reserve floor, the period length, the issuance window, the longest hold and the governance delay (`govDelay`). The form previews GNOT amounts and block durations as you type.',
-              '**Lanes.** Attach up to 8 lanes with `AddPolicy`, each naming a policy realm (`maintenance`, `reimbursements`, `escalation`, `open_grants`, `optimistic`, or a custom policy), a period cap, an item cap and whether it may breach the general reserve floor.',
-              '**Roles.** Configure each policy realm: reviewers and quorum, submitter and finance approver, escalation approvers and tier limits, an open grants review committee, or a proposer and two guardians. Configuring a lane registers it with the treasury.',
+              '**Lanes.** Attach up to 8 lanes with `AddPolicy`, each naming a policy realm (`maintenance`, `reimbursements`, `escalation`, `open_grants`, `stipends`, `optimistic`, or a custom policy), a period cap, an item cap and whether it may breach the general reserve floor.',
+              '**Roles.** Configure each policy realm: reviewers and quorum, submitter and finance approver, escalation approvers and tier limits, an open grants review committee, stipend approvers and their quorum, or a proposer and two guardians. Configuring a lane registers it with the treasury.',
               '**Open & fund.** Fund the general bucket with `Open` (or `OpenFromBanker` / `OpenToken`). For a GRC20 token listed in `gno.land/r/nt/grc20reg/v0` (such as `gno.land/r/gnoland/wugnot.wugnot`), anyone can bind it first with `RegisterFromRegistry(regKey)` so programs can hold `grc20:<key>`. After opening, anyone can add unrestricted money with `Fund(programID, "")`, restrict a contribution to one live lane with `Fund(programID, lane)`, or send a plain native bank transfer to a `deposit/v6` address. The sponsor can also queue new lanes later with `QueueAddPolicy`.',
             ],
           },
@@ -129,6 +129,7 @@ export const CHAPTERS: Chapter[] = [
               ['Reimbursements', 'Submitter, `SubmitExpense`', 'Finance approver, `Decide` or `DecidePartial`', 'The finance approver approves in full or in part'],
               ['Escalation', 'Requester, `Submit`', 'Petty approver, finance approver, or finance + reviewers (`Review` / `ReviewPartial`)', 'The tier for cumulative period exposure approves'],
               ['Open grants', 'Anyone, `Apply`', 'Committee reviewers, `Approve`, `ApprovePartial` or `Reject`', 'Committee quorum approves (smallest agreed amount for partial)'],
+              ['Stipends', 'An approver, `ProposeSchedule` (once per schedule)', 'Other approvers, `ApproveSchedule` or `RejectSchedule`', 'Each installment’s block arrives and anyone calls `PayDue`'],
               ['Emergency', 'Proposer, `Propose`', 'Either guardian, `Veto`', 'The challenge window ends without a veto and anyone calls `Settle`'],
             ],
           },
@@ -234,6 +235,7 @@ export const CHAPTERS: Chapter[] = [
               'reimbursements/v6  Configure(programID, lane, submitter, financeApprover)',
               'escalation/v6      Configure(programID, lane, requester, pettyApprover, financeOfficer, reviewersCSV, quorum, pettyLimit, standardLimit)',
               'open_grants/v6     Configure(programID, lane, reviewersCSV, quorum, maxOpen, maxHoldBlocks)',
+              'stipends/v6        Configure(programID, lane, approversCSV, quorum)',
               'optimistic/v6      Configure(programID, lane, proposer, guardian1, guardian2, challengeBlocks)',
               '                     each Configure calls treasury.RegisterPolicy(cross(cur), programID, lane)',
               'treasury/v6        Open(programID)   with the opening deposit attached (funds the general bucket)',
@@ -527,6 +529,29 @@ export const CHAPTERS: Chapter[] = [
         ],
       },
       {
+        id: 'stipends',
+        title: 'Stipends: approved once, paid on a schedule',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'For contributor stipends and regular bills, where a committee should agree to a commitment once instead of voting on every payment. `stipends/v6` plugs into the already-deployed `treasury/v6`: the treasury did not change. `Configure` takes 1 to 7 distinct approvers and a quorum (`1..len(approvers)`).',
+          },
+          {
+            kind: 'list',
+            items: [
+              '**One decision per schedule.** An approver calls `ProposeSchedule(programID, lane, recipient, amountPerPayment, everyBlocks, payments, memo)`. Approvers then call `ApproveSchedule` or `RejectSchedule`; the schedule turns active when approvals reach quorum, and the first payment comes due `everyBlocks` after that. The recipient cannot vote on their own schedule, and proposing is refused if the recipient leaves too few other approvers to reach quorum.',
+              '**Anyone runs a due payment.** Once an installment’s block arrives, anyone may call `PayDue`. It reserves and approves exactly one installment in `treasury/v6`, so every payment still passes the team’s item cap and period cap, the earmark order and the reserve floor, and the payee collects it with `treasury.Withdraw`. Missed intervals catch up one call at a time, and an early call is refused with `payment is not due yet`.',
+              '**Stopping and cleanup.** Any approver or the sponsor can `StopSchedule` with a reason; payments already made stay paid and nothing further runs. After the fund closes, the sponsor can reclaim storage with `PruneClosed`.',
+              '**In the app and over MCP.** A stipends team page lists each schedule with its payee, amount, interval, payments made and next due block, with **Run payment**, **Approve**, **Reject** and **Stop** where the connected wallet may use them. `prepare_stipend` prepares the same calls for an AI, and `get_next_actions` and the keeper bot treat a due payment as the `pay_due` keeper duty.',
+            ],
+          },
+          {
+            kind: 'p',
+            text: `Recorded on Onyx: in v6 Fund #6 ([Contributor Stipends](${programURL('6', '6')})), \`reviewer1\` proposed 20,000 ugnot every 30 blocks for 3 payments and two of three approvers agreed (${RECORDED.v6StipendsSchedule.map(txLink).join(', ')}). An early \`PayDue\` was refused in simulation; once due, a third account ran it and the payee withdrew 20,000 ugnot (${RECORDED.v6StipendsPaid.map(txLink).join(', ')}). [Schedule #1](${LEDGERS.v6Program6Schedule}) stays active with two payments left, and [Schedule #2](${LEDGERS.v6Program6Schedule2}) (500 ugnot every 5,838 blocks, about 6 hours, for 60 payments; ${RECORDED.v6StipendsJudges.map(txLink).join(', ')}) brings a new payment due four times a day for anyone to run.`,
+          },
+        ],
+      },
+      {
         id: 'emergency-challenge-veto',
         title: 'Emergency: optimistic challenge-veto',
         blocks: [
@@ -656,6 +681,7 @@ export const CHAPTERS: Chapter[] = [
               ['A hold reaches its deadline undecided', 'Anyone', '`treasury.Expire`'],
               ['A milestone, Tier 3 escalation request, or open grant application can no longer reach quorum', 'Anyone', '`maintenance.ResolveDeadlock`, `escalation.ResolveDeadlock`, or `open_grants.ResolveDeadlock`'],
               ['An emergency proposal outlasts its window unvetoed', 'Anyone', '`optimistic.Settle`'],
+              ['A stipend installment reaches its due block', 'Anyone', '`stipends.PayDue`'],
               ['Coins are waiting at a deposit address, or leftovers are ready to return', 'Anyone', '`deposit.Sweep` or `deposit.Return`'],
               ['Issuance has ended and no hold is active', 'Anyone', '`treasury.FinalizeClose`'],
               ['A queued floor, cap, unfreeze, lane addition or limit change reaches its ETA (including unpausing a lane paused by a ready cap change)', 'Anyone', '`ExecuteReserveFloor`, `ExecutePolicyCaps`, `ExecuteUnfreezeLane`, `ExecuteAddPolicy`, `escalation.ExecuteLimits`'],
@@ -674,6 +700,7 @@ export const CHAPTERS: Chapter[] = [
               'Reserved lane names: `refund`, `period`, `check`, `donor`, `earmark`, `general`, `page`.',
               'Maintenance and Escalation: 2 to 7 distinct reviewers, with a quorum from 2 up to the number of reviewers. Escalation limits require `0 < pettyLimit < standardLimit`.',
               'Open grants: 1 to 7 distinct reviewers, quorum `1..len(reviewers)`, `maxOpen` between 1 and 50, 1 open application per applicant, and a lane `maxHoldBlocks` at most the program’s longest hold.',
+              'Stipends: 1 to 7 distinct approvers, quorum `1..len(approvers)`, a positive amount, interval and payment count per schedule, and each installment within the team’s item cap. The app caps a schedule at 520 payments.',
               'Emergency: a challenge window of at least 2 blocks, plus at least 2 blocks before the hold ends.',
               'Titles, memos and partial-approval notes: at most 80 bytes of printable UTF-8, without `|`, `[`, `]`, `<` or `>`.',
               'Periods, issuance windows, holds and `govDelay`: at most 2,147,483,647 blocks. A hold can never run longer than the program’s longest hold.',
@@ -936,6 +963,18 @@ export const CHAPTERS: Chapter[] = [
                 `[v6 Fund #4 · Open micro-grants pool](${LEDGERS.v6Program4}) ([workspace](${programURL('6', '4')}))`,
                 `Live active (11 assertions passed). Two \`open_grants/v6\` teams ([\`docs\`](${LEDGERS.v6Program4Docs}) and [\`tooling\`](${LEDGERS.v6Program4Tooling})): 300,000 general, 200,000 sent to the [\`docs\` deposit address](${LEDGERS.v6Program4Deposit}) and swept (${RECORDED.v6GrantsDeposit.map(txLink).join(', ')}), 100,000 earmarked to \`tooling\`, partial grant #1 approved for 50,000 of 60,000 and collected (${RECORDED.v6GrantsPartial.map(txLink).join(', ')}), two \`tooling\` applications waiting (${RECORDED.v6GrantsTooling.map(txLink).join(', ')}), and simulated refusals for 150,000 item cap, a second open application, and self-review by \`reviewer3\`.`,
               ],
+              [
+                `[v6 Fund #5 · GovDAO return proof](${LEDGERS.v6Program5}) ([workspace](${programURL('6', '5')}))`,
+                `Settled (16 assertions passed). The \`ops\` [deposit address](${LEDGERS.v6Program5Deposit}) names Gno.land’s [GovDAO treasury](${LEDGERS.govdaoTreasury}) as its refund address: 200,000 ugnot sent there with a plain \`bank/send\` and swept (${RECORDED.v6GovdaoDeposit.map(txLink).join(', ')}), 50,000 spent under dual control, and after close \`deposit.Return\` sent the unspent 150,000 straight into the GovDAO treasury (${txLink(RECORDED.v6GovdaoReturn)}), whose balance rose from 0 to 150,000 ugnot. A passed GovDAO vote needs GovDAO members, so that leg is tested locally in \`examples/govdao_funding\`.`,
+              ],
+              [
+                `[v6 Fund #6 · Contributor stipends](${LEDGERS.v6Program6}) ([workspace](${programURL('6', '6')}))`,
+                `Live active (19 assertions passed). One [\`stipends/v6\`](${LEDGERS.v6Program6Stipends}) team with 2-of-3 approvers and 150,000 ugnot: [Schedule #1](${LEDGERS.v6Program6Schedule}) pays 20,000 every 30 blocks for 3 payments, approved once (${RECORDED.v6StipendsSchedule.map(txLink).join(', ')}); payment 1 run by a third account and withdrawn (${RECORDED.v6StipendsPaid.map(txLink).join(', ')}). [Schedule #2](${LEDGERS.v6Program6Schedule2}) brings a 500 ugnot payment due every ~6 hours for 60 payments (${RECORDED.v6StipendsJudges.map(txLink).join(', ')}), so there is always one for anyone to run.`,
+              ],
+              [
+                `[v6 Fund #7 · Set up in one signature](${LEDGERS.v6Program7}) ([workspace](${programURL('6', '7')}))`,
+                `Live active. The setup wizard’s Hackathon prize pool template as one six-message transaction (${txLink(RECORDED.v6WizardBatch)}): \`CreateProgram\`, two \`AddPolicy\`, two \`Configure\` and \`Open\` with 500,000 ugnot, leaving an [\`applications\`](${LEDGERS.v6Program7Applications}) open grants committee and a \`milestones\` maintenance team ready. Gno runs all of a transaction’s messages or none.`,
+              ],
             ],
           },
           {
@@ -1023,7 +1062,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: 'The pure Gno tests cover the eight core release 6 modules in `contracts/` (`budget/v4`, `treasury/v6`, `maintenance/v6`, `reimbursements/v6`, `optimistic/v6`, `escalation/v6`, `deposit/v6`, `open_grants/v6`); `test_local.py` also deploys and exercises `examples/custom_policy/v6` and `examples/dao_sponsor/v6`. `scripts/test-gno.py` runs unit, lifecycle, chain, cost and seeded property tests; `test_local.py` signs real release 6 transactions on an in-memory Gno v1.8.0 node.',
+            text: 'The pure Gno tests cover the nine core release 6 modules in `contracts/` (`budget/v4`, `treasury/v6`, `maintenance/v6`, `reimbursements/v6`, `optimistic/v6`, `escalation/v6`, `deposit/v6`, `open_grants/v6`, `stipends/v6`); `test_local.py` also deploys and exercises `examples/custom_policy/v6` and `examples/dao_sponsor/v6`. `scripts/test-gno.py` runs unit, lifecycle, chain, cost and seeded property tests; `test_local.py` signs real release 6 transactions on an in-memory Gno v1.8.0 node.',
           },
         ],
       },

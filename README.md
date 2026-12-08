@@ -26,6 +26,8 @@ Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tave
 | **Live fund on Onyx** (Fund #3, open for requests) | [In the app](https://earmarked.space/treasury?program=3&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3) |
 | **Settled fund on Onyx** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
 | **Open micro-grants on Onyx** (Fund #4, anyone can apply) | [In the app](https://earmarked.space/treasury?program=4&release=6) · [Grant teams in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4) |
+| **Recurring stipends on Onyx** (Fund #6, a payment is due now) | [In the app](https://earmarked.space/treasury/teams/stipends?program=6&release=6) · [Schedules in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) |
+| **Set up in one signature** (Fund #7: created, two teams configured and opened in one transaction) | [In the app](https://earmarked.space/treasury?program=7&release=6) · [The transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
 | **Release 5** (the previous release, still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
 | **Connect your AI** (Claude, ChatGPT, Gemini, Cursor, VS Code, Claude Code) | https://earmarked.space/ai · MCP endpoint `https://earmarked.space/api/mcp` |
 | **Documentation website** | https://docs.earmarked.space |
@@ -51,7 +53,9 @@ given to. Leftovers go back to the people who gave them.
 
 1. **Set up a fund.** A sponsor, a person or a DAO realm, creates the fund, sets a reserve floor that routine
    spending cannot touch, and adds up to eight teams. Each team is its own Gno realm with its own approval rule
-   and caps.
+   and caps. In the app, **Create a fund** starts from a template (Gno grant program, sub-DAO with an AI agent,
+   open micro-grants pool, open-source project budget, hackathon prize pool) and does all of this in **one Adena signature**: one
+   transaction, all or nothing.
 2. **Fund it.** Anyone can add to the general pool or earmark money for one team. A wallet or DAO that can only
    send coins uses a deposit address: a plain bank send to it becomes an earmark once anyone sweeps it in.
 3. **Spend under each team's rule.** A request reserves the money at once, from the team's earmark first and then
@@ -62,6 +66,8 @@ given to. Leftovers go back to the people who gave them.
    - **Emergency** and an **AI agent** team: pay after a challenge window unless a guardian vetoes.
    - **Open grants:** anyone applies, paid to their own address. A committee decides by quorum, and nobody reviews
      their own application.
+   - **Stipends:** recurring payment schedules approved by quorum (nobody votes on their own stipend). Once due,
+     anyone can run `PayDue` to release one installment at a time.
 
    Approvers can approve less than asked, with a note.
 4. **The chain says no.** It refuses, before anything moves, any request that would:
@@ -74,12 +80,25 @@ given to. Leftovers go back to the people who gave them.
    funded, and a deposit address forwards its share to its refund address. Approved payments stay collectable
    forever.
 
+**From the GovDAO treasury.** Gno.land's GovDAO treasury (`gno.land/r/gov/dao/treasury/v0`, live on
+[mainnet](https://gno.land/r/gov/dao/treasury/v0) and [Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0)) can
+only send flat payments. Sending a GovDAO payment to an Earmarked deposit address whose refund address is the GovDAO
+treasury (`g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`) turns it into a purpose-bound earmark whose unused share returns
+to GovDAO at close. See [`examples/govdao_funding/`](examples/govdao_funding/) for the proposal script and end-to-end
+test, and [`docs/ONYX.md`](docs/ONYX.md#release-6--fund-5--govdao-treasury-return-proof-govdao-return-proof) for the
+Onyx return proof (Fund #5; only GovDAO members can vote on chain, so Onyx proves the return leg into the live GovDAO
+treasury and the local test covers the proposal vote).
+
 **With your AI.** Add the MCP endpoint to the assistant you already use. It can read funds and requests, check
 whether a payment fits, list what needs your attention, and prepare a transaction. Every prepared transaction comes
 with a **sign link**: Earmarked rebuilds a plain-English summary from the transaction itself, and you sign in Adena.
 The hosted server never holds a key. With the local server, an agent can be a team member behind two fences: a
 gnokey session key that the chain limits to one realm, a spend limit and an expiry, and the team's own caps and
 guardian veto. In the live fund, the `agent` team does exactly that, and it records why it acted.
+
+**Without opening the app.** **Follow this fund** gives an Atom feed of a fund's activity, or of what waits on one
+address, for any feed reader or chat integration. A fund's **Transactions** page exports its full on-chain history
+to CSV for the books.
 
 ## Built on Gno
 
@@ -92,6 +111,7 @@ guardian veto. In the live fund, the `agent` team does exactly that, and it reco
 | [`escalation`](contracts/escalation/escalation.gno) | `r/.../escalation/v6` | Three-tier approval matrix with anti-splitting |
 | [`optimistic`](contracts/optimistic/optimistic.gno) | `r/.../optimistic/v6` | Challenge window, guardian veto and permissionless settlement. Used by the emergency and AI agent teams |
 | [`open_grants`](contracts/open_grants/open_grants.gno) | `r/.../open_grants/v6` | Anyone applies for a micro-grant; a reviewer committee decides by quorum, can grant less with a reason, and never reviews its own application |
+| [`stipends`](contracts/stipends/stipends.gno) | `r/.../stipends/v6` | Recurring payments (contributor stipends, monthly bills): approvers approve schedules by quorum with no self-approval, and anyone runs `PayDue` as each installment comes due |
 | [`deposit`](contracts/deposit/deposit.gno) | `r/.../deposit/v6` | Deposit addresses (`cur.Sub()`): a plain bank send becomes a contribution to one bucket, and the address's share goes back to its refund address at close |
 | [`custom_policy`](examples/custom_policy/custom_policy.gno) | `r/.../custom_policy/v6` | A minimal third-party team rule that plugs into the treasury |
 | [`dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | `r/.../dao_sponsor/v6` | A DAO realm that sponsors and runs a fund |

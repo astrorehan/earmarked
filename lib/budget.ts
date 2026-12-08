@@ -53,9 +53,10 @@ type RealmPaths = {
   escalation?: string
   deposit?: string
   openGrants?: string
+  stipends?: string
 }
 
-export function realms(release: OpenRelease): RealmPaths & { optimistic: string; escalation: string; deposit: string; openGrants: string }
+export function realms(release: OpenRelease): RealmPaths & { optimistic: string; escalation: string; deposit: string; openGrants: string; stipends: string }
 export function realms(release: EarmarkRelease): RealmPaths & { optimistic: string; escalation: string }
 export function realms(release: DynamicRelease): RealmPaths & { optimistic: string }
 export function realms(release: Release): RealmPaths
@@ -70,6 +71,8 @@ export function realms(release: Release): RealmPaths {
     ...(hasOpenFunding(release) && {
       deposit: `${namespace}/deposit/v${release}`,
       openGrants: `${namespace}/open_grants/v${release}`,
+      // Added to release 6 later, as a new team rule that plugs into treasury/v6 unchanged.
+      stipends: `${namespace}/stipends/v${release}`,
     }),
   }
 }
@@ -77,7 +80,7 @@ export function realms(release: Release): RealmPaths {
 export const LANES = ['maintenance', 'reimbursements'] as const
 export type Lane = (typeof LANES)[number]
 export type PolicyLane = string
-export type PolicyKind = Lane | 'optimistic' | 'escalation' | 'open_grants' | 'custom'
+export type PolicyKind = Lane | 'optimistic' | 'escalation' | 'open_grants' | 'stipends' | 'custom'
 export const POLICIES = {
   maintenance: {
     title: 'Maintenance',
@@ -102,6 +105,7 @@ export function knownPolicyKind(release: Release, lane: PolicyLane, path: string
   if (path === paths.optimistic) return 'optimistic'
   if (paths.escalation && path === paths.escalation) return 'escalation'
   if (paths.openGrants && path === paths.openGrants) return 'open_grants'
+  if (paths.stipends && path === paths.stipends) return 'stipends'
   return 'custom'
 }
 
@@ -120,6 +124,14 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
       item: 'Application',
       rule: 'Anyone applies; a review committee approves in full or in part, or rejects. Nobody reviews their own application.',
       color: 'indigo',
+    }
+  }
+  if (kind === 'stipends') {
+    return {
+      title,
+      item: 'Payment',
+      rule: 'Approvers agree to a schedule once; each payment then comes due on its own, and anyone can trigger it.',
+      color: 'teal',
     }
   }
   return { title, item: 'Reservation', rule: 'Its own custom rule', color: 'slate' }
@@ -307,7 +319,44 @@ export type PolicyDetails = {
   maxHoldBlocks?: string
   /** Open grants (v6): currently open application item IDs. */
   openApplications?: string[]
+  /** Stipends (v6): the newest recurring payment schedules, newest first. */
+  schedules?: StipendSchedule[]
+  /** Stipends (v6): how many schedules this team has ever had. */
+  scheduleCount?: string
+  /** Stipends (v6): the schedule records were cleared after the fund closed. */
+  schedulesPruned?: boolean
 }
+
+export const STIPEND_STATUSES = ['pending', 'active', 'completed', 'stopped', 'rejected'] as const
+export type StipendStatus = typeof STIPEND_STATUSES[number]
+
+/** One recurring payment schedule on stipends/v6, as GetSchedule reports it. */
+export type StipendSchedule = {
+  id: string
+  proposer: string
+  recipient: string
+  /** Amount of each payment, in the fund's asset units. */
+  amount: string
+  everyBlocks: string
+  totalPayments: string
+  paidCount: string
+  approvedHeight: string
+  /** Block at which the next payment can run; 0 once the schedule is closed. */
+  nextDueHeight: string
+  dueNow: boolean
+  status: StipendStatus
+  memo: string
+  /** One entry per approver seat: '', 'approved' or 'rejected'. */
+  votes: string[]
+  voters: string[]
+  stoppedBy: string
+  stopReason: string
+  lastItemId: string
+  paidItems: string[]
+}
+
+/** Most schedules the app reads per stipends team (newest first). */
+export const STIPEND_SCHEDULE_LIMIT = 25
 export type ProgramRoles = Partial<Record<PolicyLane, PolicyDetails>>
 
 export function policyApprovers(roles?: PolicyDetails): string[] {
@@ -481,14 +530,17 @@ export type HistoryEvent = {
   amount?: string
   period?: string
   actor?: string
+  recipient?: string
   decision?: string
   earmark?: string
   requested?: string
   released?: string
+  memo?: string
   note?: string
   reason?: string
   tier?: string
   exposure?: string
+  asset?: string
 }
 export type HistoryTransaction = Cursor & { hash: string; events: HistoryEvent[] }
 export type HistoryPage = {

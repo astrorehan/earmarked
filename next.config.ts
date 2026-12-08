@@ -19,7 +19,12 @@ const config: NextConfig = {
       { source: '/docs', has: docsHost, destination: '/', permanent: true },
       // The app's pages stay on the main site.
       { source: '/check', has: docsHost, destination: 'https://earmarked.space/check', permanent: true },
+      { source: '/check/:path*', has: docsHost, destination: 'https://earmarked.space/check/:path*', permanent: true },
       { source: '/treasury', has: docsHost, destination: 'https://earmarked.space/treasury', permanent: true },
+      { source: '/treasury/:path*', has: docsHost, destination: 'https://earmarked.space/treasury/:path*', permanent: true },
+      { source: '/ai', has: docsHost, destination: 'https://earmarked.space/ai', permanent: true },
+      { source: '/sign', has: docsHost, destination: 'https://earmarked.space/sign', permanent: true },
+      { source: '/updates', has: docsHost, destination: 'https://earmarked.space/updates', permanent: true },
       // The treasury used to be one page. Old links to its sandbox and its spending check land on the pages that hold
       // them now, before the workspace starts reading Onyx. The query (program, release, amount, lane) carries over.
       {

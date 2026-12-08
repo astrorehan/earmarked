@@ -4,6 +4,8 @@ import { Skeleton } from '@/components/treasury/states'
 import { TreasuryWorkspace } from '@/components/treasury/workspace'
 import './treasury.css'
 import './dashboard.css'
+import '@/components/treasury/follow-dialog.css'
+import '@/components/treasury/setup-wizard.css'
 
 export const metadata: Metadata = {
   title: 'Treasury',

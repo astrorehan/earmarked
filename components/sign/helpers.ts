@@ -8,12 +8,13 @@ import {
   programURL,
   type Program,
 } from '@/lib/budget'
-import { parseSignParams, type SignGroup, type SignRequest } from '@/lib/sign-link'
+import { parseSignPayload, type SignBatchRequest, type SignGroup, type SignRequest } from '@/lib/sign-link'
 
 export type RawSearchParams = Record<string, string | string[] | undefined>
 
 export type ParsedSignLink =
-  | { ok: true; request: SignRequest }
+  | { ok: true; kind: 'single'; request: SignRequest }
+  | { ok: true; kind: 'batch'; batch: SignBatchRequest; request: SignRequest }
   | { ok: false; error: string }
 
 /** Converts Next.js page searchParams into URLSearchParams while preserving repeated keys. */
@@ -39,13 +40,26 @@ export function parseSignRecord(record: RawSearchParams): ParsedSignLink {
     }
   }
   try {
-    return { ok: true, request: parseSignParams(params) }
+    const payload = parseSignPayload(params)
+    if (payload.kind === 'batch') {
+      return { ok: true, kind: 'batch', batch: payload.batch, request: payload.batch.requests[0] }
+    }
+    return { ok: true, kind: 'single', request: payload.request }
   } catch (error) {
     return {
       ok: false,
       error: error instanceof Error ? error.message : 'This link could not be read.',
     }
   }
+}
+
+/** Resolves the asset unit for a multi-message batch (e.g. from CreateProgram or Open). */
+export function batchAmountUnit(batch: Pick<SignBatchRequest, 'requests'>): string {
+  const create = batch.requests.find((entry) => entry.realm === 'treasury' && entry.call.method === 'CreateProgram')
+  if (create) return create.values.asset || 'ugnot'
+  const withSend = batch.requests.find((entry) => entry.call.amount !== undefined)
+  if (withSend) return withSend.call.denom ?? 'ugnot'
+  return 'ugnot'
 }
 
 /**
@@ -121,13 +135,35 @@ export function formatAttachedCoins(call: Pick<SignRequest['call'], 'amount' | '
 
 const ARGUMENT_LABELS: Record<string, string> = {
   programID: 'Fund',
+  title: 'Fund name',
+  asset: 'Asset',
+  reserveFloor: 'Reserve floor',
+  periodBlocks: 'Budget period',
+  issueBlocks: 'Takes requests for',
+  maxHold: 'Longest review window',
+  govDelay: 'Safety delay',
   lane: 'Team',
+  policyPath: 'Team rules realm',
+  periodCap: 'Budget per period',
+  itemCap: 'Limit per request',
+  canBreachFloor: 'Can use reserve floor',
   earmark: 'Earmark',
   itemID: 'Request',
   recipient: 'Payee',
   refundTo: 'Refund address',
   denom: 'Coin denomination',
   regKey: 'grc20reg token key',
+  coordinator: 'Coordinator',
+  clerk: 'Requester',
+  financeOfficer: 'Finance approver',
+  requester: 'Requester',
+  pettyApprover: 'Tier 1 approver',
+  proposer: 'Proposer',
+  guardian1: 'First guardian',
+  guardian2: 'Second guardian',
+  challengeBlocks: 'Review window',
+  pettyLimit: 'Tier 1 limit',
+  standardLimit: 'Tier 2 limit',
   reviewersCSV: 'Reviewers',
   quorum: 'Approvals needed',
   maxOpen: 'Max open applications',
@@ -152,7 +188,16 @@ export function isMonospaceArgument(name: string): boolean {
     name === 'recipient' ||
     name === 'refundTo' ||
     name === 'newReviewer' ||
+    name === 'coordinator' ||
+    name === 'clerk' ||
+    name === 'financeOfficer' ||
+    name === 'requester' ||
+    name === 'pettyApprover' ||
+    name === 'proposer' ||
+    name === 'guardian1' ||
+    name === 'guardian2' ||
     name === 'reviewersCSV' ||
+    name === 'policyPath' ||
     name === 'regKey' ||
     name === 'denom' ||
     name === 'proofDigest' ||
@@ -164,6 +209,8 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
   switch (name) {
     case 'programID':
       return `Fund #${value}`
+    case 'asset':
+      return value === '' || value === 'ugnot' ? 'GNOT' : value
     case 'lane':
       return `${policyInfo(value).title} (${value})`
     case 'earmark':
@@ -171,17 +218,34 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
     case 'itemID':
       return `Request #${value}`
     case 'amount':
+    case 'reserveFloor':
+    case 'periodCap':
+    case 'itemCap':
+    case 'pettyLimit':
+    case 'standardLimit':
       if (unit === 'ugnot') {
         return `${formatReadableAmount(value, unit)} (${formatAssetAmount(value, unit)})`
       }
       return formatSignAmount(value, unit)
     case 'holdBlocks':
-    case 'maxHoldBlocks': {
+    case 'maxHoldBlocks':
+    case 'periodBlocks':
+    case 'issueBlocks':
+    case 'maxHold':
+    case 'challengeBlocks': {
+      const approx = formatBlocksDuration(value)
+      return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
+    }
+    case 'govDelay': {
+      if (value === '0') return 'No delay (0 blocks)'
       const approx = formatBlocksDuration(value)
       return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
     }
     case 'approve':
       return value === 'true' ? 'Approve' : 'Reject'
+    case 'canBreachFloor':
+      return value === 'true' ? 'Yes' : 'No'
+    case 'title':
     case 'memo':
     case 'reason':
       return value || 'None'

@@ -406,3 +406,72 @@
   flex-wrap: wrap;
   gap: 0.75rem;
 }
+
+/* ---------- Batch message list ---------- */
+
+.sign-batch-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sign-batch-step {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  min-width: 0;
+}
+
+.sign-batch-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.sign-batch-index {
+  display: inline-grid;
+  flex: none;
+  width: 1.55rem;
+  height: 1.55rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-tint);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.sign-batch-step-copy {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.sign-batch-step-summary {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sign-batch-step-copy .sign-func-badge {
+  width: fit-content;
+}
+
+.sign-batch-details summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.sign-batch-details[open] .sign-details {
+  margin-top: 0.65rem;
+}

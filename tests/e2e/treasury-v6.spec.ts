@@ -12,6 +12,7 @@ import {
   type PolicyDetails,
   type Reservation,
   type SpendCheckResult,
+  type StipendSchedule,
   type Workspace,
 } from '../../lib/budget'
 import { depositAddress, depositSubpath, packageAddress } from '../../lib/deposit'
@@ -370,12 +371,12 @@ test('v6 open_grants guest overview, new request copy, and team apply CTA work c
   await page.goto('/treasury?program=6&release=6')
   await expect(page.getByText('Anyone submits a grant application with proof')).toBeVisible()
 
-  await page.getByRole('button', { name: 'New request' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New request' })
-  await expect(dialog).toContainText('Anyone with a wallet can submit an application.')
-  await expect(dialog).toContainText('Connect your wallet to apply for a grant.')
-  await expect(dialog).not.toContainText('Each team has one requester')
-  await dialog.getByRole('button', { name: 'Close' }).click()
+  // A fund whose only team takes open applications skips the team picker: a guest goes straight to Connect.
+  await expect(page.getByRole('button', { name: 'New request' })).toHaveCount(0)
+  await page.getByRole('main').getByRole('button', { name: 'Apply for a grant' }).click()
+  const connect = page.getByRole('dialog', { name: /Connect/i })
+  await expect(connect).toBeVisible()
+  await connect.getByRole('button', { name: 'Close' }).click()
 
   // Guest visiting an open_grants team directly sees Apply for a grant and is prompted to connect Adena
   await page.goto('/treasury/teams/grants?program=6&release=6')
@@ -383,6 +384,94 @@ test('v6 open_grants guest overview, new request copy, and team apply CTA work c
   await expect(applyBtn).toBeVisible()
   await applyBtn.click()
   await expect(page.getByRole('dialog', { name: /Connect/i })).toBeVisible()
+})
+
+test('v6 stipends team lists schedules and lets an approver run a due payment and vote on a new one', async ({ page }) => {
+  await stubWallet(page, reviewer2)
+  const { workspace } = v6Workspace()
+  const stipendsPolicy: LanePolicy = {
+    lane: 'stipends',
+    path: paths.stipends,
+    address: packageAddress(paths.stipends),
+    registered: true,
+    periodCap: '300000',
+    itemCap: '100000',
+    canBreachFloor: false,
+    used: '20000',
+    pendingPeriodCap: '0',
+    pendingItemCap: '0',
+    pendingCapsETA: '0',
+    frozen: false,
+    pendingUnfreezeETA: '0',
+    retired: false,
+    earmark: makeBucket('stipends', '0', '0', 0, false),
+  }
+  workspace.program = {
+    ...workspace.program,
+    title: 'Contributor stipends',
+    activeReservations: '0',
+    policies: { stipends: stipendsPolicy },
+    policyList: [stipendsPolicy],
+  }
+  workspace.activity = { stipends: { items: [], next: null } }
+  const due: StipendSchedule = {
+    id: '2', proposer: reviewer1, recipient: applicant, amount: '20000', everyBlocks: '23352', totalPayments: '3', paidCount: '1',
+    approvedHeight: '1776700', nextDueHeight: '1800052', dueNow: true, status: 'active', memo: 'Docs maintainer stipend',
+    votes: ['approved', 'approved'], voters: [reviewer1, reviewer2], stoppedBy: '', stopReason: '', lastItemId: '4', paidItems: ['4'],
+  }
+  const pending: StipendSchedule = {
+    id: '3', proposer: reviewer1, recipient: outsider, amount: '30000', everyBlocks: '23352', totalPayments: '6', paidCount: '0',
+    approvedHeight: '0', nextDueHeight: '0', dueNow: false, status: 'pending', memo: 'Translation stipend',
+    votes: ['approved', ''], voters: [reviewer1, ''], stoppedBy: '', stopReason: '', lastItemId: '0', paidItems: [],
+  }
+  const roles: PolicyDetails = {
+    kind: 'stipends', submitter: '', reviewers: [reviewer1, reviewer2], quorum: 2, scheduleCount: '3', schedules: [pending, due],
+  }
+  const submitted: Message[] = []
+  await page.route('**/wallet-fixture', async (route) => {
+    const { messages } = route.request().postDataJSON() as { messages: { value: Message }[] }
+    submitted.push(messages[0].value)
+    await route.fulfill({ json: { status: 'success', data: { hash: receiptHash, height: workspace.height } } })
+  })
+  await page.route('**/api/treasury?*', async (route) => {
+    const view = new URL(route.request().url()).searchParams.get('view')
+    if (view === 'policy') {
+      await route.fulfill({ json: roles })
+      return
+    }
+    if (view === 'donors') {
+      await route.fulfill({ json: { donors: [], next: null } })
+      return
+    }
+    await route.fulfill({ json: workspace })
+  })
+
+  await page.goto('/treasury/teams/stipends?program=6&release=6')
+  const panel = page.getByRole('region', { name: 'Recurring payments' })
+  await expect(panel).toContainText('Schedule #2')
+  await expect(panel).toContainText('Docs maintainer stipend')
+  await expect(panel).toContainText('1 of 3')
+  await expect(panel).toContainText('Payment due')
+  await expect(panel).toContainText('1 of 2 approvals')
+  await expect(page.getByRole('button', { name: 'Propose a recurring payment' })).toBeVisible()
+
+  // Anyone may run a due installment; the approver does it from the schedule card.
+  const dueCard = panel.getByRole('listitem').filter({ hasText: 'Schedule #2' })
+  await dueCard.getByRole('button', { name: 'Run payment' }).click()
+  const payDialog = page.getByRole('dialog')
+  await expect(payDialog).toContainText('Run payment 2 of 3')
+  await payDialog.getByRole('button', { name: 'Review in Adena' }).click()
+  await expect(payDialog).toHaveCount(0)
+  expect(submitted[0]).toMatchObject({ pkg_path: paths.stipends, func: 'PayDue', args: ['6', 'stipends', '2'] })
+
+  // The second approver casts the deciding vote on the pending schedule.
+  const pendingCard = panel.getByRole('listitem').filter({ hasText: 'Schedule #3' })
+  await expect(dueCard.getByRole('button', { name: 'Approve' })).toHaveCount(0)
+  await pendingCard.getByRole('button', { name: 'Approve' }).click()
+  const voteDialog = page.getByRole('dialog')
+  await voteDialog.getByRole('button', { name: 'Review in Adena' }).click()
+  await expect(voteDialog).toHaveCount(0)
+  expect(submitted[1]).toMatchObject({ pkg_path: paths.stipends, func: 'ApproveSchedule', args: ['6', 'stipends', '3'] })
 })
 
 test('v6 deposit addresses sync when wallet connects after load and wrap cleanly at 390px', async ({ page }) => {

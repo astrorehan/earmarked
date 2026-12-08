@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, FAUCET_URL, REPO_URL, explorerPath, realms } from '@/lib/budget'
 import { EarmarkedMark } from './brand-mark'
 import { Icon } from './ui'
@@ -72,6 +72,33 @@ function ReservoirScene() {
   )
 }
 
+function SiteLink({
+  site,
+  path,
+  className,
+  children,
+  'aria-label': ariaLabel,
+}: {
+  site: string
+  path: string
+  className?: string
+  children: ReactNode
+  'aria-label'?: string
+}) {
+  if (site) {
+    return (
+      <a className={className} href={`${site}${path}`} aria-label={ariaLabel}>
+        {children}
+      </a>
+    )
+  }
+  return (
+    <Link className={className} href={path} aria-label={ariaLabel}>
+      {children}
+    </Link>
+  )
+}
+
 /** The site footer. `scene` adds the reservoir painting under the links; the app keeps the compact footer. */
 export function Footer({ scene = false, site = '' }: {
   scene?: boolean
@@ -82,10 +109,10 @@ export function Footer({ scene = false, site = '' }: {
     <footer className={`site-footer${scene ? ' site-footer-scene' : ''}`}>
       <div className="footer-top wrap">
         <div className="footer-brand">
-          <Link className="brand" href={`${site}/`} aria-label="Earmarked home">
+          <SiteLink site={site} path="/" className="brand" aria-label="Earmarked home">
             <EarmarkedMark className="brand-mark" size={32} />
             <span>Earmarked</span>
-          </Link>
+          </SiteLink>
           <p>A composable treasury for open-source work on Gno.land. One shared fund, every spend earmarked.</p>
           <p className="footer-network mono">
             <span className="amount-dot dot-green" aria-hidden />
@@ -95,16 +122,17 @@ export function Footer({ scene = false, site = '' }: {
         <nav className="footer-links" aria-label="Footer">
           <div>
             <p className="label-mono">/ Product</p>
-            <Link href={`${site}/treasury`}>Treasury</Link>
-            <Link href={`${site}/check`}>Spending check</Link>
-            <Link href={`${site}/treasury/playground`}>Sandbox</Link>
+            <SiteLink site={site} path="/treasury">Treasury</SiteLink>
+            <SiteLink site={site} path="/check">Spending check</SiteLink>
+            <SiteLink site={site} path="/treasury/playground">Sandbox</SiteLink>
           </div>
           <div>
             <p className="label-mono">/ Learn</p>
-            <Link href={`${site}/#how`}>How it works</Link>
-            <Link href={site ? '/' : '/docs'}>Docs</Link>
-            <Link href={`${site}/#guarantees`}>Guarantees</Link>
-            <Link href={`${site}/#faq`}>FAQ</Link>
+            <SiteLink site={site} path="/#how">How it works</SiteLink>
+            {site ? <Link href="/">Docs</Link> : <a href="/docs">Docs</a>}
+            <SiteLink site={site} path="/#guarantees">Guarantees</SiteLink>
+            <SiteLink site={site} path="/#faq">FAQ</SiteLink>
+            <SiteLink site={site} path="/updates">Updates</SiteLink>
           </div>
           <div>
             <p className="label-mono">/ Onyx testnet</p>

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import { fundProgram, redeemStake, type Action } from '@/lib/actions'
@@ -450,6 +450,26 @@ export function DonorDirectoryPanel({
   const [donorInput, setDonorInput] = useState(initialDonor || signer || '')
   const [lookupDonor, setLookupDonor] = useState(initialDonor || signer || '')
   const [lookupError, setLookupError] = useState('')
+  const receiptRef = useRef<HTMLDivElement>(null)
+  const scrolledDonor = useRef('')
+  const hasSharedDonor = isAddress(initialDonor)
+
+  useEffect(() => {
+    if (!isAddress(initialDonor)) return
+    setDonorInput(initialDonor)
+    setLookupDonor(initialDonor)
+    setLookupError('')
+  }, [initialDonor])
+
+  useEffect(() => {
+    if (!hasSharedDonor || scrolledDonor.current === initialDonor) return
+    scrolledDonor.current = initialDonor
+    const node = receiptRef.current
+    if (node && typeof node.scrollIntoView === 'function') {
+      const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      node.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    }
+  }, [hasSharedDonor, initialDonor, lookupDonor])
 
   const offset = pages.at(-1)!
   const unit = programAssetUnit(program)
@@ -491,8 +511,24 @@ export function DonorDirectoryPanel({
     inspectDonor(trimmed)
   }
 
+  const receipt = isAddress(lookupDonor) ? (
+    <div ref={receiptRef}>
+      <DonorReceiptPanel
+        program={program}
+        teams={teams}
+        donorAddress={lookupDonor}
+        signer={signer}
+        revision={revision}
+        onAction={onAction}
+        title={lookupDonor === signer ? 'Your contributions' : `Receipt for ${shortenAddress(lookupDonor)}`}
+      />
+    </div>
+  ) : null
+
   return (
     <div className="dash-stack">
+      {hasSharedDonor && receipt}
+
       {hasOpenFunding(program.release) && (
         <DepositAddressesPanel
           program={program}
@@ -528,17 +564,7 @@ export function DonorDirectoryPanel({
         {lookupError && <p className="form-error" role="alert">{lookupError}</p>}
       </section>
 
-      {isAddress(lookupDonor) && (
-        <DonorReceiptPanel
-          program={program}
-          teams={teams}
-          donorAddress={lookupDonor}
-          signer={signer}
-          revision={revision}
-          onAction={onAction}
-          title={lookupDonor === signer ? 'Your contributions' : `Receipt for ${shortenAddress(lookupDonor)}`}
-        />
-      )}
+      {!hasSharedDonor && receipt}
 
       <section className="dashboard-panel" aria-labelledby="earmark-donors-title">
         <div className="dashboard-heading">

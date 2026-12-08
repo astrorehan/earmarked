@@ -97,8 +97,8 @@ export function OverviewPage() {
   const active = program?.status === 'active'
   const plan = usePlan(programKey, workspace, teams, roles)
   const request = useNewRequest()
-  // A guest has nothing to sign here, so the check is the page's main action until a wallet brings its own.
-  const checkClass = programActions.length > 0 ? 'button button-outline button-small' : 'button button-small'
+  // A guest has nothing to sign here unless the fund is open grants; otherwise Check a spend stays primary.
+  const checkClass = programActions.length > 0 || request?.primary ? 'button button-outline button-small' : 'button button-small'
   return (
     <ProgramPage
       eyebrow="Shared fund"
@@ -119,11 +119,11 @@ export function OverviewPage() {
                   <Icon name="fileCheck" size={16} /> Check a spend
                 </Link>
               )}
-              {request && !request.canAsk && <NewRequestButton request={request} />}
+              {request && !request.primary && <NewRequestButton request={request} />}
             </>
           }
-          // A requester's own next step is asking, so it takes the filled button.
-          main={request?.canAsk ? <NewRequestButton request={request} /> : undefined}
+          // Open grants and a requester's own next step take the filled button.
+          main={request?.primary ? <NewRequestButton request={request} /> : undefined}
         />
       }
     >
