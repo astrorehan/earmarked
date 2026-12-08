@@ -1,5 +1,7 @@
 import { isBankDenom, isProgramAsset } from './assets'
 import {
+  formatAmount,
+  formatBlocksDuration,
   hasOpenFunding,
   isNonNegativeInt64,
   isPolicyLane,
@@ -683,13 +685,18 @@ export function describeSignRequest(
     case 'CancelApplication':
       return `Cancel grant application #${values.itemID} in ${team} of ${fund}.`
     case 'ProposeSchedule':
-      return `Propose paying ${values.recipient} ${amount(values.amountPerPayment)} every ${values.everyBlocks} blocks, ${values.payments} times, from ${team} of ${fund}.${note('Memo', values.memo)}`
+    {
+      const approx = formatBlocksDuration(values.everyBlocks)
+      const every = `${formatAmount(values.everyBlocks)} blocks${approx ? ` (${approx})` : ''}`
+      const times = values.payments === '1' ? 'once' : `${values.payments} times`
+      return `Propose paying ${values.recipient} ${amount(values.amountPerPayment)} every ${every}, ${times}, from ${team} of ${fund}.${note('Memo', values.memo)}`
+    }
     case 'ApproveSchedule':
       return `Approve recurring payment schedule #${values.scheduleID} in ${team} of ${fund}.`
     case 'RejectSchedule':
       return `Reject recurring payment schedule #${values.scheduleID} in ${team} of ${fund}.`
     case 'PayDue':
-      return `Run the payment that is due on schedule #${values.scheduleID} in ${team} of ${fund}. Anyone may do this; the payee then withdraws it.`
+      return `Run the next payment on schedule #${values.scheduleID} in ${team} of ${fund}. Anyone may do this once it is due; the payee then withdraws it.`
     case 'StopSchedule':
       return `Stop schedule #${values.scheduleID} in ${team} of ${fund} so no further payments run.${note('Reason', values.reason)}`
     case 'RotateReviewer':

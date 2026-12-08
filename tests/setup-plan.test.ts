@@ -429,7 +429,7 @@ test('SetupWizard renders for guests with all 5 templates and no jargon', () => 
 })
 
 test('a stipends team joins the one-signature setup with its approvers and quorum', () => {
-  const plan = populateTemplate('oss-project-budget')
+  const plan = populateTemplate('gno-grant-program')
   const team = createBlankTeam('stipends', plan.teams.map(({ lane }) => lane), plan.maxHoldDays)
   assert.equal(team.lane, 'stipends')
   plan.teams.push(team)

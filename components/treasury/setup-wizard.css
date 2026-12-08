@@ -173,6 +173,20 @@
   font-family: inherit;
 }
 
+/* A checkbox keeps its own size and sits right beside its label. */
+.wizard-field input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  padding: 0;
+  border-radius: 0.25rem;
+}
+
+.wizard-field .action-checkbox {
+  justify-content: flex-start;
+  font-weight: 500;
+}
+
 .wizard-field textarea {
   min-height: 4.8rem;
   resize: vertical;

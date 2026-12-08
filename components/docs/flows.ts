@@ -11,6 +11,7 @@ export type Realm =
   | 'reimbursements'
   | 'optimistic'
   | 'open_grants'
+  | 'stipends'
   | 'deposit'
   | 'budget'
   | 'policies'
@@ -371,6 +372,95 @@ const openGrants: Flow = {
       ],
       note: 'Just like `maintenance`, a split or stalled committee can never trap funds or clog `maxOpen` slots.',
       actors: ['applicant', 'reviewers', 'anyone'],
+    },
+  },
+}
+
+const stipends: Flow = {
+  id: 'stipends',
+  title: 'Stipends',
+  realm: 'stipends',
+  spec: 'stipends',
+  practice: { text: 'Open v6 Fund #6', href: programURL('6', '6') },
+  roles: [
+    { id: 'approvers', label: 'Approvers', sub: '1 to 7 seats · agree once per schedule' },
+    { id: 'anyone', label: 'Anyone', sub: 'runs a payment once it is due' },
+    { id: 'recipient', label: 'Payee', sub: 'withdraws · never votes on own pay' },
+    { id: 'sponsor', label: 'Treasurer', sub: 'can stop a schedule' },
+  ],
+  outcomes: [
+    { id: 'paid', label: 'Paid on schedule', sub: 'One vote, then each payment' },
+    { id: 'early', label: 'Run too early', sub: 'Refused until the block', warn: true },
+    { id: 'stopped', label: 'Schedule stopped', sub: 'Paid stays paid, rest never runs' },
+    { id: 'rejected', label: 'Approvers reject', sub: 'Nothing is ever paid' },
+  ],
+  routes: {
+    paid: {
+      from: { party: 'committee', text: 'Approvers agree to a schedule once' },
+      to: { party: 'recipient', text: 'Payee withdraws each payment' },
+      hops: [
+        { realm: 'stipends', label: 'ProposeSchedule()' },
+        { realm: 'stipends', label: 'ApproveSchedule() × M' },
+        { realm: 'stipends', label: 'PayDue()' },
+        { realm: 'treasury', label: 'Withdraw()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Release 6 · stipends/v6', tone: 'accent' }, { text: 'One vote per schedule' }, { text: 'Every payment under the caps' }],
+      steps: [
+        { actor: 'Approver', text: 'calls `ProposeSchedule` with the payee, the amount per payment, the interval in blocks, the number of payments and a memo.' },
+        { actor: 'Approvers', text: 'call `ApproveSchedule`. At quorum the schedule turns active and its first payment comes due one interval later. The payee cannot vote on their own schedule.' },
+        { actor: 'Anyone', text: 'calls `PayDue` once the block arrives. It runs `treasury.Reserve` and `treasury.Approve` for exactly one installment, so the item cap, the period cap, the earmark order and the reserve floor still apply.' },
+        { actor: 'Payee', text: 'collects each payment with `treasury.Withdraw`.' },
+      ],
+      note: 'Recorded on Onyx: in v6 Fund #6, two of three approvers agreed to 20,000 ugnot every 30 blocks for 3 payments, and a third account that holds no role ran the first payment.',
+      actors: ['approvers', 'anyone', 'recipient'],
+      evidence: { label: 'v6 Fund #6', links: receipts([...RECORDED.v6StipendsSchedule, ...RECORDED.v6StipendsPaid]) },
+    },
+    early: {
+      from: { party: 'anyone', text: 'Anyone runs a payment early' },
+      to: { party: 'blocked', text: 'Blocked · payment is not due yet' },
+      hops: [{ realm: 'stipends', label: 'PayDue()' }, { realm: 'stipends', label: 'NextDueHeight' }],
+      tone: 'warn',
+      tags: [{ text: 'payment is not due yet', tone: 'warn' }, { text: 'One installment per call' }, { text: 'Missed ones catch up' }],
+      steps: [
+        { actor: 'Anyone', text: 'calls `PayDue` before the schedule’s next due block.' },
+        { actor: 'Stipends', text: 'compares the chain height with `NextDueHeight` and refuses with `payment is not due yet`, before the treasury is touched.' },
+      ],
+      note: 'If nobody runs a payment for a while, nothing is lost: each later `PayDue` call releases one missed installment, until the schedule catches up.',
+      actors: ['anyone'],
+    },
+    stopped: {
+      from: { party: 'sponsor', text: 'An approver or the treasurer stops it' },
+      to: { party: 'pool', text: 'Future payments never run' },
+      hops: [
+        { realm: 'stipends', label: 'ApproveSchedule() × M' },
+        { realm: 'stipends', label: 'PayDue()' },
+        { realm: 'stipends', label: 'StopSchedule()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Reason recorded', tone: 'accent' }, { text: 'Paid stays paid' }, { text: 'Money stays in the fund' }],
+      steps: [
+        { actor: 'Approvers', text: 'agree to the schedule, and some payments run.' },
+        { actor: 'Approver or treasurer', text: 'calls `StopSchedule` with a reason. Payments already approved stay collectable; no further `PayDue` succeeds.' },
+      ],
+      note: 'Nothing was reserved ahead of time, so stopping returns nothing: the remaining money never left the fund’s available balance.',
+      actors: ['approvers', 'sponsor', 'anyone'],
+    },
+    rejected: {
+      from: { party: 'committee', text: 'An approver proposes a schedule' },
+      to: { party: 'pool', text: 'Rejected before any payment' },
+      hops: [
+        { realm: 'stipends', label: 'ProposeSchedule()' },
+        { realm: 'stipends', label: 'RejectSchedule() × M' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Quorum of rejections', tone: 'accent' }, { text: 'No funds were held' }],
+      steps: [
+        { actor: 'Approver', text: 'proposes a schedule with `ProposeSchedule`.' },
+        { actor: 'Approvers', text: 'call `RejectSchedule`. Once rejections reach quorum, the schedule closes as rejected and `PayDue` refuses it.' },
+      ],
+      note: 'A pending schedule holds no money, so a rejection has nothing to release.',
+      actors: ['approvers'],
     },
   },
 }
@@ -846,4 +936,4 @@ const closing: Flow = {
   },
 }
 
-export const FLOWS: Flow[] = [maintenance, reimbursements, openGrants, emergency, agent, depositFlow, check, closing]
+export const FLOWS: Flow[] = [maintenance, reimbursements, openGrants, emergency, agent, stipends, depositFlow, check, closing]

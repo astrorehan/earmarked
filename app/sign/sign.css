@@ -160,6 +160,14 @@
   opacity: 0.85;
 }
 
+button.sign-inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
 /* ---------- Details list ---------- */
 
 .sign-details {

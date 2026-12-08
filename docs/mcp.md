@@ -94,9 +94,10 @@ Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`). `--rel
 ```bash
 npm run keeper -- --fund 3
 npm run keeper -- --fund 3 --fund 4 --release 6 --broadcast --watch 60
+npm run keeper -- --fund 6   # Fund #6 always has a stipend payment due or coming up
 ```
 
-It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve `maintenance`, `escalation`, and `open_grants` deadlocks, execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
+It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve `maintenance`, `escalation`, and `open_grants` deadlocks, run stipend payments whose block has arrived (`pay_due`, one installment per call), execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
 
 - **No key set:** prints a `/sign` link (releases 5 and 6) or a gnoweb `$help` link (older releases) for each due duty.
 - **With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set** (plus optional `EARMARKED_AGENT_MASTER`, `EARMARKED_GNOKEY_BIN`, and `EARMARKED_GNOKEY_HOME`): simulates each call locally with `gnokey`. Setting the key without the password file stops the keeper at startup.
@@ -111,7 +112,7 @@ Every fund tool accepts an optional `release` parameter (`"1"`–`"6"`, defaulti
 
 | Tool | Purpose |
 | --- | --- |
-| `list_funds` | List funds newest first with status, sponsor, asset, and balances. |
+| `list_funds` | List funds newest first with status, sponsor, asset, and balances. Tags the project's showcase funds and flags funds someone else created. |
 | `get_fund` | Read balances, teams with caps and usage, policy roles, pending governance, and (releases 5 and 6) general/earmark buckets and freeze/retire flags. |
 | `check_spend` | Check if a team can spend an amount: allowed, largest amount that fits, and binding limit (`item_cap`, `period_cap`, `reserve_floor`, `shared_balance`, `earmarked_elsewhere`, `lane_frozen`, `lane_retired`, `exit_window`). |
 | `list_requests` | List a team's requests with status or reviewer filters (`all`, `pending`, `review`, `expiring`, `claimable`, `mine`, `paid`, `closed`). |
@@ -211,7 +212,7 @@ In release 6 on Onyx, **Fund #3** is the live fund for judging (5 teams, includi
 - **Remote endpoint never signs or broadcasts.** `app/api/mcp/route.ts` exposes read tools and unsigned `prepare_*` tools only. `sign_and_broadcast` is never registered on HTTP.
 - **People sign in Adena via `/sign`.** Prepared release 5 and 6 calls return a `signUrl` whose arguments are validated and rebuilt into a plain-English summary on Earmarked before signing.
 - **Explicit two-step local signing.** When `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` are configured locally, `sign_and_broadcast`:
-  - Calls only Earmarked realms (`treasury`, policy realms, `deposit`, and `open_grants`). Any other realm path is refused before `gnokey` runs.
+  - Calls only the realms of a deployed Earmarked release (`treasury`, every team realm including `open_grants` and `stipends`, and `deposit`). Any other realm path is refused before `gnokey` runs.
   - Invokes `gnokey` with an explicit argument array (`shell: false`), never a shell string.
   - Passes the password only over stdin and redacts it from all returned output.
   - Supports gnokey session keys via `EARMARKED_AGENT_MASTER` (`-master`), letting the chain enforce `-allow-paths`, `-spend-limit`, and `-expires-at` independently of the local process.

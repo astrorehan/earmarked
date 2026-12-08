@@ -1,9 +1,10 @@
 // Earmarked keeper: runs the permissionless upkeep a fund needs.
 //
 // It reads due duties with the same code as the MCP tool get_next_actions
-// (expire, settle, execute queued changes, finalize close) and then either
-// prints sign links (no key), simulates them with a local gnokey key, or
-// broadcasts them with --broadcast. The key never leaves this machine.
+// (expire, settle, run due stipend payments, execute queued changes, finalize
+// close) and then either prints sign links (no key), simulates them with a
+// local gnokey key, or broadcasts them with --broadcast. The key never leaves
+// this machine.
 //
 //   npm run keeper -- --fund 3
 //   npm run keeper -- --fund 3 --fund 2 --broadcast

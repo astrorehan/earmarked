@@ -25,6 +25,7 @@ import {
 import { actorRole, eventLabel } from '../lib/history-format'
 import { historyActor } from '../lib/onyx-indexer'
 import { buildSignUrl, describeSignRequest, parseSignParams } from '../lib/sign-link'
+import { formatSignArgumentValue, signArgumentLabel, signGroupNote, stipendScheduleRefusal } from '../components/sign/helpers'
 
 const sponsor = 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6'
 const approver1 = 'g16je7ysnq33x9l7jacv8dvcs3pwxxlsx9qyky54'
@@ -115,7 +116,7 @@ test('stipend calls round-trip through sign links with a plain description', () 
   assert.ok(url)
   const parsed = parseSignParams(new URL(url!).searchParams)
   assert.deepEqual(parsed.call.args, propose.args)
-  assert.match(describeSignRequest(parsed), /^Propose paying g1wv9.* 20000 raw units every 23400 blocks, 12 times/)
+  assert.match(describeSignRequest(parsed), /^Propose paying g1wv9.* 20000 raw units every 23,400 blocks \(~1\.0 days\), 12 times/)
 
   const payUrl = buildSignUrl(prepare(payDueSchedule(program, 'stipends', schedule)))
   const pay = parseSignParams(new URL(payUrl!).searchParams)
@@ -140,4 +141,33 @@ test('history names stipend events and the people behind them', () => {
   assert.equal(actorRole({ type: 'ScheduleVote', lane: 'stipends', actor: approver2 }, program, roles), 'Approver 2')
   assert.equal(actorRole({ type: 'SchedulePaid', lane: 'stipends', actor: payee }, program, roles), 'Keeper')
   assert.equal(actorRole({ type: 'SchedulePaid', lane: 'stipends', actor: sponsor }, program, roles), 'Treasurer')
+})
+
+test('the sign page explains stipend calls and holds the ones Onyx would refuse', () => {
+  assert.equal(stipendScheduleRefusal('PayDue', schedule, '1704300'), undefined)
+  const waiting = { ...schedule, dueNow: false, nextDueHeight: '1704400' }
+  assert.equal(
+    stipendScheduleRefusal('PayDue', waiting, '1704300'),
+    'Payment 2 of 3 is not due until block 1,704,400, 100 blocks from now (~6 min). Onyx refuses it until then.',
+  )
+  assert.match(stipendScheduleRefusal('PayDue', { ...schedule, status: 'pending' }) ?? '', /not approved yet/)
+  assert.match(stipendScheduleRefusal('PayDue', { ...schedule, status: 'completed' }) ?? '', /is completed/)
+  assert.match(stipendScheduleRefusal('ApproveSchedule', schedule) ?? '', /no longer takes votes/)
+  assert.equal(stipendScheduleRefusal('ApproveSchedule', { ...schedule, status: 'pending' }), undefined)
+  assert.equal(stipendScheduleRefusal('StopSchedule', schedule), undefined)
+  assert.match(stipendScheduleRefusal('StopSchedule', { ...schedule, status: 'stopped' }) ?? '', /already stopped/)
+
+  assert.equal(signArgumentLabel('scheduleID'), 'Schedule')
+  assert.equal(formatSignArgumentValue('scheduleID', '2'), 'Schedule #2')
+  assert.equal(formatSignArgumentValue('payments', '60'), '60 payments')
+  assert.equal(formatSignArgumentValue('everyBlocks', '30'), '30 blocks (~2 min)')
+
+  const propose = parseSignParams(new URL(buildSignUrl(prepare(submitItem(program, 'stipends', details), {
+    recipient: payee, amount: '20000', every: '30', payments: '3', memo: 'Docs stipend',
+  }))!).searchParams)
+  const note = signGroupNote(propose)
+  assert.match(note.text, /moves no money/)
+  assert.equal(note.requestHref, '/treasury/teams/stipends?program=6&release=6')
+  const vote = parseSignParams(new URL(buildSignUrl(prepare(voteSchedule(program, 'stipends', schedule, true)))!).searchParams)
+  assert.match(signGroupNote(vote).text, /one vote covers every payment/)
 })

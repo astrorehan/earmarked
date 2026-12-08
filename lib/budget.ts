@@ -122,7 +122,7 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
     return {
       title: lane === 'open_grants' ? 'Open grants' : title,
       item: 'Application',
-      rule: 'Anyone applies; a review committee approves in full or in part, or rejects. Nobody reviews their own application.',
+      rule: 'Anyone applies; a review committee decides, and nobody reviews their own',
       color: 'indigo',
     }
   }
@@ -130,7 +130,7 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
     return {
       title,
       item: 'Payment',
-      rule: 'Approvers agree to a schedule once; each payment then comes due on its own, and anyone can trigger it.',
+      rule: 'Approved once, then paid on schedule; anyone can run a due payment',
       color: 'teal',
     }
   }
@@ -592,21 +592,23 @@ export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
  * to it, so the app vouches only for these and labels every other fund a community fund. Each sponsor was checked
  * on Onyx: the legacy deployer for versions 2-4 and the showcase sponsor for versions 5 and 6.
  */
-const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2', '5:3', '6:1', '6:2', '6:3', '6:4'])
+const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2', '5:3', '6:1', '6:2', '6:3', '6:4', '6:5', '6:6', '6:7'])
 
 export function isOfficialFund(release: Release, id: string) {
   return OFFICIAL_FUNDS.has(`${release}:${id}`)
 }
 
 /**
- * The release 6 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled, and Fund #4 is an
- * open micro-grants pool anyone can apply to. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse
- * before judging. Release 5 stays live as the fallback, with the same fund numbers.
+ * The release 6 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled, Fund #4 is an
+ * open micro-grants pool anyone can apply to, and Fund #6 pays recurring stipends with a payment due for anyone to
+ * run. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse before judging. Release 5 stays live as
+ * the fallback, with the same fund numbers.
  */
 export const SHOWCASES = {
   live: { release: '6', program: '3' },
   settled: { release: '6', program: '1' },
   grants: { release: '6', program: '4' },
+  stipends: { release: '6', program: '6' },
 } as const satisfies Record<string, { release: Release; program: string }>
 
 /** The fund a link without a fund number opens: the live showcase, or Fund #1 when the app runs an older release. */

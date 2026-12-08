@@ -175,11 +175,20 @@ function verifyRelease6() {
       return "renders";
     }),
     probe("App v6 directory", async () => {
-      const directory = await api({ view: "directory", release: "6" });
-      for (const id of ["1", "2", "3", "4"]) {
-        assert.ok(directory.programs?.some((program) => program.id === id && program.release === "6"),
+      // The directory lists newest first, a page at a time, so follow its cursor to the oldest fund.
+      const programs = [];
+      let before;
+      for (let page = 0; page < 10; page += 1) {
+        const directory = await api({ view: "directory", release: "6", ...(before && { before }) });
+        programs.push(...(directory.programs ?? []));
+        before = directory.next;
+        if (!before) break;
+      }
+      for (const id of ["1", "2", "3", "4", "5", "6", "7"]) {
+        assert.ok(programs.some((program) => program.id === id && program.release === "6"),
           `Expected Fund #${id} in the directory`);
       }
+      return `${programs.length} funds`;
     }),
     probe("App v6 Fund #3", async () => {
       const { program } = await api({ release: "6", program: "3" });

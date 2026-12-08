@@ -2282,6 +2282,13 @@
   --coin-rotation: 4deg;
 }
 
+.coin-stipends {
+  --coin-shine: #c7c9f7;
+  --coin-edge: #4b4fb8;
+  --coin-tilt: -6deg;
+  --coin-rotation: -3deg;
+}
+
 .coin-rim {
   position: relative;
   width: 96%;

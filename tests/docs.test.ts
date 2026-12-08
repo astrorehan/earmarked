@@ -6,6 +6,7 @@ import { LIVE_CHECKS, LIVE_CHECKS_V5, LIVE_CHECKS_V6, RECORDED, V4_PACKAGES, V5_
 import { FLOWS } from '../components/docs/flows'
 import { inlineTokens, linkKind, mapLinks, plainText } from '../components/docs/inline'
 import { transactionLink } from '../lib/budget'
+import { PREPARE_TOOL_NAMES, PROMPT_NAMES, READ_TOOL_NAMES, SIGNER_TOOL_NAMES } from '../lib/mcp/server'
 
 const onyx = readFileSync(new URL('../docs/ONYX.md', import.meta.url), 'utf8')
 
@@ -82,7 +83,7 @@ test('every docs link points at a section, a page region, an app route or an abs
 test('the explorer’s lanes link to their spec, name only their own roles and fit the rail', () => {
   assert.deepEqual(
     FLOWS.map((flow) => flow.id),
-    ['maintenance', 'reimbursements', 'open-grants', 'emergency', 'agent', 'deposit', 'check', 'close'],
+    ['maintenance', 'reimbursements', 'open-grants', 'emergency', 'agent', 'stipends', 'deposit', 'check', 'close'],
   )
   for (const flow of FLOWS) {
     assert.equal(sectionFromHash(`#${flow.spec}`), flow.spec, flow.id)
@@ -177,4 +178,13 @@ test('inline text parses bold, code, links and linked code without nesting', () 
   assert.equal(linkKind('#four-limits'), 'hash')
   assert.equal(linkKind('/check?amount=1'), 'route')
   assert.equal(linkKind('https://gno.land'), 'external')
+})
+
+test('the docs and the MCP guide name every tool and prompt the server registers', () => {
+  const docs = CHAPTERS.map((chapter) => chapterMarkdown(chapter)).join('\n')
+  const guide = readFileSync(new URL('../docs/mcp.md', import.meta.url), 'utf8')
+  for (const name of [...READ_TOOL_NAMES, ...PREPARE_TOOL_NAMES, ...SIGNER_TOOL_NAMES, ...PROMPT_NAMES]) {
+    assert.ok(docs.includes(`\`${name}\``), `docs page is missing ${name}`)
+    assert.ok(guide.includes(`\`${name}\``), `docs/mcp.md is missing ${name}`)
+  }
 })

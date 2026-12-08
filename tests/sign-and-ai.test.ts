@@ -20,6 +20,7 @@ import {
   signGroupNote,
 } from '../components/sign/helpers'
 import { SignBatchWorkbench } from '../components/sign/sign-workbench'
+import { PREPARE_TOOL_NAMES, PROMPT_NAMES, READ_TOOL_NAMES, SIGNER_TOOL_NAMES } from '../lib/mcp/server'
 import {
   AI_CAPABILITY_GROUPS,
   AI_CLIENTS,
@@ -236,35 +237,11 @@ test('ai-connect data includes all clients, verified snippets, prompts, tools, a
   )
 
   const toolNames = new Set(AI_CAPABILITY_GROUPS.flatMap((group) => group.items.map((item) => item.name)))
-  const expectedNames = [
-    'list_funds',
-    'get_fund',
-    'check_spend',
-    'list_requests',
-    'get_request',
-    'get_activity',
-    'verify_payout',
-    'verify_evidence',
-    'get_donor_receipt',
-    'get_authority',
-    'get_next_actions',
-    'prepare_fund',
-    'prepare_submit_request',
-    'prepare_review',
-    'prepare_withdraw',
-    'prepare_redeem',
-    'prepare_keeper',
-    'prepare_evidence',
-    'sign_and_broadcast',
-    'treasurer_report',
-    'can_we_afford',
-    'audit_fund',
-    'agent_spend',
-    'keeper_round',
-  ]
+  const expectedNames = [...READ_TOOL_NAMES, ...PREPARE_TOOL_NAMES, ...SIGNER_TOOL_NAMES, ...PROMPT_NAMES]
   for (const name of expectedNames) {
     assert.ok(toolNames.has(name), `missing capability ${name}`)
   }
+  assert.equal(toolNames.size, expectedNames.length, 'the AI page lists a tool the server does not register')
 
   assert.ok(AI_EXAMPLE_PROMPTS.length >= 7)
   assert.equal(AI_SAFETY_POINTS.length, 4)

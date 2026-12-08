@@ -300,7 +300,7 @@ test('v6 donors page renders derived deposit addresses, live GetDeposit state, a
   expect(submitted[1].args).toEqual(['6', 'grants', outsider])
 })
 
-test('v6 fund picker shows three showcase shortcuts with Open grants spanning the last row', async ({ page }) => {
+test('v6 fund picker shows four showcase shortcuts in two even rows', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { workspace, roles } = v6Workspace()
   const directory: Directory = {
@@ -341,19 +341,23 @@ test('v6 fund picker shows three showcase shortcuts with Open grants spanning th
   const liveBtn = dialog.getByRole('button', { name: 'Live showcase', exact: true })
   const settledBtn = dialog.getByRole('button', { name: 'Settled showcase', exact: true })
   const grantsBtn = dialog.getByRole('button', { name: 'Open grants', exact: true })
+  const stipendsBtn = dialog.getByRole('button', { name: 'Recurring stipends', exact: true })
   await expect(liveBtn).toBeVisible()
   await expect(settledBtn).toBeVisible()
   await expect(grantsBtn).toBeVisible()
+  await expect(stipendsBtn).toHaveAccessibleDescription('Active · Fund #6')
 
-  const [liveBox, settledBox, grantsBox] = await Promise.all([
+  const [liveBox, settledBox, grantsBox, stipendsBox] = await Promise.all([
     liveBtn.boundingBox(),
     settledBtn.boundingBox(),
     grantsBtn.boundingBox(),
+    stipendsBtn.boundingBox(),
   ])
-  expect(liveBox && settledBox && grantsBox).toBeTruthy()
+  expect(liveBox && settledBox && grantsBox && stipendsBox).toBeTruthy()
   expect(Math.abs(liveBox!.y - settledBox!.y)).toBeLessThan(4)
+  expect(Math.abs(grantsBox!.y - stipendsBox!.y)).toBeLessThan(4)
   expect(grantsBox!.y).toBeGreaterThan(liveBox!.y + liveBox!.height - 2)
-  expect(grantsBox!.width).toBeGreaterThan(liveBox!.width * 1.6)
+  expect(Math.abs(grantsBox!.width - liveBox!.width)).toBeLessThan(4)
 })
 
 test('v6 open_grants guest overview, new request copy, and team apply CTA work cleanly', async ({ page }) => {
@@ -472,6 +476,26 @@ test('v6 stipends team lists schedules and lets an approver run a due payment an
   await voteDialog.getByRole('button', { name: 'Review in Adena' }).click()
   await expect(voteDialog).toHaveCount(0)
   expect(submitted[1]).toMatchObject({ pkg_path: paths.stipends, func: 'ApproveSchedule', args: ['6', 'stipends', '3'] })
+
+  // A keeper's sign link shows the live schedule, and holds a payment Onyx would refuse.
+  const signLink = (scheduleID: string) => {
+    const url = new URL(buildSignUrl({ realm: paths.stipends, method: 'PayDue', args: ['6', 'stipends', scheduleID], release: '6', program: '6' })!)
+    return `${url.pathname}${url.search}`
+  }
+  await page.goto(signLink('2'))
+  const details = page.getByRole('region', { name: 'Transaction details' })
+  await expect(details).toContainText(applicant)
+  await expect(details).toContainText('0.02 GNOT (20,000 ugnot)')
+  await expect(details).toContainText('1 of 3 paid')
+  await expect(details).toContainText('Payment 2 is due now')
+  await expect(details).toContainText('Docs maintainer stipend')
+  await expect(page.getByRole('alert').filter({ hasText: 'Onyx would refuse' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Review and sign in Adena' })).toBeEnabled()
+
+  await page.goto(signLink('3'))
+  await expect(page.getByRole('alert').filter({ hasText: 'Onyx would refuse' })).toContainText('Schedule #3 is not approved yet')
+  await expect(page.getByRole('region', { name: 'Transaction details' })).toContainText('Waiting for approval (1 of 2)')
+  await expect(page.getByRole('button', { name: 'Review and sign in Adena' })).toBeDisabled()
 })
 
 test('v6 deposit addresses sync when wallet connects after load and wrap cleanly at 390px', async ({ page }) => {

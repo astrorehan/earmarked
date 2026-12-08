@@ -142,7 +142,7 @@ Contracts need [Gno v1.8.0](https://github.com/gnolang/gno/releases/tag/v1.8.0) 
 
 ```sh
 gno -C contracts lint ./...
-gno -C contracts test -v ./...           # 46 tests for the package and the seven realms
+gno -C contracts test -v ./...           # 48 tests for the package and the eight realms
 python3 scripts/test-gno.py "$GNOROOT"   # seeded ledger checks and transaction costs
 python3 -B test_local.py "$GNOROOT"      # boots an in-memory node and runs signed release 6 transactions
 ```
@@ -155,7 +155,7 @@ npm run typecheck && npm test   # unit tests
 npm run build && npm run test:e2e
 npm run dev                     # http://localhost:3000
 npm run mcp                     # local stdio MCP server, see docs/mcp.md
-npm run keeper -- --fund 3 --release 6   # sign links for due duties (expire, settle, queued changes, close)
+npm run keeper -- --fund 3 --release 6   # sign links for due duties (expire, settle, stipend payments, queued changes, close)
 ```
 
 To deploy to Onyx and run the showcases, see [`scripts/README-onyx-release6.md`](scripts/README-onyx-release6.md).

@@ -6,11 +6,13 @@ import {
   hasOpenFunding,
   isExitWindowOpen,
   isItemFilter,
+  isOfficialFund,
   isSettleReady,
   knownPolicyKind,
   normalizeHash,
   programPolicies,
   realms,
+  SHOWCASES,
   type HistoryEvent,
   type ItemFilter,
   type PolicyDetails,
@@ -165,20 +167,39 @@ export async function loadFundSnapshot(release: Release, id: string) {
   }
 }
 
+const SHOWCASE_LABELS: Record<keyof typeof SHOWCASES, string> = {
+  live: 'live showcase',
+  settled: 'settled showcase',
+  grants: 'open grants showcase',
+  stipends: 'stipends showcase',
+}
+
+/** Names the project's showcase funds and flags funds someone else created, so an assistant knows which to show. */
+export function fundTag(release: Release, id: string) {
+  const showcase = (Object.keys(SHOWCASES) as (keyof typeof SHOWCASES)[])
+    .find((key) => SHOWCASES[key].release === release && SHOWCASES[key].program === id)
+  if (showcase) return SHOWCASE_LABELS[showcase]
+  return isOfficialFund(release, id) ? undefined : 'community fund'
+}
+
 export async function handleListFunds(args: { release?: string; before?: string }): Promise<ToolResult> {
   try {
     const release = resolveRelease(args.release)
     const before = args.before?.trim() ? requireProgramId(args.before) : undefined
     const directory = await getDirectory(release, before)
-    const count = directory.programs.length
+    const programs = directory.programs.map((item) => {
+      const tag = fundTag(release, item.id)
+      return tag ? { ...item, tag } : item
+    })
+    const count = programs.length
     const summary = count === 0
       ? `No funds found on release ${release}.`
-      : `Found ${count} fund${count === 1 ? '' : 's'} on release ${release}: ${directory.programs
-          .map((item) => `#${item.id}${item.title ? ` (${item.title})` : ''} [${item.status}]`)
-          .join(', ')}.${directory.next ? ` More available before #${directory.next}.` : ''}`
+      : `Found ${count} fund${count === 1 ? '' : 's'} on release ${release}: ${programs
+          .map((item) => `#${item.id}${item.title ? ` (${item.title})` : ''} [${'tag' in item ? `${item.status}, ${item.tag}` : item.status}]`)
+          .join(', ')}.${directory.next ? ` Older funds exist: call list_funds with before "${directory.next}".` : ''}`
     return toolSuccess(summary, {
       release,
-      programs: directory.programs,
+      programs,
       next: directory.next,
     })
   } catch (error) {
@@ -207,12 +228,24 @@ export async function handleGetFund(args: { fund: string; release?: string }): P
     const paidText = refunded > 0n
       ? `${readableAmount(paidOut.toString(), unit)} paid to payees and ${readableAmount(refunded.toString(), unit)} refunded to donors`
       : `${readableAmount(snapshot.balance.paid, unit)} paid`
+    // A stipends team's schedules are its live commitments, so the summary names them and any payment due now.
+    const stipendLines = snapshot.teams.flatMap((team) => {
+      const schedules = team.roles?.kind === 'stipends' ? team.roles.schedules ?? [] : []
+      if (schedules.length === 0) return []
+      const running = schedules.filter((schedule) => schedule.status === 'active')
+      const due = running.filter((schedule) => schedule.dueNow).map((schedule) => `#${schedule.id}`)
+      return [
+        `Team "${team.lane}" has ${schedules.length} stipend schedule${schedules.length === 1 ? '' : 's'}, ${running.length} active` +
+          (due.length ? `; a payment is due now on ${due.join(', ')} (anyone may run it: prepare_keeper with duty pay_due)` : '') + '.',
+      ]
+    })
     const summary =
       `Fund #${snapshot.id}${titlePart} (release ${release}, ${snapshot.status}): ` +
       `${readableAmount(snapshot.balance.available, unit)} free of ${readableAmount(snapshot.balance.funded, unit)} funded, ` +
       `${readableAmount(snapshot.balance.reserved, unit)} reserved, ${paidText}, ` +
       `across ${snapshot.teams.length} team${snapshot.teams.length === 1 ? '' : 's'}.` +
-      (flags.length ? ` (${flags.join('; ')})` : '')
+      (flags.length ? ` (${flags.join('; ')})` : '') +
+      (stipendLines.length ? ` ${stipendLines.join(' ')}` : '')
     return toolSuccess(summary, snapshot)
   } catch (error) {
     return toolError(formatError(error))
@@ -280,10 +313,18 @@ export async function handleCheckSpend(args: {
         ...(check.period !== undefined && { period: check.period }),
         ...(check.height !== undefined && { height: check.height }),
       }
-      const summary = check.allowed
+      const policy = program ? findPolicy(program, team) : undefined
+      const kind = policy?.path ? knownPolicyKind(release, team, policy.path) : undefined
+      // Open grants and stipends never take a plain request, so say how this team actually spends.
+      const route = kind === 'stipends'
+        ? ' This team pays only through approved recurring schedules: propose one with prepare_stipend.'
+        : kind === 'open_grants'
+          ? ' Anyone may apply for themselves with prepare_apply_open_grant; the review committee decides.'
+          : ''
+      const summary = (check.allowed
         ? `Allowed: team "${team}" in Fund #${id} (release ${release}) can spend ${shown(check.amount)}. Largest amount that fits right now: ${shown(check.maxAllowed)}.`
-        : `Blocked (${constraint}): ${data.explanation} Requested ${shown(check.amount)}; largest amount that fits is ${shown(check.maxAllowed)} (shortfall ${shown(check.shortfall)}).`
-      return toolSuccess(summary, data)
+        : `Blocked (${constraint}): ${data.explanation} Requested ${shown(check.amount)}; largest amount that fits is ${shown(check.maxAllowed)} (shortfall ${shown(check.shortfall)}).`) + route
+      return toolSuccess(summary, kind ? { ...data, teamKind: kind } : data)
     }
 
     const program = await getProgram(release, id)

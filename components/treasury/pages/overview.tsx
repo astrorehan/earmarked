@@ -46,6 +46,7 @@ function flowSteps(
     : 0n
   const allOpenGrants = teams.length > 0 && teams.every((team) => team.kind === 'open_grants')
   const hasOpenGrants = teams.some((team) => team.kind === 'open_grants')
+  const allStipends = teams.length > 0 && teams.every((team) => team.kind === 'stipends')
   return [
     {
       key: 'fund',
@@ -70,7 +71,9 @@ function flowSteps(
       title: 'Ask',
       who: allOpenGrants
         ? 'Anyone submits a grant application with proof'
-        : hasOpenGrants
+        : allStipends
+          ? 'An approver proposes a recurring payment, agreed once; each one then comes due on schedule'
+          : hasOpenGrants
           ? 'A team member or grant applicant submits a request with proof'
           : 'A team member submits a request with proof',
       people: details.map((entry) => entry.submitter).filter(Boolean),

@@ -267,9 +267,11 @@ test('release 6 constants, open_grants policy kind, and CURRENT_RELEASE stay con
     live: { release: '6', program: '3' },
     settled: { release: '6', program: '1' },
     grants: { release: '6', program: '4' },
+    stipends: { release: '6', program: '6' },
   })
-  for (const id of ['1', '2', '3', '4']) assert.equal(isOfficialFund('6', id), true, id)
-  assert.equal(isOfficialFund('6', '5'), false)
+  // Funds #5 to #7 (GovDAO return, stipends, one-signature setup) were run by the same showcase sponsor.
+  for (const id of ['1', '2', '3', '4', '5', '6', '7']) assert.equal(isOfficialFund('6', id), true, id)
+  assert.equal(isOfficialFund('6', '8'), false)
   assert.equal(isOfficialFund('5', '3'), true, 'the release 5 fallback showcase')
   assert.equal(hasEarmarks('6'), true)
   assert.equal(hasOpenFunding('6'), true)

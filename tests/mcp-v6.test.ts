@@ -9,7 +9,7 @@ import { packageAddress } from '../lib/deposit'
 import { linkProofDigest } from '../lib/evidence'
 import { isItemDeadlocked } from '../lib/mcp/authority'
 import { keeperTasks, runKeeperRound } from '../lib/mcp/keeper'
-import { donorPayoutText, handleGetAuthority, handleGetDepositAddress, handleGetNextActions, reviewWindowNote } from '../lib/mcp/read-tools'
+import { donorPayoutText, fundTag, handleGetAuthority, handleGetDepositAddress, handleGetNextActions, reviewWindowNote } from '../lib/mcp/read-tools'
 import {
   handlePrepareApplyOpenGrant,
   handlePrepareCreateFund,
@@ -1461,11 +1461,11 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
           quorum: 2,
         },
         {
-          lane: 'reimbursements',
+          lane: 'stipends',
           periodCap: '1',
-          itemCap: '0.5',
-          clerk: applicant,
-          financeOfficer: freshApplicant,
+          itemCap: '0.25',
+          reviewers: [reviewer1, reviewer2, reviewer3],
+          quorum: 2,
         },
       ],
     },
@@ -1496,6 +1496,9 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
   assert.equal(parsed.calls[1].args[0], '6')
   assert.equal(parsed.calls[5].method, 'Open')
   assert.equal(parsed.calls[5].amount, '4000000')
+  // The template's maintainer stipends team is configured in the same batch with its approvers and quorum.
+  const stipends = parsed.calls.find((call) => call.method === 'Configure' && call.args[1] === 'stipends')
+  assert.deepEqual(stipends?.args, ['6', 'stipends', `${reviewer1},${reviewer2},${reviewer3}`, '2'])
 
   // 2. Hackathon prize pool template in draft mode (initialDeposit = "0")
   const hackathon = await handlePrepareCreateFund({
@@ -1517,7 +1520,7 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
     template: 'oss-project-budget',
     teams: [
       { lane: 'maintenance', coordinator: clerk, reviewers: [reviewer1, reviewer2], quorum: 2 },
-      { lane: 'reimbursements', clerk: applicant, financeOfficer: applicant },
+      { lane: 'expenses', kind: 'reimbursements', clerk: applicant, financeOfficer: applicant },
     ],
   })
   assert.equal(invalid.isError, true)
@@ -1531,4 +1534,14 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
   })
   assert.equal(v5Err.isError, true)
   assert.match(v5Err.content[0].text, /release 6/)
+})
+
+test('list_funds tags the showcase funds and flags funds someone else created', () => {
+  assert.equal(fundTag('6', '3'), 'live showcase')
+  assert.equal(fundTag('6', '1'), 'settled showcase')
+  assert.equal(fundTag('6', '4'), 'open grants showcase')
+  assert.equal(fundTag('6', '6'), 'stipends showcase')
+  assert.equal(fundTag('6', '7'), undefined)
+  assert.equal(fundTag('5', '3'), undefined)
+  assert.equal(fundTag('6', '8'), 'community fund')
 })

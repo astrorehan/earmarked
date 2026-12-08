@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
+import { formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, knownPolicyKind, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import { evaluatePolicySpend, formatGnotInput, initialSpendInput, onChainSpendView, parseSpendInput, PLAIN_SPEND_LIMITS, spendLimitSentence, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
@@ -47,6 +47,13 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
     ? policies.find(({ lane }) => lane === 'reimbursements') ?? policies[0]
     : policies.find(({ lane }) => lane === selected)
   const lane = policy?.lane
+  const kind = policy ? knownPolicyKind(program.release, policy.lane, policy.path) : undefined
+  // Open grants and stipends never take a plain request, so the verdict says how the team actually pays.
+  const payRoute = kind === 'stipends'
+    ? 'This team pays only through recurring schedules its approvers agree once. Each payment then comes due on its own.'
+    : kind === 'open_grants'
+      ? 'Anyone applies for themselves here, and the review committee decides. The check shows what one application could get.'
+      : undefined
   const amount = parseSpendInput(input, inGnot)
   const valid = amount !== null
   const parsedGnot = inGnot ? parseGnotToUgnot(input) : null
@@ -177,7 +184,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
               <span>Team</span>
               <select value={lane ?? ''} onChange={(event) => setLane(event.target.value)} disabled={!policies.length}>
                 {!policy && <option value="" disabled>Choose a team</option>}
-                {policies.map(({ lane }) => <option key={lane} value={lane}>{policyInfo(lane).title}</option>)}
+                {policies.map(({ lane, path }) => <option key={lane} value={lane}>{policyInfo(lane, knownPolicyKind(program.release, lane, path)).title}</option>)}
               </select>
             </label>
           </div>
@@ -239,6 +246,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
             <>
               <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} inGnot={inGnot} limits={limits} />
               <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} inGnot={inGnot} limits={limits} />
+              {payRoute && !closed && <p className="spend-route muted">{payRoute}</p>}
               {result && result.lane === lane && !error && (
                 <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
               )}
