@@ -20,6 +20,7 @@ type StackCard = {
 
 const ADVANCE_MS = 3600
 const liveRealms = realms(LIVE_PROGRAM.release)
+const v6Realms = realms('6')
 const budgetPackageURL = `${EXPLORER_URL}/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4$source`
 
 const CARDS: StackCard[] = [
@@ -51,7 +52,7 @@ const CARDS: StackCard[] = [
   {
     name: `Maintenance v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
-    role: 'Two matching reviewer votes decide a milestone.',
+    role: 'A reviewer quorum, such as two of three, decides each milestone.',
     href: explorerPath(liveRealms.maintenance),
     tone: 'stack-violet',
     tint: '#7444cc',
@@ -60,7 +61,7 @@ const CARDS: StackCard[] = [
   {
     name: `Reimbursements v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
-    role: 'A clerk submits expenses and a separate finance officer approves them in full or in part.',
+    role: 'A submitter files infrastructure or ops reimbursements and a separate finance approver decides in full or in part.',
     href: explorerPath(liveRealms.reimbursements),
     tone: 'stack-amber',
     tint: '#ec9a2a',
@@ -69,7 +70,7 @@ const CARDS: StackCard[] = [
   {
     name: `Escalation v${LIVE_PROGRAM.release}`,
     kind: 'Policy realm',
-    role: 'Larger requests need more approvers, and splitting a bill to dodge a tier does not work.',
+    role: 'Larger requests need more approvers, and splitting a request to dodge a tier does not work.',
     href: explorerPath(liveRealms.escalation),
     tone: 'stack-slate',
     tint: '#5b6b78',
@@ -83,6 +84,24 @@ const CARDS: StackCard[] = [
     tone: 'stack-teal',
     tint: '#1f9aa5',
     logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="flash" size={28} /></span>,
+  },
+  {
+    name: 'Open grants v6',
+    kind: 'Policy realm · v6',
+    role: 'Anyone on Gno.land applies for a micro-grant; a reviewer committee approves in full or in part, and nobody reviews their own application.',
+    href: explorerPath(v6Realms.openGrants),
+    tone: 'stack-emerald',
+    tint: '#14a06c',
+    logo: <span className="stack-icon-glyph stack-glyph-emerald"><Icon name="globe" size={28} /></span>,
+  },
+  {
+    name: 'Deposit addresses v6',
+    kind: 'Funding realm · v6',
+    role: 'Plain-transfer addresses minted per fund and earmark: send GNOT from any wallet or DAO realm and redeem leftovers pro rata at close.',
+    href: explorerPath(v6Realms.deposit),
+    tone: 'stack-teal',
+    tint: '#1f9aa5',
+    logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="inbox" size={28} /></span>,
   },
   {
     name: 'Budget v4',
@@ -324,7 +343,8 @@ export function EcosystemFan() {
       </div>
 
       <p className="ecosystem-footnote mono">
-        Every release {LIVE_PROGRAM.release} package is deployed and verified on Onyx testnet.{' '}
+        Built for the treasury rules in the draft Gno.land Constitution · Release {LIVE_PROGRAM.release} live on Onyx,
+        with v6 adding deposit addresses and open grants.{' '}
         <span>Every reservation, vote, and withdrawal is publicly auditable.</span>
       </p>
     </section>

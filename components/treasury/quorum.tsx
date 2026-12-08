@@ -4,7 +4,16 @@ import { shortenAddress } from '@/lib/budget'
 // Three seats share a narrow row, so each address keeps one line: 5 leading and 4 trailing characters.
 const compactAddress = (address: string) => `${address.slice(0, 5)}…${address.slice(-4)}`
 
-type Slot = { address?: string; signer?: string; vote?: string; blocked?: boolean; alreadyVoted?: boolean; current?: boolean }
+type Slot = {
+  address?: string
+  signer?: string
+  vote?: string
+  amountLabel?: string
+  reason?: string
+  blocked?: boolean
+  alreadyVoted?: boolean
+  current?: boolean
+}
 
 export function QuorumStepper({
   slots,
@@ -29,7 +38,7 @@ export function QuorumStepper({
         <span>{approvals} approved · {rejections} rejected</span>
       </div>
       <ol className="quorum-steps">
-        {slots.map(({ address, signer, vote, blocked, alreadyVoted, current }, index) => {
+        {slots.map(({ address, signer, vote, amountLabel, reason, blocked, alreadyVoted, current }, index) => {
           const ineligible = blocked || alreadyVoted
           const state = ineligible ? 'blocked' : vote
           return (
@@ -41,9 +50,11 @@ export function QuorumStepper({
               {address && <small className="mono quorum-address" title={address}>{compactAddress(address)}</small>}
               {signer && signer !== address && <small title={signer}>Signed by {shortenAddress(signer)}</small>}
               <small className="quorum-decision">
-                {blocked ? 'Self-review blocked' : alreadyVoted ? 'Already voted' : vote === 'approved' ? 'Approved'
+                {blocked ? 'Self-review blocked' : alreadyVoted ? 'Already voted' : vote === 'approved'
+                  ? amountLabel ? `Approved (${amountLabel})` : 'Approved'
                   : vote === 'rejected' ? 'Rejected' : resolved ? 'No vote' : 'Pending'}
               </small>
+              {reason && <small className="muted">“{reason}”</small>}
             </li>
           )
         })}

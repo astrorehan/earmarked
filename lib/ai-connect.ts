@@ -132,6 +132,7 @@ export const AI_CLIENTS: readonly AiClientSetup[] = [
     steps: [
       'Run npm run mcp locally for agents that sign with their own bounded gnokey account.',
       'Set EARMARKED_AGENT_KEY and EARMARKED_AGENT_PASSWORD_FILE to enable simulated sign_and_broadcast.',
+      'Safer: make that key a gnokey session key and set EARMARKED_AGENT_MASTER. The chain then limits which realm it may call, how much it may spend and until when.',
       'Optional: set EARMARKED_GNOKEY_BIN or EARMARKED_GNOKEY_HOME if gnokey is in a custom location.',
     ],
     snippetLabel: 'Local stdio config (npm run mcp)',
@@ -189,6 +190,11 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
     text: 'Prepare a 0.1 GNOT deposit into fund 3 for reimbursements and give me the sign link.',
   },
   {
+    id: 'open-grant',
+    category: 'Open grants',
+    text: 'Which grant applications in fund 4 are waiting for review, and could I apply for 0.05 GNOT on tooling?',
+  },
+  {
     id: 'audit-fund',
     category: 'Audit',
     text: 'Audit fund 3.',
@@ -227,6 +233,7 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
       { name: 'verify_payout', description: 'Decode a transaction hash into transfers, events, and block height.' },
       { name: 'verify_evidence', description: 'Check a receipt file, or a text decision record, and its nonce against the on-chain SHA-256 commitment.' },
       { name: 'get_donor_receipt', description: 'Read a donor’s general and earmarked stakes and refund estimates.' },
+      { name: 'get_deposit_address', description: 'Derive and inspect a release 6 plain-transfer deposit address for a native-coin fund.' },
       { name: 'get_authority', description: 'Check what roles and permissions an address holds in a fund.' },
       { name: 'get_next_actions', description: 'Find pending actions for an address or due keeper duties in a fund.' },
     ],
@@ -237,10 +244,13 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
     summary: 'Build unsigned Earmarked calls and return a sign link for Adena. prepare_evidence only hashes text.',
     items: [
       { name: 'prepare_fund', description: 'Prepare a general or earmarked deposit link.' },
-      { name: 'prepare_submit_request', description: 'Prepare a request link for any policy team.' },
+      { name: 'prepare_submit_request', description: 'Prepare a request link for a maintenance, reimbursements, optimistic or escalation team.' },
+      { name: 'prepare_apply_open_grant', description: 'Prepare a release 6 open grants application link (anyone can apply for themselves).' },
       { name: 'prepare_review', description: 'Prepare an approval, rejection, partial approval, veto, or settle link.' },
       { name: 'prepare_withdraw', description: 'Prepare a payout withdrawal link for an approved request.' },
       { name: 'prepare_redeem', description: 'Prepare a pro-rata donor refund link.' },
+      { name: 'prepare_deposit', description: 'Prepare a release 6 deposit address sweep, pro-rata return, or wrong-coin rescue link.' },
+      { name: 'prepare_register_token', description: 'Prepare a release 6 grc20reg token registration link so a fund can hold grc20:<key>.' },
       { name: 'prepare_keeper', description: 'Prepare a due keeper link: settle, expire, resolve a deadlock, apply a ready change, or finalize close.' },
       { name: 'prepare_evidence', description: 'Hash receipt text with a random nonce into the proof digest a request carries.' },
     ],

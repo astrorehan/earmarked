@@ -45,8 +45,8 @@ const INPUTS: DiagramNode[] = [
   },
   {
     id: 'reimbursements',
-    label: 'Expenses',
-    sub: 'Finance officer',
+    label: 'Reimbursements',
+    sub: 'Finance approver',
     icon: 'receipt',
     tone: 'amber',
     color: '#d98a2b',
@@ -72,7 +72,7 @@ const OUTPUTS: DiagramNode[] = [
   },
   {
     id: 'expenses',
-    label: 'Expense payouts',
+    label: 'Approved payouts',
     sub: 'After sign-off',
     icon: 'wallet',
     tone: 'amber',
@@ -165,7 +165,7 @@ export function TreasuryDiagram() {
     <div
       ref={containerRef}
       role="img"
-      aria-label="Donors fund the shared treasury or earmark money for one team. Maintenance uses a 2-of-3 quorum, Expenses use a finance officer, and Emergency uses a guardian veto. Treasury handles milestone claims, expense payouts, emergency access to the protected floor, and pro-rata refunds to donors."
+      aria-label="Donors fund the shared treasury or earmark money for one team. Maintenance uses a 2-of-3 quorum, Reimbursements use a finance approver, and Emergency uses a guardian veto. Treasury handles milestone claims, approved payouts, emergency access to the protected floor, and pro-rata refunds to donors."
       className="diagram-stage"
     >
       <div className="diagram-inputs">

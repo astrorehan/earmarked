@@ -24,12 +24,12 @@ func Render(path string) string {
 		if err == nil && page > 0 {
 			return renderDirectory(height, page)
 		}
-		return "# Shared Budget\n\nDirectory page not found."
+		return "# Earmarked\n\nDirectory page not found."
 	}
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	p := findProgram(id)
 	if err != nil || p == nil {
-		return "# Shared Budget\n\nProgram not found."
+		return "# Earmarked\n\nProgram not found."
 	}
 	switch len(parts) {
 	case 1:
@@ -56,16 +56,16 @@ func Render(path string) string {
 		case "earmark":
 			page, err := strconv.Atoi(parts[3])
 			if err != nil || page <= 0 {
-				return "# Shared Budget\n\nEarmark donor page not found."
+				return "# Earmarked\n\nEarmark donor page not found."
 			}
 			return renderEarmark(p, parts[2], page, height)
 		}
 	}
-	return "# Shared Budget\n\nUse a program, item, period, donor, earmark, or spending check link."
+	return "# Earmarked\n\nUse a program, item, period, donor, earmark, or spending check link."
 }
 
 func renderDirectory(height int64, page int) string {
-	header := "# Shared Budget\n\n**Total value locked (ugnot)** " + budget.FormatUGNOT(assetOutstanding(budget.Denom)) +
+	header := "# Earmarked\n\n**Total value locked (ugnot)** " + budget.FormatUGNOT(assetOutstanding(budget.Denom)) +
 		" · **Programs** " + budget.FormatInt(latestProgramID) +
 		"\n\n" + txLink("Create a program", "CreateProgram") + "\n\n## Program Directory\n\n"
 	if latestProgramID == 0 {
@@ -573,7 +573,7 @@ func guardResult(amount, room int64) string {
 func renderPeriod(p *program, rawPeriod string, height int64) string {
 	period, err := strconv.ParseInt(rawPeriod, 10, 64)
 	if err != nil || period < 0 || period > p.periodAt(height) || p.status == Draft || p.status == Canceled {
-		return "# Shared Budget\n\nPeriod not found."
+		return "# Earmarked\n\nPeriod not found."
 	}
 	header := "# Period " + number(period) + "\n\n[Back to program](" + programURL(p.id) + ")\n\n"
 	if p.pruned {
@@ -591,15 +591,15 @@ func renderPeriod(p *program, rawPeriod string, height int64) string {
 func renderItem(p *program, lane, rawID string, height int64) string {
 	rule := p.findRule(lane)
 	if rule == nil {
-		return "# Shared Budget\n\nPolicy lane not found."
+		return "# Earmarked\n\nPolicy lane not found."
 	}
 	if p.pruned {
-		return "# Shared Budget\n\nReservation records were pruned. [View program summary](" + programURL(p.id) + ")."
+		return "# Earmarked\n\nReservation records were pruned. [View program summary](" + programURL(p.id) + ")."
 	}
 	id, err := strconv.ParseInt(rawID, 10, 64)
 	item := rule.item(id)
 	if err != nil || item == nil {
-		return "# Shared Budget\n\nReservation not found."
+		return "# Earmarked\n\nReservation not found."
 	}
 	view := item.view(lane, height)
 	policyURL := budget.PolicyLaneURL(rule.path, p.id, lane) + "/" + number(id)
@@ -626,7 +626,7 @@ func renderItem(p *program, lane, rawID string, height int64) string {
 
 func renderRefund(p *program) string {
 	return "# Refunds\n\n[Back to program](" + programURL(p.id) + ")\n\n" +
-		"Refunds in treasury v5 are redeemed pro rata per bucket using `Redeem`.\n"
+		"Each donor redeems a pro-rata share of every bucket they funded with `Redeem`.\n"
 }
 
 func itemAction(programID int64, item ReservationView) string {
@@ -650,8 +650,12 @@ func formatBps(bps int64) string {
 	return number(whole) + "." + number(frac) + "%"
 }
 
+// isValidAddress accepts what budget.RequireAddress accepts without panicking:
+// a 40-byte lowercase bech32 "g1" address. Render must never call revive(),
+// which gno.land only enables inside tests.
 func isValidAddress(addr address) bool {
-	return revive(func() { budget.RequireAddress(addr) }) == nil
+	s := string(addr)
+	return len(s) == 40 && strings.HasPrefix(s, "g1") && strings.ToLower(s) == s && addr.IsValid()
 }
 
 func programTitle(p *program) string {

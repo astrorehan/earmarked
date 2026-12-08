@@ -484,8 +484,9 @@ export function Sandbox({ intro = true }: { intro?: boolean }) {
 
       <section className="dashboard-panel sandbox-events" id="activity" aria-labelledby="sandbox-log">
         <div className="dashboard-heading"><h2 id="sandbox-log">Event log</h2></div>
-        {/* The list scrolls inside this box so its timeline line and dots stay whole at the edge. */}
-        <div className="sandbox-log">
+        {/* The list scrolls inside this box so its timeline line and dots stay whole at the edge. It takes focus so
+            keyboard users can scroll it, and is a group so the section stays the only "Event log" region. */}
+        <div className="sandbox-log" tabIndex={0} role="group" aria-labelledby="sandbox-log">
           <ol className="history-list" reversed>
             {state.events.slice().reverse().map((event, index) => (
               <li className="sandbox-event history-transaction" data-blocked={event.blocked || undefined} key={state.events.length - index}>

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ProgramDialog } from '../components/treasury/details'
+import { isDepositExitWindowReturnRestricted } from '../components/treasury/deposit-addresses'
+import { PolicyDialog, ProgramDialog } from '../components/treasury/details'
 import { NewRequestDialog, requestOptions } from '../components/treasury/new-request'
 import { RolePreview } from '../components/treasury/role-preview'
 import type { Team } from '../components/treasury/workspace'
@@ -421,8 +422,8 @@ test('sponsor transfer builders validate release 5 and addresses, and ProgramDia
   const v4Program: Program = { ...program, release: '4' }
 
   assert.equal(V5_TREASURY_ADDRESS, realmAddress(realms('5').treasury))
-  assert.throws(() => proposeSponsorTransfer(v4Program), /v5 fund/)
-  assert.throws(() => acceptSponsorTransfer(v4Program), /v5 fund/)
+  assert.throws(() => proposeSponsorTransfer(v4Program), /v5 or newer fund/)
+  assert.throws(() => acceptSponsorTransfer(v4Program), /v5 or newer fund/)
   assert.throws(() => acceptSponsorTransfer({ ...program, pendingSponsor: undefined }), /No treasurer transfer is pending/)
   assert.throws(() => prepare(proposeSponsorTransfer(program), { nextSponsor: sponsor }), /different address/)
   assert.throws(() => prepare(proposeSponsorTransfer(program), { nextSponsor: V5_TREASURY_ADDRESS }), /outside the treasury/)
@@ -476,4 +477,45 @@ test('sponsor transfer builders validate release 5 and addresses, and ProgramDia
   }))
   assert.match(pendingMarkup, /Accept treasurer role/)
   assert.doesNotMatch(pendingMarkup, /Transfer treasurer role/)
+})
+
+test('PolicyDialog gates open_grants PruneClosed on zero unpaid claims and active reservations, and deposit exit-window guard restricts return to refundTo', () => {
+  const v6 = realms('6')
+  const openGrantsPolicy = makePolicy('grants', v6.openGrants, { pendingCapsETA: '500' })
+  const closedV6: Program = {
+    ...makeV5Program([openGrantsPolicy], { status: 'closed', unpaidClaims: '0', activeReservations: '0' }),
+    release: '6',
+  }
+
+  const renderPolicy = (program: Program) =>
+    renderToStaticMarkup(createElement(PolicyDialog, {
+      program,
+      height: '120',
+      lane: 'grants',
+      address: sponsor,
+      onAction: () => {},
+      onClose: () => {},
+      revision: 0,
+    }))
+
+  assert.match(renderPolicy(closedV6), /Clear open grants records/)
+  assert.doesNotMatch(renderPolicy({ ...closedV6, unpaidClaims: '1' }), /Clear open grants records/)
+  assert.doesNotMatch(renderPolicy({ ...closedV6, activeReservations: '1' }), /Clear open grants records/)
+  assert.doesNotMatch(renderPolicy({ ...closedV6, status: 'active' }), /Clear open grants records/)
+
+  // Deposit exit-window restriction helper mirrors deposit.Return
+  const activeV6: Program = { ...closedV6, status: 'active' }
+  assert.equal(isDepositExitWindowReturnRestricted(activeV6, 'grants'), true)
+  assert.equal(isDepositExitWindowReturnRestricted(activeV6, ''), false)
+  assert.equal(isDepositExitWindowReturnRestricted(closedV6, 'grants'), false)
+  const retiredPolicy = { ...openGrantsPolicy, retired: true }
+  assert.equal(
+    isDepositExitWindowReturnRestricted({ ...activeV6, policies: { grants: retiredPolicy }, policyList: [retiredPolicy] }, 'grants'),
+    false,
+  )
+  const noPendingPolicy = { ...openGrantsPolicy, pendingCapsETA: '0' }
+  assert.equal(
+    isDepositExitWindowReturnRestricted({ ...activeV6, policies: { grants: noPendingPolicy }, policyList: [noPendingPolicy] }, 'grants'),
+    false,
+  )
 })

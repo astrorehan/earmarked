@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Reservation, Workspace } from '../lib/budget'
+import { CURRENT_RELEASE, type Reservation, type Workspace } from '../lib/budget'
 import { withAllActivity, type NextActionEntry } from '../lib/mcp/authority'
 import { callKey, keeperTasks, parseKeeperArgs } from '../lib/mcp/keeper'
 
@@ -29,7 +29,7 @@ const entry = (overrides: Partial<NextActionEntry>): NextActionEntry => ({
 test('keeper args accept several funds and the run flags', () => {
   assert.deepEqual(parseKeeperArgs(['--fund', '2', '--fund', '3,4', '--broadcast', '--watch', '60']), {
     funds: ['2', '3', '4'],
-    release: '5',
+    release: CURRENT_RELEASE,
     broadcast: true,
     watchSeconds: 60,
   })

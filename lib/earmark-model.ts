@@ -1077,7 +1077,7 @@ export function reviewEscalation(
       : approveFull(withVote, 'escalation', id)
   }
 
-  // Tier 3: finance officer AND reviewer quorum.
+  // Tier 3: finance approver AND reviewer quorum.
   let updated = { ...item, votes: { ...item.votes } }
   if (actor === config.financeOfficer) {
     requireRule(!updated.financeVote, 'Finance has already voted on this request.')
@@ -1097,7 +1097,7 @@ export function reviewEscalation(
     return withVote
   }
 
-  requireRule(config.reviewers.includes(actor), 'Only the finance officer or an assigned reviewer can vote on tier 3 requests.')
+  requireRule(config.reviewers.includes(actor), 'Only the finance approver or an assigned reviewer can vote on tier 3 requests.')
   requireRule(!updated.votes[actor], 'This reviewer has already voted.')
   updated.votes[actor] = approve ? 'approved' : 'rejected'
 

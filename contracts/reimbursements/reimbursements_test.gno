@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6"
 )
 
 const proof = "29b3d9914b5af7272b4a89af0a9427ff6dc8ee75cf28739414fc2a46372fd38f"
@@ -46,7 +46,7 @@ func TestExpenseDualControlAndRoleRotation(cur realm, t *testing.T) {
 		t.Fatalf("unexpected expense: %+v", expense)
 	}
 	path := number(programID) + "/" + lane
-	renderHas(t, Render(path), "Expense clerk", "Finance officer", "$help&func=SubmitExpense", "$help&func=RotateRoles")
+	renderHas(t, Render(path), "Submitter", "Finance approver", "$help&func=SubmitExpense", "$help&func=RotateRoles")
 	renderHas(t, Render(path+"/1"), "$help&func=Decide", "$help&func=DecidePartial", "$help&func=CancelExpense")
 	wantAbort(t, revive(func() { Decide(cross(cur), programID, lane, item, expense.Evidence, true) }), "only the finance officer can decide")
 	wantAbort(t, revive(func() { RotateRoles(cross(cur), programID, lane, newClerk, newFinance) }),
@@ -56,7 +56,7 @@ func TestExpenseDualControlAndRoleRotation(cur realm, t *testing.T) {
 	RotateRoles(cross(cur), programID, lane, newClerk, recipient)
 	testing.SetOriginCaller(recipient)
 	wantAbort(t, revive(func() { Decide(cross(cur), programID, lane, item, expense.Evidence, true) }), "finance officer cannot be the recipient")
-	renderHas(t, Render(path+"/1"), "current finance officer is the recipient")
+	renderHas(t, Render(path+"/1"), "current finance approver is this expense's recipient")
 	testing.SetOriginCaller(sponsor)
 	wantAbort(t, revive(func() { RotateRoles(cross(cur), programID, lane, newClerk, newClerk) }), "expense clerk and finance officer must be distinct")
 	RotateRoles(cross(cur), programID, lane, newClerk, newFinance)
@@ -100,7 +100,7 @@ func TestExpenseDecisionBindsOriginalClerkAndPartial(cur realm, t *testing.T) {
 	finance, recipient := chain.PackageAddress("finance"), chain.PackageAddress("recipient")
 	nextClerk, nextFinance := chain.PackageAddress("next-clerk"), chain.PackageAddress("next-finance")
 	id := configureReimbursementLane(cur, sponsor, lane, clerk.Address(), finance)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 500}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -138,7 +138,7 @@ func TestExpenseDecisionBindsOriginalClerkAndPartial(cur realm, t *testing.T) {
 		}
 		page := Render(path)
 		if !strings.Contains(page, "**Submitted by** "+string(clerk.Address())) ||
-			!strings.Contains(page, "current finance officer is the "+conflict.role) ||
+			!strings.Contains(page, "current finance approver is this expense's "+conflictLabel(conflict.role)) ||
 			strings.Contains(page, "$help&func=Decide") || !strings.Contains(page, "$help&func=CancelExpense") {
 			t.Fatalf("unexpected expense page with a conflicted finance officer:\n%s", page)
 		}

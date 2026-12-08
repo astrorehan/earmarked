@@ -4,7 +4,7 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { findPolicy, isExitWindowOpen, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
+import { findPolicy, hasEarmarks, isExitWindowOpen, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Dialog } from './dialog'
 import type { Team } from './workspace'
@@ -37,7 +37,7 @@ export function requestOptions(
         ? 'This team is retired'
         : policy.frozen
           ? 'This team is frozen'
-          : program.release === '5' && isExitWindowOpen(policy, program.status)
+          : hasEarmarks(program.release) && isExitWindowOpen(policy, program.status)
             ? 'This team is paused while a limit change is queued'
             : team.kind === 'custom'
               ? 'Takes requests through its own rules on Onyx'
@@ -46,7 +46,13 @@ export function requestOptions(
                 : max === 0n
                   ? 'Nothing left to ask for this period'
                   : undefined
-    return { team, details, max, yours: Boolean(signer && details?.submitter === signer), closed }
+    return {
+      team,
+      details,
+      max,
+      yours: Boolean(signer && (team.kind === 'open_grants' || details?.submitter === signer)),
+      closed,
+    }
   })
 }
 
@@ -69,10 +75,16 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
   const unit = programAssetUnit(program)
   const ready = readyOptions(options)
   const isRequester = options.some((option) => option.yours)
+  const allOpenGrants = options.length > 0 && options.every((option) => option.team.kind === 'open_grants')
+  const hasOpenGrants = options.some((option) => option.team.kind === 'open_grants')
   return (
     <Dialog title="New request" onClose={onClose}>
       <p className="request-intro muted">
-        Pick the team that pays. Each team has one requester, and Onyx only takes a request from that wallet.
+        {allOpenGrants
+          ? 'Pick the team to apply to. Anyone with a wallet can submit an application.'
+          : hasOpenGrants
+            ? 'Pick the team that pays. Open grants teams take applications from any wallet; other teams only accept requests from their requester.'
+            : 'Pick the team that pays. Each team has one requester, and Onyx only takes a request from that wallet.'}
       </p>
       <ul className="request-teams" aria-label="Teams">
         {options.map((option) => {
@@ -92,7 +104,11 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
                   </>
                 )}
               </span>
-              {details?.submitter && (
+              {team.kind === 'open_grants' ? (
+                <span className="request-team-who">
+                  {yours ? <span className="dash-yours">Anyone can apply</span> : <span>Anyone can apply</span>}
+                </span>
+              ) : details?.submitter && (
                 <span className="request-team-who">
                   <Avatar address={details.submitter} size={22} />
                   {yours
@@ -118,7 +134,15 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
       </ul>
       {!signer ? (
         <div className="request-connect">
-          <p>{connected ? 'Switch your wallet to Onyx to ask for money.' : 'Connect the requester’s wallet to ask for money.'}</p>
+          <p>
+            {connected
+              ? 'Switch your wallet to Onyx to ask for money.'
+              : allOpenGrants
+                ? 'Connect your wallet to apply for a grant.'
+                : hasOpenGrants
+                  ? 'Connect your wallet to apply or request money.'
+                  : 'Connect the requester’s wallet to ask for money.'}
+          </p>
           <button type="button" className="button button-small" onClick={onConnect}>
             <BrandImage brand="adena" size={17} /> {connected ? 'Switch to Onyx' : 'Connect Adena'}
           </button>

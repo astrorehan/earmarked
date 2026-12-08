@@ -18,7 +18,7 @@ export const RECORDED_LANES = {
     item: DEMO.reimbursementItemCap,
     period: DEMO.reimbursementPeriodCap,
     used: DEMO.reimbursements,
-    submitter: 'Expense clerk',
+    submitter: 'Submitter',
     request: 'reimbursement',
   },
 } as const

@@ -22,12 +22,12 @@ const TRAILS: Record<Lane, { title: string; intro: string; receipts: Receipt[] }
       {
         hash: DEMO.reserveTx,
         label: 'Inspect the expense reservation',
-        description: 'The expense clerk submitted the bill and reserved the funds.',
+        description: 'The submitter filed the reimbursement request and reserved the funds.',
       },
       {
         hash: DEMO.expenseDecisionTx,
         label: 'Inspect the finance approval',
-        description: 'The finance officer approved the expense, making the funds claimable.',
+        description: 'The finance approver approved the request, making the funds claimable.',
       },
       {
         hash: DEMO.expensePayoutTx,
@@ -233,10 +233,10 @@ function RecordedWorkbench({ initial, onInspect }: {
         <div className="check-panel check-controls">
           <div className="check-panel-head">
             <p className="label-mono">01 · Propose a request</p>
-            <h2>Test an expense against this block</h2>
+            <h2>Test a request against this recorded block</h2>
             <p className="check-panel-sub">
-              Starts at 200,000 ugnot: it fits the Reimbursements team’s limits, but only 100,000 ugnot was free in the
-              shared pool, so the treasury refuses it. Nothing is sent anywhere.
+              Starts at 0.20 GNOT (200,000 ugnot): it fits Reimbursements’ caps, but only 0.10 GNOT (100,000 ugnot)
+              was free in the shared pool, so the chain refuses it. Nothing is sent anywhere.
             </p>
           </div>
 

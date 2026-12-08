@@ -12,6 +12,7 @@
 // Environment (only needed to simulate or broadcast):
 //   EARMARKED_AGENT_KEY            gnokey key name, for example earmarked-keeper
 //   EARMARKED_AGENT_PASSWORD_FILE  file holding that key's password
+//   EARMARKED_AGENT_MASTER         master key, when EARMARKED_AGENT_KEY is a gnokey session key
 //   EARMARKED_GNOKEY_BIN           gnokey binary (default: gnokey on PATH)
 //   EARMARKED_GNOKEY_HOME          gnokey home, if not the default
 

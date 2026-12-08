@@ -2,10 +2,18 @@
 // route to each one: which realm every call runs on, who makes it, and the Onyx transactions that recorded it.
 // Inline text uses the same Markdown subset as the reader (`code`, **bold**). Function names follow contracts/.
 import { DEMO, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
-import { LIVE_CHECKS, LIVE_CHECKS_V5, RECORDED, type RecordedTx } from './evidence'
+import { LIVE_CHECKS, LIVE_CHECKS_V6, RECORDED, type RecordedTx } from './evidence'
 
 /** Where a call runs. `policies` stands for each policy realm of the program in turn. */
-export type Realm = 'treasury' | 'maintenance' | 'reimbursements' | 'optimistic' | 'budget' | 'policies'
+export type Realm =
+  | 'treasury'
+  | 'maintenance'
+  | 'reimbursements'
+  | 'optimistic'
+  | 'open_grants'
+  | 'deposit'
+  | 'budget'
+  | 'policies'
 
 /** Who or what sits at either end of the rail. */
 export type Party = 'signer' | 'committee' | 'anyone' | 'sponsor' | 'recipient' | 'pool' | 'answer' | 'blocked'
@@ -154,21 +162,21 @@ const reimbursements: Flow = {
   spec: 'reimbursements-dual-control',
   practice: SANDBOX,
   roles: [
-    { id: 'clerk', label: 'Clerk', sub: 'submits · cancels before a decision' },
-    { id: 'finance', label: 'Finance officer', sub: 'decides full or partial · never recipient or clerk' },
+    { id: 'submitter', label: 'Submitter', sub: 'submits · cancels before a decision' },
+    { id: 'finance', label: 'Finance approver', sub: 'decides full or partial · never recipient or submitter' },
     { id: 'recipient', label: 'Recipient', sub: 'withdraws the claim' },
     { id: 'anyone', label: 'Anyone', sub: 'expires overdue holds' },
   ],
   outcomes: [
-    { id: 'paid', label: 'Officer approves', sub: 'Recipient withdraws' },
-    { id: 'partial', label: 'Officer approves less', sub: 'Difference returns at once (v5)' },
-    { id: 'rejected', label: 'Officer rejects', sub: 'Funds return to the pool' },
-    { id: 'canceled', label: 'Clerk cancels', sub: 'Before any decision' },
+    { id: 'paid', label: 'Approver approves', sub: 'Recipient withdraws' },
+    { id: 'partial', label: 'Approver approves less', sub: 'Difference returns at once' },
+    { id: 'rejected', label: 'Approver rejects', sub: 'Funds return to the pool' },
+    { id: 'canceled', label: 'Submitter cancels', sub: 'Before any decision' },
     { id: 'expired', label: 'No decision in time', sub: 'Anyone expires the hold', warn: true },
   ],
   routes: {
     paid: {
-      from: { party: 'signer', text: 'Clerk files an expense' },
+      from: { party: 'signer', text: 'Submitter files an expense' },
       to: { party: 'recipient', text: 'Recipient withdraws the payout' },
       hops: [
         { realm: 'reimbursements', label: 'SubmitExpense()' },
@@ -177,21 +185,21 @@ const reimbursements: Flow = {
         { realm: 'treasury', label: 'Withdraw()' },
       ],
       tone: 'ok',
-      tags: [{ text: 'Two people, two keys', tone: 'accent' }, { text: 'Officer ≠ recipient' }, { text: 'One decision per expense' }],
+      tags: [{ text: 'Two people, two keys', tone: 'accent' }, { text: 'Approver ≠ recipient' }, { text: 'One decision per expense' }],
       steps: [
-        { actor: 'Clerk', text: 'calls `SubmitExpense`, and the policy realm reserves the amount with `treasury.Reserve`.' },
-        { actor: 'Finance officer', text: 'checks the receipt against its commitment and approves with `Decide`. The realm calls `treasury.Approve`.' },
+        { actor: 'Submitter', text: 'calls `SubmitExpense`, and the policy realm reserves the amount with `treasury.Reserve`.' },
+        { actor: 'Finance approver', text: 'checks the receipt against its commitment and approves with `Decide`. The realm calls `treasury.Approve`.' },
         { actor: 'Recipient', text: 'withdraws with `treasury.Withdraw`.' },
       ],
       note: 'Recorded on Onyx: v3 Program #1 reserved, approved and paid a 300,000 ugnot expense in three consecutive blocks.',
-      actors: ['clerk', 'finance', 'recipient'],
+      actors: ['submitter', 'finance', 'recipient'],
       evidence: {
         label: 'v3 Program #1',
         links: receipts([RECORDED.liveExpenseHold, RECORDED.liveExpenseApprove, RECORDED.liveExpenseWithdraw]),
       },
     },
     partial: {
-      from: { party: 'signer', text: 'Clerk files an expense' },
+      from: { party: 'signer', text: 'Submitter files an expense' },
       to: { party: 'recipient', text: 'Partial claim paid, rest released' },
       hops: [
         { realm: 'reimbursements', label: 'SubmitExpense()' },
@@ -202,16 +210,16 @@ const reimbursements: Flow = {
       tone: 'ok',
       tags: [{ text: 'Mandatory note', tone: 'accent' }, { text: 'Earmark spent first' }, { text: 'Period budget drops at once' }],
       steps: [
-        { actor: 'Clerk', text: 'files an expense with `SubmitExpense`; `treasury.Reserve` draws from the lane’s earmark bucket first and then general.' },
-        { actor: 'Finance officer', text: 'calls `DecidePartial` with a smaller amount and a mandatory reason. The realm calls `treasury.ApprovePartial`, returning the difference to its originating bucket and period budget immediately.' },
+        { actor: 'Submitter', text: 'files an expense with `SubmitExpense`; `treasury.Reserve` draws from the lane’s earmark bucket first and then general.' },
+        { actor: 'Finance approver', text: 'calls `DecidePartial` with a smaller amount and a mandatory reason. The realm calls `treasury.ApprovePartial`, returning the difference to its originating bucket and period budget immediately.' },
         { actor: 'Recipient', text: 'withdraws the approved amount with `treasury.Withdraw`.' },
       ],
-      note: 'Release 5 records both `Requested` and the approved `Amount` alongside the officer’s note. Recorded on Onyx: v5 Program #1 approved 200,000 of a 250,000 ugnot expense and returned 50,000 ugnot to the reimbursements earmark.',
-      actors: ['clerk', 'finance', 'recipient'],
-      evidence: { label: 'v5 Program #1', links: receipts(RECORDED.v5DecidePartial) },
+      note: 'Both `Requested` and the approved `Amount` are recorded alongside the approver’s note. Recorded on Onyx: v6 Fund #1 approved 200,000 of a 250,000 ugnot expense and returned 50,000 ugnot to the reimbursements earmark.',
+      actors: ['submitter', 'finance', 'recipient'],
+      evidence: { label: 'v6 Fund #1', links: receipts(RECORDED.v6DecidePartial) },
     },
     rejected: {
-      from: { party: 'signer', text: 'Clerk files an expense' },
+      from: { party: 'signer', text: 'Submitter files an expense' },
       to: { party: 'pool', text: 'Funds return to the pool' },
       hops: [
         { realm: 'reimbursements', label: 'SubmitExpense()' },
@@ -220,18 +228,18 @@ const reimbursements: Flow = {
         { realm: 'treasury', label: 'Reject()' },
       ],
       tone: 'ok',
-      tags: [{ text: 'Officer rejects', tone: 'accent' }, { text: 'Checked against the commitment' }, { text: 'Back to Available' }],
+      tags: [{ text: 'Approver rejects', tone: 'accent' }, { text: 'Checked against the commitment' }, { text: 'Back to Available' }],
       steps: [
-        { actor: 'Clerk', text: 'submits the expense with the digest of its receipt.' },
-        { actor: 'Finance officer', text: 'recomputes the digest from the file and nonce. If it does not match, or the expense is wrong, `Decide` rejects it and the realm calls `treasury.Reject`.' },
+        { actor: 'Submitter', text: 'submits the expense with the digest of its receipt.' },
+        { actor: 'Finance approver', text: 'recomputes the digest from the file and nonce. If it does not match, or the expense is wrong, `Decide` rejects it and the realm calls `treasury.Reject`.' },
         { actor: 'Treasury', text: 'returns the amount to Available.' },
       ],
-      note: 'Recorded on Onyx with the v2 suite: the officer checked a synthetic proof file in the browser, then rejected the expense.',
-      actors: ['clerk', 'finance'],
+      note: 'Recorded on Onyx with the v2 suite: the finance approver checked a synthetic proof file in the browser, then rejected the expense.',
+      actors: ['submitter', 'finance'],
       evidence: { label: 'v2 Program #3', links: receipts([RECORDED.financeReject]) },
     },
     canceled: {
-      from: { party: 'signer', text: 'Clerk files an expense' },
+      from: { party: 'signer', text: 'Submitter files an expense' },
       to: { party: 'pool', text: 'Canceled before a decision' },
       hops: [
         { realm: 'reimbursements', label: 'SubmitExpense()' },
@@ -240,17 +248,17 @@ const reimbursements: Flow = {
         { realm: 'treasury', label: 'Cancel()' },
       ],
       tone: 'ok',
-      tags: [{ text: 'Clerk takes it back', tone: 'accent' }, { text: 'Only before a decision' }, { text: 'Back to Available' }],
+      tags: [{ text: 'Submitter takes it back', tone: 'accent' }, { text: 'Only before a decision' }, { text: 'Back to Available' }],
       steps: [
-        { actor: 'Clerk', text: 'submits, then finds a mistake in the expense.' },
-        { actor: 'Clerk', text: 'calls `CancelExpense` before the officer decides, and the realm calls `treasury.Cancel`.' },
+        { actor: 'Submitter', text: 'submits, then finds a mistake in the expense.' },
+        { actor: 'Submitter', text: 'calls `CancelExpense` before the finance approver decides, and the realm calls `treasury.Cancel`.' },
         { actor: 'Treasury', text: 'returns the amount to Available and the lane’s period budget to its period.' },
       ],
-      note: 'Once the officer has decided, the expense can no longer be canceled.',
-      actors: ['clerk'],
+      note: 'Once the finance approver has decided, the expense can no longer be canceled.',
+      actors: ['submitter'],
     },
     expired: {
-      from: { party: 'signer', text: 'Clerk files an expense' },
+      from: { party: 'signer', text: 'Submitter files an expense' },
       to: { party: 'pool', text: 'Expired at the deadline' },
       hops: [
         { realm: 'reimbursements', label: 'SubmitExpense()' },
@@ -260,12 +268,200 @@ const reimbursements: Flow = {
       tone: 'warn',
       tags: [{ text: 'Deadline passed', tone: 'warn' }, { text: 'Expire: anyone' }],
       steps: [
-        { actor: 'Clerk', text: 'submits; the hold gets its deadline block.' },
-        { actor: 'Finance officer', text: 'does not decide before that block.' },
+        { actor: 'Submitter', text: 'submits; the hold gets its deadline block.' },
+        { actor: 'Finance approver', text: 'does not decide before that block.' },
         { actor: 'Anyone', text: 'calls `treasury.Expire`, and the amount returns to Available.' },
       ],
-      note: 'An absent officer cannot keep money reserved past the deadline.',
-      actors: ['clerk', 'finance', 'anyone'],
+      note: 'An absent finance approver cannot keep money reserved past the deadline.',
+      actors: ['submitter', 'finance', 'anyone'],
+    },
+  },
+}
+
+const openGrants: Flow = {
+  id: 'open-grants',
+  title: 'Open grants',
+  realm: 'open_grants',
+  spec: 'open-grants',
+  practice: { text: 'Open v6 Fund #4', href: programURL('6', '4') },
+  roles: [
+    { id: 'applicant', label: 'Applicant (anyone)', sub: 'applies for themselves · 1 open at a time' },
+    { id: 'reviewers', label: 'Committee', sub: '1 to 7 reviewers · M of N decides' },
+    { id: 'anyone', label: 'Anyone', sub: 'expires · resolves deadlocks' },
+  ],
+  outcomes: [
+    { id: 'approved', label: 'Committee approves', sub: 'Applicant withdraws full grant' },
+    { id: 'partial', label: 'Partial quorum', sub: 'Smallest agreed amount paid' },
+    { id: 'rejected', label: 'Committee rejects', sub: 'Hold released, slot freed' },
+    { id: 'deadlock', label: 'Vote deadlocks', sub: 'Anyone releases the hold', warn: true },
+  ],
+  routes: {
+    approved: {
+      from: { party: 'anyone', text: 'Any address applies for a grant' },
+      to: { party: 'recipient', text: 'Applicant withdraws the grant' },
+      hops: [
+        { realm: 'open_grants', label: 'Apply()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'open_grants', label: 'Approve() × M' },
+        { realm: 'treasury', label: 'Withdraw()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Release 6 · open to all', tone: 'accent' }, { text: '1 open per address' }, { text: 'Lane maxOpen cap' }],
+      steps: [
+        { actor: 'Applicant', text: 'calls `Apply` with an amount, hold length (within both the fund’s and lane’s max hold), proof digest and memo. The caller is both applicant and payee; `treasury.Reserve` holds the funds.' },
+        { actor: 'Committee', text: 'reviewers verify the evidence and call `Approve`. A reviewer who applied cannot vote on their own application. Once approvals reach quorum, `treasury.Approve` opens the claim.' },
+        { actor: 'Applicant', text: 'calls `treasury.Withdraw` to collect the grant.' },
+      ],
+      note: 'Release 6 (`open_grants/v6`) lets anyone apply without being pre-registered as a submitter, while `maxOpen` and one-open-per-address keep the review queue bounded.',
+      actors: ['applicant', 'reviewers'],
+    },
+    partial: {
+      from: { party: 'anyone', text: 'Applicant requests a grant' },
+      to: { party: 'recipient', text: 'Smallest agreed amount paid' },
+      hops: [
+        { realm: 'open_grants', label: 'Apply()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'open_grants', label: 'ApprovePartial() × M' },
+        { realm: 'treasury', label: 'Withdraw()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Smallest agreed amount', tone: 'accent' }, { text: 'Mandatory reason' }, { text: 'Rest returns at once' }],
+      steps: [
+        { actor: 'Applicant', text: 'calls `Apply` and `treasury.Reserve` holds the requested amount.' },
+        { actor: 'Committee', text: 'reviewers vote with `Approve` (full) or `ApprovePartial` (smaller amount with a reason). When quorum is reached, the realm calls `treasury.ApprovePartial` for the smallest amount approved by any quorum voter, returning the difference immediately.' },
+        { actor: 'Applicant', text: 'withdraws the settled amount with `treasury.Withdraw`.' },
+      ],
+      note: 'Every approving reviewer’s amount and reason is stored on-chain, and settling at the smallest agreed amount ensures nobody is outvoted into spending more than they signed for. Recorded on Onyx: v6 Fund #4 granted 50,000 of a 60,000 ugnot `docs` application and paid the applicant.',
+      actors: ['applicant', 'reviewers'],
+      evidence: { label: 'v6 Fund #4', links: receipts(RECORDED.v6GrantsPartial) },
+    },
+    rejected: {
+      from: { party: 'anyone', text: 'Applicant files an application' },
+      to: { party: 'pool', text: 'Hold returns, slot opens' },
+      hops: [
+        { realm: 'open_grants', label: 'Apply()' },
+        { realm: 'treasury', label: 'Reserve()' },
+        { realm: 'open_grants', label: 'Reject() × M' },
+        { realm: 'treasury', label: 'Reject()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Optional reason', tone: 'accent' }, { text: 'Back to Available' }, { text: 'Applicant may re-apply' }],
+      steps: [
+        { actor: 'Applicant', text: 'submits an application with `Apply`.' },
+        { actor: 'Committee', text: 'reviewers call `Reject` with an optional reason. Once rejections reach quorum, the realm calls `treasury.Reject` and frees the applicant’s open slot.' },
+        { actor: 'Treasury', text: 'returns the reserved amount to Available and restores the lane’s period budget.' },
+      ],
+      note: 'Applicants can also withdraw their own application with `CancelApplication` before the first committee vote.',
+      actors: ['applicant', 'reviewers'],
+    },
+    deadlock: {
+      from: { party: 'anyone', text: 'Committee vote splits' },
+      to: { party: 'pool', text: 'Released before deadline' },
+      hops: [
+        { realm: 'open_grants', label: 'Apply()' },
+        { realm: 'open_grants', label: 'ResolveDeadlock()' },
+        { realm: 'treasury', label: 'Reject()' },
+      ],
+      tone: 'warn',
+      tags: [{ text: 'ResolveDeadlock: anyone', tone: 'warn' }, { text: 'Frees queue slot' }],
+      steps: [
+        { actor: 'Committee', text: 'votes split so neither approval nor rejection can reach quorum (including after a reviewer rotation).' },
+        { actor: 'Anyone', text: 'calls `ResolveDeadlock` to reject the deadlocked hold before its deadline.' },
+        { actor: 'Treasury', text: 'returns the funds to Available and opens the lane’s queue slot.' },
+      ],
+      note: 'Just like `maintenance`, a split or stalled committee can never trap funds or clog `maxOpen` slots.',
+      actors: ['applicant', 'reviewers', 'anyone'],
+    },
+  },
+}
+
+const depositFlow: Flow = {
+  id: 'deposit',
+  title: 'Deposit addresses',
+  realm: 'deposit',
+  spec: 'deposit-addresses',
+  practice: { text: 'Open treasury', href: '/treasury' },
+  roles: [
+    { id: 'donor', label: 'Donor or DAO', sub: 'plain bank send · no contract call' },
+    { id: 'anyone', label: 'Anyone', sub: 'sweeps · rescues · returns after close' },
+    { id: 'refund', label: 'Refund address', sub: 'receives pro-rata leftovers' },
+  ],
+  outcomes: [
+    { id: 'swept', label: 'Swept into fund', sub: 'Deposit address is donor of record' },
+    { id: 'returned', label: 'Returned at close', sub: 'Pro-rata share forwarded to refundTo' },
+    { id: 'refunded', label: 'Bucket closed', sub: 'Sweep refunds straight to refundTo', warn: true },
+    { id: 'rescued', label: 'Wrong coin sent', sub: 'Rescue forwards stray denom to refundTo', warn: true },
+  ],
+  routes: {
+    swept: {
+      from: { party: 'signer', text: 'Plain bank transfer to deposit address' },
+      to: { party: 'pool', text: 'Credited to fund or earmark' },
+      hops: [
+        { realm: 'deposit', label: 'DepositAddress()' },
+        { realm: 'deposit', label: 'Sweep()' },
+        { realm: 'treasury', label: 'FundFromBanker()' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Release 6 · cur.Sub()', tone: 'accent' }, { text: 'Native coins only' }, { text: 'Sweep: anyone' }],
+      steps: [
+        { actor: 'Donor or DAO', text: 'computes the deterministic address for `(programID, earmark, refundTo)` via `DepositAddress` (or off-chain in the app) and sends native coins with an ordinary bank transfer.' },
+        { actor: 'Anyone', text: 'calls `deposit.Sweep(programID, earmark, refundTo)`. The deposit realm acts under its `cur.Sub()` sub-address and forwards the waiting balance into `treasury.FundFromBanker`.' },
+        { actor: 'Treasury', text: 'credits the general bucket or lane earmark with the deposit sub-address as donor of record.' },
+      ],
+      note: 'Release 6 (`deposit/v6`) lets any wallet or DAO realm fund an Earmarked bucket using a plain bank transfer, without importing the treasury realm. Recorded on Onyx: a plain bank send of 200,000 ugnot to the v6 Fund #4 `docs` deposit address was swept into its earmark.',
+      actors: ['donor', 'anyone'],
+      evidence: { label: 'v6 Fund #4', links: receipts(RECORDED.v6GrantsDeposit) },
+    },
+    returned: {
+      from: { party: 'anyone', text: 'Fund closes or earmark opens exit' },
+      to: { party: 'recipient', text: 'Leftover share reaches refundTo' },
+      hops: [
+        { realm: 'deposit', label: 'Return()' },
+        { realm: 'treasury', label: 'Redeem()' },
+        { realm: 'deposit', label: 'Send to refundTo' },
+      ],
+      tone: 'ok',
+      tags: [{ text: 'Return: anyone at close', tone: 'accent' }, { text: 'Pro-rata share' }, { text: 'Forwarded to refundTo' }],
+      steps: [
+        { actor: 'Anyone', text: 'calls `deposit.Return(programID, earmark, refundTo)` once the fund closes or the lane retires (during a cap-change exit window, only `refundTo` may trigger an early exit).' },
+        { actor: 'Deposit realm', text: 'calls `treasury.Redeem` as the deposit sub-address and immediately forwards the redeemed coins to `refundTo`.' },
+        { actor: 'Refund address', text: 'receives the exact pro-rata share without ever needing a key for the sub-address.' },
+      ],
+      note: 'Because `refundTo` is baked into the deposit address’s `cur.Sub()` path, nobody can redirect refunds to another address. Recorded on Onyx: in v6 Fund #1, a 50,000 ugnot bank send to the `emergency` deposit address was swept and returned after close to the donor’s refund address.',
+      actors: ['anyone', 'refund'],
+      evidence: { label: 'v6 Fund #1', links: receipts([...RECORDED.v6DepositSweep, RECORDED.v6DepositReturn]) },
+    },
+    refunded: {
+      from: { party: 'signer', text: 'Coins arrive after bucket stops taking deposits' },
+      to: { party: 'recipient', text: 'Sweep returns coins to refundTo' },
+      hops: [
+        { realm: 'deposit', label: 'Sweep()' },
+        { realm: 'deposit', label: 'Send to refundTo' },
+      ],
+      tone: 'warn',
+      tags: [{ text: 'Safe late transfer', tone: 'warn' }, { text: 'Never stranded' }],
+      steps: [
+        { actor: 'Donor or DAO', text: 'sends native coins to a deposit address after the fund stopped taking deposits or the lane retired.' },
+        { actor: 'Anyone', text: 'calls `deposit.Sweep`. Seeing that the bucket will never take deposits again, `Sweep` skips funding and sends the waiting balance straight back to `refundTo`.' },
+      ],
+      note: 'Late bank transfers can never be trapped at a deposit address. If a fund is still a draft or a team has a queued cap change, `Sweep` leaves the coins in place until deposits reopen.',
+      actors: ['donor', 'anyone', 'refund'],
+    },
+    rescued: {
+      from: { party: 'signer', text: 'Wrong native coin sent by mistake' },
+      to: { party: 'recipient', text: 'Rescue forwards it to refundTo' },
+      hops: [
+        { realm: 'deposit', label: 'Rescue(denom)' },
+        { realm: 'deposit', label: 'Send to refundTo' },
+      ],
+      tone: 'warn',
+      tags: [{ text: 'Wrong denom only', tone: 'warn' }, { text: 'Rescue: anyone' }],
+      steps: [
+        { actor: 'Donor or DAO', text: 'accidentally sends another native bank denomination (not the fund’s asset) to the deposit address.' },
+        { actor: 'Anyone', text: 'calls `deposit.Rescue(programID, earmark, refundTo, denom)` to forward the stray coins straight to `refundTo`.' },
+      ],
+      note: 'GRC20 funds do not use deposit addresses; fund GRC20 programs directly via `treasury.FundToken`.',
+      actors: ['donor', 'anyone', 'refund'],
     },
   },
 }
@@ -357,7 +553,7 @@ const agent: Flow = {
   spec: 'mcp-agent-actor',
   practice: { text: 'Connect your AI', href: '/ai' },
   roles: [
-    { id: 'agent', label: 'AI agent', sub: 'own gnokey key · local MCP server' },
+    { id: 'agent', label: 'AI agent', sub: 'gnokey or session key · local MCP' },
     { id: 'guardians', label: 'Two guardians', sub: 'either can veto in the 30-block window' },
     { id: 'keeper', label: 'Keeper (anyone)', sub: 'settles via MCP or npm run keeper' },
     { id: 'payee', label: 'Payee', sub: 'withdraws the approved claim' },
@@ -397,9 +593,9 @@ const agent: Flow = {
           text: 'calls `Settle` after the window ends through MCP or `npm run keeper`. The realm calls `treasury.Approve`, and the payee withdraws with `treasury.Withdraw`.',
         },
       ],
-      note: `Recorded on Onyx: v5 Program #2 settled a 40,000 ugnot proposal through a separate keeper, paid payee2, and left a 30,000 ugnot proposal open in block [${RECORDED.v5AgentOpen.block}](${transactionLink(RECORDED.v5AgentOpen.hash)}) for any keeper to settle.`,
+      note: `Recorded on Onyx: v6 Fund #3 settled a 40,000 ugnot proposal through a separate keeper, paid payee2, left a 30,000 ugnot proposal open in block [${RECORDED.v6AgentOpen.block}](${transactionLink(RECORDED.v6AgentOpen.hash)}) for any keeper to settle, and signed proposal #4 (20,000 ugnot) with a scoped session key in block [${RECORDED.v6AgentSession[1].block}](${transactionLink(RECORDED.v6AgentSession[1].hash)}).`,
       actors: ['agent', 'guardians', 'keeper', 'payee'],
-      evidence: { label: 'v5 Program #2', links: receipts(RECORDED.v5AgentSettled) },
+      evidence: { label: 'v6 Fund #3', links: receipts(RECORDED.v6AgentSettled) },
     },
     vetoed: {
       from: { party: 'signer', text: 'Agent proposes a spend' },
@@ -430,9 +626,9 @@ const agent: Flow = {
           text: 'releases the hold back to the `agent` earmark and restores the team period budget.',
         },
       ],
-      note: 'A veto stops a valid-looking spend that fails human review. Recorded on Onyx: guardian1 vetoed v5 Program #2 agent proposal #2 (45,000 ugnot) with "No invoice yet. Resubmit with the invoice."',
+      note: 'A veto stops a valid-looking spend that fails human review. Recorded on Onyx: guardian1 vetoed v6 Fund #3 agent proposal #2 (45,000 ugnot) with "No invoice yet. Resubmit with the invoice."',
       actors: ['agent', 'guardians'],
-      evidence: { label: 'v5 Program #2', links: receipts(RECORDED.v5AgentVetoed) },
+      evidence: { label: 'v6 Fund #3', links: receipts(RECORDED.v6AgentVetoed) },
     },
     refused: {
       from: { party: 'signer', text: 'Agent asks for more than 50,000' },
@@ -462,9 +658,9 @@ const agent: Flow = {
           text: 'refuses `Propose` inside `treasury.Reserve` with `item cap exceeded` if a buggy or compromised agent skips the check. Nothing is reserved.',
         },
       ],
-      note: 'The chain enforces every cap even when the agent ignores its own check. In v5 Program #2, a simulated 80,000 ugnot proposal failed at block 1,670,687 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
+      note: 'The chain enforces every cap even when the agent ignores its own check. In v6 Fund #3, a simulated 80,000 ugnot proposal failed at block 1,693,178 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
       actors: ['agent'],
-      evidence: { label: 'v5 Program #2', links: [{ text: 'Agent · 80,000', href: LIVE_CHECKS_V5.agentItemCap }] },
+      evidence: { label: 'v6 Fund #3', links: [{ text: 'Agent · 80,000', href: LIVE_CHECKS_V6.agentItemCap }] },
     },
   },
 }
@@ -484,7 +680,7 @@ const check: Flow = {
   outcomes: [
     { id: 'allowed', label: 'It fits', sub: 'Emergency · 150,000 ugnot' },
     { id: 'floor', label: 'Reserve floor binds', sub: 'Reimbursements · 150,000', warn: true },
-    { id: 'earmarked', label: 'Earmarked elsewhere', sub: 'Other lane holds the money (v5)', warn: true },
+    { id: 'earmarked', label: 'Earmarked elsewhere', sub: 'Other lane holds the money', warn: true },
     { id: 'shared', label: 'Shared balance binds', sub: 'Recorded v2 check · 200,000', warn: true },
   ],
   routes: {
@@ -529,9 +725,9 @@ const check: Flow = {
         { actor: 'Treasury', text: 'passes the lane’s `EarmarkRoom`, `GeneralRoom` and `ElsewhereEarmarked` to `budget.EvaluateSpend`.' },
         { actor: 'Budget', text: 'reports `earmarked_elsewhere`, and `Reserve` refuses the same request with `funds are earmarked for another lane`.' },
       ],
-      note: 'Money exists in the program, but donors restricted it to another lane. Live on Onyx: v5 Program #2 blocks 300,000 ugnot on Maintenance with `earmarked_elsewhere` while 330,000 ugnot sits in other earmarks.',
+      note: 'Money exists in the program, but donors restricted it to another lane. Live on Onyx: v6 Fund #3 blocks 300,000 ugnot on Maintenance with `earmarked_elsewhere` while 310,000 ugnot sits in other earmarks.',
       actors: ['anyone', 'treasury', 'budget', 'policy'],
-      evidence: { label: 'v5 Program #2', links: [{ text: 'Maintenance · 300,000', href: LIVE_CHECKS_V5.earmarkedElsewhere }] },
+      evidence: { label: 'v6 Fund #3', links: [{ text: 'Maintenance · 300,000', href: LIVE_CHECKS_V6.earmarkedElsewhere }] },
     },
     shared: {
       from: { party: 'anyone', text: 'Anyone asks before signing' },
@@ -556,16 +752,16 @@ const closing: Flow = {
   title: 'Close & refund',
   realm: 'treasury',
   spec: 'withdraw-close-refund',
-  practice: { text: 'Open settled v5 Program #1', href: programURL('5', '1') },
+  practice: { text: 'Open settled v6 Fund #1', href: programURL('6', '1') },
   roles: [
     { id: 'sponsor', label: 'Sponsor', sub: 'closes issuance · prunes' },
     { id: 'anyone', label: 'Anyone', sub: 'finalizes once no hold is active' },
-    { id: 'donors', label: 'Donors', sub: 'redeem pro-rata per bucket (v5)' },
+    { id: 'donors', label: 'Donors', sub: 'redeem pro-rata per bucket' },
     { id: 'recipients', label: 'Recipients', sub: 'withdraw, even after the close' },
     { id: 'policies', label: 'Policy realms', sub: 'prune their own records' },
   ],
   outcomes: [
-    { id: 'redeem', label: 'Pro-rata redeem (v5)', sub: 'Every donor claims their share' },
+    { id: 'redeem', label: 'Pro-rata redeem', sub: 'Every donor claims their share' },
     { id: 'refund', label: 'Sponsor refund (v1–v4)', sub: 'Historical refund/0 claim' },
     { id: 'claims', label: 'Approved claims', sub: 'Stay payable after the close' },
     { id: 'prune', label: 'Settled records', sub: 'Pruned for the storage deposit' },
@@ -586,9 +782,9 @@ const closing: Flow = {
         { actor: 'Anyone', text: 'calls `FinalizeClose` once no hold is active. Every bucket snapshots `refundPool` and `refundLive`.' },
         { actor: 'Donors', text: 'each call `treasury.Redeem(programID, earmark)` (`""` for general or a lane name) to collect `MulDiv(c, refundPool, refundLive)`. Earmark donors can also redeem early when a lane retires or while a cap change is queued (from queue until executed or canceled, with no open holds).' },
       ],
-      note: 'Release 5 replaces `refund/0` with per-bucket `Redeem`. Recorded on Onyx: v5 Program #1 closed and paid 100,000 ugnot to the reimbursements donor and 440,000 ugnot to the sponsor from general.',
+      note: 'Releases 5 and 6 replace `refund/0` with per-bucket `Redeem`. Recorded on Onyx: v6 Fund #1 closed, returned 50,000 ugnot from the `emergency` deposit address to the donor’s refund address, and paid 100,000 ugnot to the reimbursements donor and 440,000 ugnot to the sponsor from general.',
       actors: ['sponsor', 'anyone', 'donors'],
-      evidence: { label: 'v5 Program #1', links: receipts(RECORDED.v5Redeem) },
+      evidence: { label: 'v6 Fund #1', links: receipts(RECORDED.v6Redeem) },
     },
     refund: {
       from: { party: 'sponsor', text: 'Sponsor ends issuance' },
@@ -650,4 +846,4 @@ const closing: Flow = {
   },
 }
 
-export const FLOWS: Flow[] = [maintenance, reimbursements, emergency, agent, check, closing]
+export const FLOWS: Flow[] = [maintenance, reimbursements, openGrants, emergency, agent, depositFlow, check, closing]

@@ -2014,8 +2014,9 @@
     transform: scale(1.12);
   }
 
+  /* Steps not in focus stay readable (4.5:1 for the body text); the focused one is lit and slides in. */
   .story-step-copy {
-    opacity: 0.34;
+    opacity: 0.76;
     transform: translateX(-8px);
     transition:
       opacity 600ms var(--ease),
@@ -2228,20 +2229,22 @@
 .bento-coins-drift {
   position: absolute;
   inset: 0;
-  display: grid;
-  width: min(calc(100% - 1.75rem), 29rem);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-content: center;
-  gap: clamp(0.5rem, 1.6vw, 1rem);
+  width: min(calc(100% - 1.5rem), 29rem);
+  gap: clamp(0.55rem, 1.8vw, 1.1rem) clamp(0.5rem, 1.6vw, 1rem);
   margin-inline: auto;
   animation: drift-float 7s ease-in-out infinite;
 }
 
 .policy-coin {
   display: grid;
+  width: clamp(4.9rem, 27%, 7.8rem);
   min-width: 0;
   justify-items: center;
-  gap: 0.8rem;
+  gap: 0.45rem;
 }
 
 .coin-maintenance {
@@ -2258,11 +2261,25 @@
   --coin-rotation: 2deg;
 }
 
+.coin-operations {
+  --coin-shine: #c8d2dc;
+  --coin-edge: #566878;
+  --coin-tilt: -10deg;
+  --coin-rotation: -4deg;
+}
+
 .coin-emergency {
   --coin-shine: #a4e0d6;
   --coin-edge: #237984;
   --coin-tilt: 18deg;
   --coin-rotation: 8deg;
+}
+
+.coin-open-grants {
+  --coin-shine: #9fe0bf;
+  --coin-edge: #0d7a52;
+  --coin-tilt: 10deg;
+  --coin-rotation: 4deg;
 }
 
 .coin-rim {
@@ -2311,7 +2328,7 @@
 }
 
 .coin-icon-tile {
-  width: clamp(1.55rem, 8vw, 2.85rem);
+  width: clamp(1.35rem, 6.5vw, 2.35rem);
   height: auto;
   aspect-ratio: 1;
   border-radius: 31%;
@@ -2323,7 +2340,7 @@
 }
 
 .coin-ratio {
-  font-size: clamp(0.82rem, 3.4vw, 1.15rem);
+  font-size: clamp(0.64rem, 2.4vw, 0.88rem);
   font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1.1;

@@ -27,11 +27,13 @@ import {
   policyExplorerSuffix,
   proposeSponsorTransfer,
   pruneClosed,
+  pruneOpenGrantsClosed,
   queueAddPolicy,
   queueEscalationLimits,
   queuePolicyCaps,
   queueReserveFloor,
   queueUnfreezeLane,
+  registerFromRegistry,
   resolveDeadlock,
   retirePolicy,
   rotateEscalationRoles,
@@ -53,7 +55,9 @@ import {
   formatAmount,
   formatBlocksDuration,
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isExitWindowOpen,
   isSettleReady,
   knownPolicyKind,
@@ -170,9 +174,9 @@ export function ProgramDialog({
   const [error, setError] = useState('')
   const pending = useRef(false)
   const sponsor = address === program.sponsor && !sponsorRealm
-  const isPendingSponsor = Boolean(program.release === '5' && address && program.pendingSponsor === address)
+  const isPendingSponsor = Boolean(hasEarmarks(program.release) && address && program.pendingSponsor === address)
   const multiAsset = hasMultiAsset(program.release)
-  const v5 = program.release === '5'
+  const v5 = hasEarmarks(program.release)
   const laneRelease = hasDynamicLanes(program.release)
   const policies = programPolicies(program)
   const pendingPolicies = program.pendingPolicies ?? []
@@ -411,6 +415,11 @@ export function ProgramDialog({
           Transfer treasurer role
         </button>
       )}
+      {hasOpenFunding(program.release) && address && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(registerFromRegistry(program.release))}>
+          Register grc20reg token
+        </button>
+      )}
       <a className="quiet-link" href={explorerPath(realms(program.release).treasury, program.id)}>
         View fund on Onyx <Icon name="external" size={15} />
       </a>
@@ -430,7 +439,7 @@ export function PolicyDialog({
 }: Context & { lane: PolicyLane }) {
   const policy = findPolicy(program, lane)
   const multiAsset = hasMultiAsset(program.release)
-  const v5 = program.release === '5'
+  const v5 = hasEarmarks(program.release)
   const laneRelease = hasDynamicLanes(program.release)
   const knownKind = policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom'
   const details = useTreasuryRead<PolicyDetails>(
@@ -448,7 +457,7 @@ export function PolicyDialog({
     !policy.registered && (program.status === 'draft' || (v5 && program.status === 'active' && !policy.retired)) && sponsor
   const canSubmit = Boolean(
     policy.registered && !policy.frozen && !policy.retired && kind !== 'custom' && address && !details.loading &&
-    details.data?.submitter === address && program.status === 'active',
+    (kind === 'open_grants' || details.data?.submitter === address) && program.status === 'active',
   )
   const canReserve = evaluatePolicySpend(program, policy, 0n).maxAllowed > 0n
   const pendingCaps = multiAsset && program.status === 'active' && policy.pendingCapsETA !== undefined && policy.pendingCapsETA !== '0'
@@ -466,11 +475,20 @@ export function PolicyDialog({
   const limitsReady = pendingLimits && !limitsStale && isGovernanceReady(height, limits?.pendingETA)
   const rule = multiAsset && kind === 'maintenance'
     ? detailsData?.quorum ? `${detailsData.quorum} of ${detailsData.reviewers.length} approvers say yes` : 'Approvers vote'
-    : info.rule
+    : kind === 'open_grants' && detailsData?.quorum
+      ? `${detailsData.quorum} of ${detailsData.reviewers.length} reviewers decide`
+      : info.rule
   const missingSettlementWindow = multiAsset && kind === 'optimistic' && BigInt(program.maxHoldBlocks) < 4n
-  const roleNames = { maintenance: 'Requester', reimbursements: 'Requester', optimistic: 'Requester', escalation: 'Requester', custom: 'Requester' }
+  const roleNames: Record<typeof kind, string> = {
+    maintenance: 'Requester',
+    reimbursements: 'Requester',
+    optimistic: 'Requester',
+    escalation: 'Requester',
+    open_grants: 'Applicant',
+    custom: 'Requester',
+  }
   const rotateAction = () => {
-    if (kind === 'maintenance') return rotateReviewer(program, lane, detailsData?.reviewers.length)
+    if (kind === 'maintenance' || kind === 'open_grants') return rotateReviewer(program, lane, detailsData?.reviewers.length, kind)
     if (kind === 'reimbursements') return rotateRoles(program, lane)
     if (kind === 'optimistic') return rotateGuardian(program, lane)
     return rotateEscalationRoles(program, lane, detailsData)
@@ -480,6 +498,7 @@ export function PolicyDialog({
     reimbursements: 'Replace people',
     optimistic: 'Replace a guardian',
     escalation: 'Replace people',
+    open_grants: 'Replace a reviewer',
   }
 
   return (
@@ -530,13 +549,17 @@ export function PolicyDialog({
           {details.error}
         </p>
       )}
-      {detailsData?.submitter && (
+      {detailsData && (detailsData.submitter || kind === 'open_grants') && (
         <Facts
           rows={[
-            {
+            ...(detailsData.submitter ? [{
               label: roleNames[kind],
               value: <Address address={detailsData.submitter} />,
-            },
+            }] : []),
+            ...(kind === 'open_grants' ? [{
+              label: 'Applicants',
+              value: 'Anyone on Gno.land (one open application at a time)',
+            }] : []),
             ...(kind === 'escalation' && detailsData.pettyApprover ? [{
               label: 'Petty approver (Tier 1)',
               value: <Address address={detailsData.pettyApprover} />,
@@ -550,7 +573,9 @@ export function PolicyDialog({
                 ? `Approver ${index + 1}`
                 : kind === 'escalation'
                   ? `Tier 3 reviewer ${index + 1}`
-                  : 'Finance approver',
+                  : kind === 'open_grants'
+                    ? `Reviewer ${index + 1}`
+                    : 'Finance approver',
               value: <Address address={reviewer} />,
             })),
             ...(detailsData.guardians ?? []).map((guardian, index) => ({
@@ -560,6 +585,14 @@ export function PolicyDialog({
             ...(detailsData.challengeBlocks ? [{
               label: 'Review window', value: formatBlocksDuration(detailsData.challengeBlocks),
             }] : []),
+            ...(kind === 'open_grants' ? [
+              ...(detailsData.quorum !== undefined ? [{ label: 'Quorum', value: `${detailsData.quorum} of ${detailsData.reviewers.length} reviewers` }] : []),
+              ...(detailsData.maxOpen !== undefined ? [{
+                label: 'Open applications',
+                value: `${detailsData.openApplications?.length ?? 0} of ${detailsData.maxOpen} max`,
+              }] : []),
+              ...(detailsData.maxHoldBlocks ? [{ label: 'Review window', value: formatBlocksDuration(detailsData.maxHoldBlocks) }] : []),
+            ] : []),
             ...(kind === 'escalation' && detailsData.limits ? [
               { label: 'Tier 1 limit (petty)', value: <ProgramAmount value={detailsData.limits.pettyLimit} program={program} /> },
               { label: 'Tier 2 limit (standard)', value: <ProgramAmount value={detailsData.limits.standardLimit} program={program} /> },
@@ -597,7 +630,7 @@ export function PolicyDialog({
             className="button button-wide"
             onClick={() => onAction(submitItem(program, lane, detailsData))}
           >
-            {kind === 'optimistic' ? 'Propose spending' : `Submit ${info.item.toLowerCase()}`}
+            {kind === 'optimistic' ? 'Propose spending' : kind === 'open_grants' ? 'Apply for a grant' : `Submit ${info.item.toLowerCase()}`}
           </button>
         ) : (
           <p className="muted">
@@ -675,6 +708,12 @@ export function PolicyDialog({
           {rotateLabels[kind]}
         </button>
       )}
+      {hasOpenFunding(program.release) && sponsor && kind === 'open_grants' && program.status === 'closed' && policy.registered &&
+        (program.unpaidClaims ?? '0') === '0' && program.activeReservations === '0' && (
+        <button type="button" className="button button-outline button-wide" onClick={() => onAction(pruneOpenGrantsClosed(program, lane))}>
+          Clear open grants records
+        </button>
+      )}
       <a className="quiet-link" href={explorerPath(policy.path, explorerSuffix)}>
         View {info.title} rules on Onyx <Icon name="external" size={15} />
       </a>
@@ -729,22 +768,31 @@ export function ItemDialog({
   }
   const item = data.reservation
   const multiAsset = hasMultiAsset(program.release)
-  const v5 = program.release === '5'
+  const v5 = hasEarmarks(program.release)
   const laneFrozen = Boolean(policy?.frozen)
   const daoRecipient = sponsorRealm && item.recipient === program.sponsor
   const openHold = item.status === 'reserved' && !item.canExpire
   const pending = openHold && !details.loading && !details.error
   const reviewerIndex = address ? (roles.data?.reviewers.indexOf(address) ?? -1) : -1
   const reimbursementV5 = v5 || (program.release === '4' && policy?.path === realms('4').reimbursements.replace(/\/v4$/, '/v5'))
-  const blockedClerk = kind === 'reimbursements' && Boolean(address && data.submittedBy === address)
+  const blockedSubmitter = kind === 'reimbursements' && Boolean(address && data.submittedBy === address)
   const canReviewStandard =
     pending && !roles.loading && (kind === 'maintenance' || kind === 'reimbursements') &&
-    (!reimbursementV5 || Boolean(data.submittedBy)) && !blockedClerk &&
+    (!reimbursementV5 || Boolean(data.submittedBy)) && !blockedSubmitter &&
     address !== item.recipient &&
     reviewerIndex >= 0 &&
     data.votes[reviewerIndex] === '' &&
     !data.voters?.includes(address ?? '')
   const canPartialReimbursement = v5 && kind === 'reimbursements' && canReviewStandard && !laneFrozen
+  const applicantAddress = kind === 'open_grants' ? (data.applicant || item.recipient) : undefined
+  const canReviewOpenGrant = Boolean(
+    pending && !roles.loading && kind === 'open_grants' &&
+    address && address !== applicantAddress &&
+    reviewerIndex >= 0 &&
+    data.votes[reviewerIndex] === '' &&
+    !data.voters?.includes(address),
+  )
+  const canPartialOpenGrant = canReviewOpenGrant && !laneFrozen
 
   const tier = data.tier
   const isPetty = Boolean(address && roles.data?.pettyApprover === address)
@@ -773,10 +821,11 @@ export function ItemDialog({
     isRequestDeadlocked(kind, roles.data, data, item.recipient),
   )
   const canEscalatePartial = !deadlocked && (canEscalatePetty || canEscalateFinance) && !laneFrozen
-  const canReview = !deadlocked && (canReviewStandard || canEscalatePetty || canEscalateFinance || canEscalateReviewer)
+  const canReview = !deadlocked && (canReviewStandard || canReviewOpenGrant || canEscalatePetty || canEscalateFinance || canEscalateReviewer)
 
   const canCancel = hasDynamicLanes(program.release) && pending && !roles.loading && kind !== 'custom' &&
-    Boolean(address && roles.data?.submitter === address) && !data.financeVote && data.votes.every((vote) => !vote)
+    Boolean(address && (kind === 'open_grants' ? applicantAddress === address : roles.data?.submitter === address)) &&
+    !data.financeVote && data.votes.every((vote) => !vote)
   const challengeOpen = data.challengeEnd !== undefined && height !== '0' && BigInt(height) < BigInt(data.challengeEnd)
   const canVeto = pending && !roles.loading && challengeOpen && Boolean(address && roles.data?.guardians?.includes(address))
   const canSettle = pending && kind === 'optimistic' && !laneFrozen && data.challengeEnd !== undefined && height !== '0' &&
@@ -812,7 +861,7 @@ export function ItemDialog({
       <Facts
         rows={[
           ...(item.memo ? [{ label: 'What it is for', value: item.memo }] : []),
-          { label: 'Payee', value: <Address address={item.recipient} /> },
+          { label: kind === 'open_grants' ? 'Applicant (payee)' : 'Payee', value: <Address address={applicantAddress || item.recipient} /> },
           ...(isPartial ? [
             { label: 'Requested', value: <ProgramAmount value={item.requested!} program={program} /> },
             { label: 'Approved', value: <ProgramAmount value={item.amount} program={program} /> },
@@ -863,6 +912,31 @@ export function ItemDialog({
         <p role="alert" className="form-error">
           {roles.error}
         </p>
+      )}
+      {kind === 'open_grants' && (
+        <QuorumStepper
+          seat="Reviewer"
+          label="Committee review"
+          quorum={roles.data?.quorum ?? null}
+          resolved={item.status !== 'reserved' || item.canExpire}
+          slots={Array.from({ length: roles.data?.reviewers.length ?? data.votes.length }, (_, index) => {
+            const reviewer = roles.data?.reviewers[index]
+            const agreedAmount = data.amounts?.[index]
+            const seatReason = data.reasons?.[index]
+            return {
+              address: reviewer,
+              vote: data.votes[index],
+              signer: data.voters?.[index],
+              amountLabel: data.votes[index] === 'approved' && agreedAmount && agreedAmount !== '0'
+                ? readableAmount(agreedAmount, program)
+                : undefined,
+              reason: seatReason || undefined,
+              blocked: !data.votes[index] && reviewer === applicantAddress,
+              alreadyVoted: Boolean(!data.votes[index] && reviewer && data.voters?.includes(reviewer)),
+              current: Boolean(address && reviewer === address),
+            }
+          })}
+        />
       )}
       {kind === 'maintenance' && (
         <QuorumStepper
@@ -967,12 +1041,12 @@ export function ItemDialog({
               type="button"
               onClick={() => onAction(decideItem(program, item, data.evidence, true, kind))}
             >
-              {kind === 'maintenance' || canEscalateReviewer
+              {kind === 'maintenance' || kind === 'open_grants' || canEscalateReviewer
                 ? 'Vote to approve'
                 : 'Approve'}
             </button>
           )}
-          {(canPartialReimbursement || canEscalatePartial) && (
+          {(canPartialReimbursement || canEscalatePartial || canPartialOpenGrant) && (
             <button
               className="button button-outline"
               type="button"
@@ -986,7 +1060,7 @@ export function ItemDialog({
             type="button"
             onClick={() => onAction(decideItem(program, item, data.evidence, false, kind))}
           >
-            {kind === 'maintenance' || canEscalateReviewer
+            {kind === 'maintenance' || kind === 'open_grants' || canEscalateReviewer
               ? 'Vote to reject'
               : 'Reject'}
           </button>

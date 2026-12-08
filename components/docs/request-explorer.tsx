@@ -17,6 +17,8 @@ const REALM_INK: Record<Realm, string> = {
   maintenance: '#b39cff',
   reimbursements: '#f2b35e',
   optimistic: '#5fd0d6',
+  open_grants: '#818cf8',
+  deposit: '#38bdf8',
   budget: '#c9f7df',
   policies: '#e8e2d6',
 }
@@ -26,6 +28,8 @@ const REALM_LABEL: Record<Realm, string> = {
   maintenance: 'Maintenance realm',
   reimbursements: 'Reimbursements realm',
   optimistic: 'Optimistic realm',
+  open_grants: 'Open grants realm',
+  deposit: 'Deposit realm',
   budget: 'Budget package',
   policies: 'Each policy realm',
 }
@@ -35,6 +39,8 @@ const REALM_ICON: Record<Realm, IconName> = {
   maintenance: 'layers',
   reimbursements: 'receipt',
   optimistic: 'flash',
+  open_grants: 'handCoins',
+  deposit: 'coins',
   budget: 'code',
   policies: 'layers',
 }
@@ -65,8 +71,10 @@ const PARTY_ICON: Record<Party, IconName> = {
 const TAB_ICON: Record<string, IconName> = {
   maintenance: 'layers',
   reimbursements: 'receipt',
+  'open-grants': 'handCoins',
   emergency: 'flash',
   agent: 'code',
+  deposit: 'coins',
   check: 'shield',
   close: 'wallet',
 }

@@ -88,19 +88,30 @@ const eventLabels: Record<string, string> = {
   ReimbursementsPruned: 'Records cleared',
   OptimisticPruned: 'Records cleared',
   EscalationPruned: 'Records cleared',
+  OpenGrantsConfigured: 'Review committee configured',
+  GrantApplied: 'Grant application filed',
+  GrantVote: 'Committee vote recorded',
+  GrantDecided: 'Grant decided',
+  GrantDeadlocked: 'Grant vote is stuck',
+  GrantCanceled: 'Grant application canceled',
+  OpenGrantsPruned: 'Records cleared',
+  DepositSwept: 'Deposit address swept into fund',
+  DepositRefunded: 'Deposit address returned coins',
+  DepositReturned: 'Deposit share returned to refund address',
+  DepositRescued: 'Wrong coin rescued from deposit address',
   TokenRegistered: 'Token registered',
   Withdrawn: 'Payment collected',
 }
 
 /** Events a policy realm emits for whichever team uses it, so the team's own name says which one. */
 const teamEvents = new Set([
-  'MaintenanceConfigured', 'ReimbursementsConfigured', 'OptimisticConfigured', 'EscalationConfigured',
+  'MaintenanceConfigured', 'ReimbursementsConfigured', 'OptimisticConfigured', 'EscalationConfigured', 'OpenGrantsConfigured',
   'RolesRotated', 'EscalationRolesRotated', 'ReviewerRotated', 'CoordinatorRotated', 'GuardianRotated', 'ProposerRotated',
   'PolicyQueued', 'PolicyAddCanceled', 'PolicyAdded', 'PolicyRemoved', 'PolicyRegistered', 'PolicyRetired',
   'PolicyCapsQueued', 'PolicyCapsUpdated', 'PolicyCapsCanceled',
   'LimitsQueued', 'LimitsUpdated', 'LimitsCanceled',
   'LaneFrozen', 'LaneUnfreezeQueued', 'LaneUnfrozen', 'EarmarkLapsed',
-  'MaintenancePruned', 'ReimbursementsPruned', 'OptimisticPruned', 'EscalationPruned',
+  'MaintenancePruned', 'ReimbursementsPruned', 'OptimisticPruned', 'EscalationPruned', 'OpenGrantsPruned',
 ])
 
 const redeemReasons: Record<string, string> = {
@@ -157,10 +168,14 @@ export function actorRole(event: HistoryEvent, program: Program, roles: ProgramR
   const maintenance = kind === 'maintenance' ? laneRoles : roles.maintenance
   const reimbursements = kind === 'reimbursements' ? laneRoles : roles.reimbursements
   const escalation = kind === 'escalation' ? laneRoles : undefined
+  const openGrants = kind === 'open_grants' ? laneRoles : undefined
   const reviewer = maintenance?.reviewers.indexOf(actor) ?? -1
   const escalationReviewer = escalation?.reviewers.indexOf(actor) ?? -1
+  const openGrantsReviewer = openGrants?.reviewers.indexOf(actor) ?? -1
   const finance = actor === reimbursements?.reviewers[0] || actor === escalation?.financeOfficer
   if (type === 'MilestoneVote' && reviewer >= 0) return `Approver ${reviewer + 1}`
+  if (type === 'GrantVote') return openGrantsReviewer >= 0 ? `Reviewer ${openGrantsReviewer + 1}` : 'Reviewer'
+  if (type === 'GrantApplied') return 'Applicant'
   if (type === 'ExpenseDecided' && finance) return 'Finance approver'
   if (type === 'RequestReviewed') {
     if (actor === escalation?.financeOfficer) return 'Finance approver'
@@ -180,7 +195,10 @@ export function actorRole(event: HistoryEvent, program: Program, roles: ProgramR
   ) {
     return 'Requester'
   }
-  if (type === 'ReviewerRotated') return reviewer >= 0 ? `Approver ${reviewer + 1}` : 'Approver'
+  if (type === 'ReviewerRotated') {
+    if (kind === 'open_grants') return openGrantsReviewer >= 0 ? `Reviewer ${openGrantsReviewer + 1}` : 'Reviewer'
+    return reviewer >= 0 ? `Approver ${reviewer + 1}` : 'Approver'
+  }
   if (type === 'SponsorTransferProposed' || type === 'SponsorTransferred') return 'Treasurer'
   // Treasury item events carry only the recipient, so the address shown is the payee, not whoever signed.
   if (['Withdrawn', 'Reserved', 'Approved', 'Rejected', 'Canceled', 'Expired'].includes(type)) {
@@ -192,6 +210,7 @@ export function actorRole(event: HistoryEvent, program: Program, roles: ProgramR
   if (actor === escalation?.pettyApprover) return 'Petty approver'
   if (actor === escalation?.financeOfficer) return 'Finance approver'
   if (escalationReviewer >= 0) return `Reviewer ${escalationReviewer + 1}`
+  if (openGrantsReviewer >= 0) return `Reviewer ${openGrantsReviewer + 1}`
   if (reviewer >= 0) return `Approver ${reviewer + 1}`
   if (finance) return 'Finance approver'
 }

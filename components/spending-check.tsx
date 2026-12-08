@@ -53,34 +53,39 @@ export function SpendMeters({ check, amount, onChain, unit = 'ugnot', inGnot = f
   inGnot?: boolean
   limits?: SpendLimitCopy
 }) {
+  // The earmark split is its own list after the limits: a <dl> may only hold dt/dd groups, not nested groups.
   return (
-    <dl className="spend-limits" aria-label="Spending limits">
-      {check.limits.map(({ key, room }) => {
-        const emphasized = check.highlight === key
-        const exceeds = BigInt(amount) > room
-        const label = limits[key].label
-        const roomText = room.toString()
-        const limit = inGnot ? formatGnot(roomText) : formatAssetAmount(roomText, unit)
-        const current = inGnot ? formatGnot(amount) : formatAmount(amount)
-        return (
-          <div key={key} data-highlight={emphasized || undefined} data-exceeds={exceeds || undefined}>
-            <dt>
-              <span className="spend-limit-label">{label}</span>
-              {emphasized && <span>{check.allowed ? 'Tightest limit' : onChain ? 'Binding limit' : 'First limit exceeded'}</span>}
-            </dt>
-            <dd title={inGnot ? formatAssetAmount(roomText, unit) : undefined}>{limit}</dd>
-            <progress
-              className="policy-meter"
-              max={100}
-              value={room === 0n && exceeds ? 100 : percentageOf(amount, roomText)}
-              aria-label={`Proposed amount against ${label.toLowerCase()}`}
-              aria-valuetext={`${current} of ${limit}${exceeds ? ', over limit' : ''}`}
-            />
-          </div>
-        )
-      })}
+    <div className="spend-meters">
+      <dl className="spend-limits" aria-label="Spending limits">
+        {check.limits.map(({ key, room }) => {
+          const emphasized = check.highlight === key
+          const exceeds = BigInt(amount) > room
+          const label = limits[key].label
+          const roomText = room.toString()
+          const limit = inGnot ? formatGnot(roomText) : formatAssetAmount(roomText, unit)
+          const current = inGnot ? formatGnot(amount) : formatAmount(amount)
+          return (
+            <div key={key} data-highlight={emphasized || undefined} data-exceeds={exceeds || undefined}>
+              <dt>
+                <span className="spend-limit-label">{label}</span>
+                {emphasized && <span>{check.allowed ? 'Tightest limit' : onChain ? 'Binding limit' : 'First limit exceeded'}</span>}
+              </dt>
+              <dd title={inGnot ? formatAssetAmount(roomText, unit) : undefined}>{limit}</dd>
+              <dd className="spend-meter">
+                <progress
+                  className="policy-meter"
+                  max={100}
+                  value={room === 0n && exceeds ? 100 : percentageOf(amount, roomText)}
+                  aria-label={`Proposed amount against ${label.toLowerCase()}`}
+                  aria-valuetext={`${current} of ${limit}${exceeds ? ', over limit' : ''}`}
+                />
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
       {check.earmarkRoom !== undefined && check.generalRoom !== undefined && (
-        <div className="spend-earmark-split">
+        <dl className="spend-earmark-split" aria-label="Where the money for this team comes from">
           <div>
             <dt><span className="spend-limit-label">Earmarked for this team</span></dt>
             <dd title={inGnot ? formatAssetAmount(check.earmarkRoom.toString(), unit) : undefined}>
@@ -101,9 +106,9 @@ export function SpendMeters({ check, amount, onChain, unit = 'ugnot', inGnot = f
               </dd>
             </div>
           )}
-        </div>
+        </dl>
       )}
-    </dl>
+    </div>
   )
 }
 

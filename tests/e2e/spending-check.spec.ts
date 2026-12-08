@@ -3,7 +3,7 @@ import { LIVE_PROGRAM, liveSpendingCheckURL } from '../../components/landing/liv
 import { DEMO, realms, spendingCheckURL, transactionLink, type Workspace } from '../../lib/budget'
 
 test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
-  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  const check = page.getByRole('region', { name: 'Would the chain accept this request?' })
   for (const query of ['amount=0', 'amount=100000&amount=200000', 'lane=travel', 'reserve=invalid']) {
     await page.goto('/check?' + query)
     await expect(check.getByText(/does not describe a valid spending check/)).toBeVisible()
@@ -19,17 +19,16 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await page.getByRole('link', { name: 'Check a 200,000 ugnot expense' }).click()
-  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  await page.goto(spendingCheckURL('200000'))
+  const check = page.getByRole('region', { name: 'Would the chain accept this request?' })
   const verdict = check.getByRole('status').filter({ hasText: 'Short by 100,000 ugnot' })
   await expect(verdict).toContainText('Why 200,000 is refused: it fits Reimbursements’ 300,000 limit per request')
   await expect(verdict.getByRole('link')).toHaveCount(0)
   const trail = check.getByRole('region', { name: 'Reimbursements team · Expense #1 · 300,000 ugnot' })
   await expect(trail.getByText(/real expense in Fund #1 \(v2\) was already reserved/)).toBeVisible()
   await expect(trail.getByRole('listitem')).toHaveText([
-    /expense clerk submitted the bill and reserved the funds/,
-    /finance officer approved the expense, making the funds claimable/,
+    /submitter filed the reimbursement request and reserved the funds/,
+    /finance approver approved the request, making the funds claimable/,
     /recipient withdrew the funds by bank transfer and the expense was marked paid/,
   ])
 
@@ -109,7 +108,7 @@ test('a recorded selection opens the matching live fund check on a phone', async
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/check?amount=200000')
 
-  const recorded = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  const recorded = page.getByRole('region', { name: 'Would the chain accept this request?' })
   const amount = recorded.getByLabel('Proposed amount in ugnot')
   const compare = recorded.getByRole('link', { name: `Compare recorded Fund #${DEMO.program} with ${liveLabel}` })
   await amount.fill('100000')

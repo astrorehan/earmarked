@@ -10,7 +10,7 @@ import (
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 	"gno.land/p/moul/txlink/v0"
 	"gno.land/p/nt/avl/v0"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6"
 )
 
 type Roles struct {
@@ -206,8 +206,8 @@ func Render(path string) string {
 	args := []string{"programID", number(id), "lane", lane}
 	if itemID == 0 {
 		page := "# Reimbursements · Program " + number(id) + "\n\n**Lane** " + budget.MarkdownText(p.roles.Lane) +
-			"\n\n| Role | Address |\n| --- | --- |\n| Expense clerk | " + string(p.roles.Clerk) +
-			" |\n| Finance officer | " + string(p.roles.FinanceOfficer) + " |\n\n" +
+			"\n\n| Role | Address |\n| --- | --- |\n| Submitter | " + string(p.roles.Clerk) +
+			" |\n| Finance approver | " + string(p.roles.FinanceOfficer) + " |\n\n" +
 			"[Rotate roles](" + tx.Call("RotateRoles", args...) + ")"
 		if program.Status == treasury.Active {
 			page += " · [Submit an expense](" + tx.Call("SubmitExpense", args...) + ")"
@@ -239,7 +239,7 @@ func Render(path string) string {
 	args = append(args, "itemID", number(itemID))
 	page += "\n[Cancel expense](" + tx.Call("CancelExpense", args...) + ")\n"
 	if conflict := conflictingExpenseRole(p.roles.FinanceOfficer, reservation.Recipient, expense.SubmittedBy); conflict != "" {
-		return page + "\nThe current finance officer is the " + conflict + " and cannot decide this expense.\n"
+		return page + "\nThe current finance approver is this expense's " + conflictLabel(conflict) + " and cannot decide it.\n"
 	}
 	args = append(args, "evidence", expense.Evidence)
 	return page + "\n[Approve expense](" + tx.Call("Decide", append(args, "approve", "true")...) +
@@ -256,6 +256,14 @@ func conflictingExpenseRole(officer, recipient, submitter address) string {
 	default:
 		return ""
 	}
+}
+
+// conflictLabel names a conflict for readers; the abort messages keep the on-chain role names.
+func conflictLabel(conflict string) string {
+	if conflict == "submitting clerk" {
+		return "submitter"
+	}
+	return conflict
 }
 
 func requireRoles(clerk, financeOfficer address) {

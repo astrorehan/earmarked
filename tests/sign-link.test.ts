@@ -54,7 +54,7 @@ test('sign links round-trip deposits, payouts, requests and reviews', () => {
   assert.equal(settle.method.group, 'keeper')
 })
 
-test('sign links are only built for release 5 Earmarked realms and listed methods', () => {
+test('sign links are only built for release 5 and 6 Earmarked realms and listed methods', () => {
   assert.equal(buildSignUrl({ realm: realms('4').treasury, method: 'Withdraw', args: ['1', 'maintenance', '3'], release: '4' }), undefined)
   assert.equal(buildSignUrl({ realm: 'gno.land/r/demo/other', method: 'Withdraw', args: ['1', 'maintenance', '3'], release: '5' }), undefined)
   assert.equal(buildSignUrl({ realm: v5.treasury, method: 'ProposeSponsorTransfer', args: ['1', recipient], release: '5' }), undefined)
@@ -112,6 +112,8 @@ const contractFiles: Record<SignRealm, string[]> = {
   reimbursements: ['contracts/reimbursements/reimbursements.gno'],
   optimistic: ['contracts/optimistic/optimistic.gno'],
   escalation: ['contracts/escalation/escalation.gno'],
+  deposit: ['contracts/deposit/deposit.gno'],
+  openGrants: ['contracts/open_grants/open_grants.gno'],
 }
 
 /** Parameter names after `cur realm` for each exported crossing function. */
@@ -137,4 +139,47 @@ test('every signable method matches the Gno signature in contracts/', () => {
       assert.deepEqual(exported.get(method), [...spec.params], `${realm}.${method} drifted from its contract signature`)
     }
   }
+})
+
+test('openGrants Configure sign links require quorum between 1 and the reviewer count', () => {
+  const v6 = realms('6')
+  const reviewer2 = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
+  const reviewers = `${recipient},${reviewer2}`
+
+  const valid = roundTrip({
+    realm: v6.openGrants,
+    method: 'Configure',
+    args: ['1', 'grants', reviewers, '2', '10', '300'],
+    release: '6',
+    program: '1',
+  })
+  assert.equal(valid.values.quorum, '2')
+
+  const makeParams = (reviewersCSV: string, quorum: string) =>
+    new URLSearchParams({
+      release: '6',
+      realm: 'openGrants',
+      func: 'Configure',
+      programID: '1',
+      lane: 'grants',
+      reviewersCSV,
+      quorum,
+      maxOpen: '10',
+      maxHoldBlocks: '300',
+    })
+
+  assert.throws(() => parseSignParams(makeParams(reviewers, '3')), /between 1 and the reviewer count \(2\)/)
+  assert.throws(() => parseSignParams(makeParams(recipient, '2')), /between 1 and the reviewer count \(1\)/)
+  assert.throws(() => parseSignParams(makeParams(reviewers, '0')), /quorum/)
+
+  assert.equal(
+    buildSignUrl({
+      realm: v6.openGrants,
+      method: 'Configure',
+      args: ['1', 'grants', reviewers, '3', '10', '300'],
+      release: '6',
+      program: '1',
+    }),
+    undefined,
+  )
 })

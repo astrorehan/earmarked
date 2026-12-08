@@ -7,14 +7,16 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
-import { acceptSponsorTransfer, createProgram, policyExplorerSuffix, proposeSponsorTransfer } from '@/lib/actions'
+import { acceptSponsorTransfer, createProgram, policyExplorerSuffix, proposeSponsorTransfer, registerFromRegistry } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
   CURRENT_RELEASE,
   explorerPath,
   formatAmount,
   formatBlocksDuration,
+  hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   knownPolicyKind,
   policyInfo,
   programPolicies,
@@ -162,7 +164,7 @@ export function SettingsPage() {
       eyebrow={eyebrow}
       title="Fund settings"
       description={hasMultiAsset(release) && program?.govDelay && program.govDelay !== '0'
-        ? release === '5'
+        ? hasEarmarks(release)
           ? 'The rules this fund was opened with. Budget, reserve, new-team and unfreeze changes wait out a safety delay, then anyone can apply them.'
           : 'The rules this fund was opened with. Budget and reserve changes wait out a safety delay, then anyone can apply them.'
         : 'The rules this fund was opened with.'}
@@ -211,7 +213,7 @@ export function SettingsPage() {
                   </div>
                 )}
               </dl>
-              {current.release === '5' && (sponsor || (signer && current.pendingSponsor === signer)) && (
+              {hasEarmarks(current.release) && (sponsor || (signer && current.pendingSponsor === signer)) && (
                 <div className="dialog-shortcuts">
                   {signer && current.pendingSponsor === signer && (
                     <button
@@ -233,6 +235,18 @@ export function SettingsPage() {
                       Transfer treasurer role
                     </button>
                   )}
+                </div>
+              )}
+              {hasOpenFunding(current.release) && signer && (
+                <div className="dialog-shortcuts">
+                  <button
+                    type="button"
+                    className="button button-outline button-small"
+                    aria-haspopup="dialog"
+                    onClick={() => requestAction(registerFromRegistry(current.release))}
+                  >
+                    Register grc20reg token
+                  </button>
                 </div>
               )}
             </section>
@@ -358,7 +372,7 @@ export function MembersPage() {
   const { program, release, teams, roles, rolesLoading, rolesError, workspace, signer, revision, openProgram, openRefund, requestAction, href } = useTreasury()
   const eyebrow = useProgramEyebrow()
   const params = useSearchParams()
-  const isV5 = release === '5'
+  const isV5 = hasEarmarks(release)
   const byParam = params.get('by')
   const [view, setView] = useState<MembersView>(
     byParam === 'donors' && isV5 ? 'donors' : byParam === 'person' ? 'person' : 'team',
@@ -400,13 +414,13 @@ export function MembersPage() {
             <button type="button" aria-pressed={view === 'person'} onClick={() => show('person')}>
               <Icon name="users" size={15} /> By person
             </button>
-            {current.program.release === '5' && (
+            {hasEarmarks(current.program.release) && (
               <button type="button" aria-pressed={view === 'donors'} onClick={() => show('donors')}>
                 <Icon name="wallet" size={15} /> Donors
               </button>
             )}
           </div>
-          {view === 'donors' && current.program.release === '5' ? (
+          {view === 'donors' && hasEarmarks(current.program.release) ? (
             <DonorDirectoryPanel
               program={current.program}
               teams={teams}
@@ -434,7 +448,7 @@ export function MembersPage() {
                         <strong>Treasurer</strong>
                         {current.program.sponsor === signer && <span className="dash-yours">You</span>}
                         <small>
-                          {current.program.release === '5'
+                          {hasEarmarks(current.program.release)
                             ? 'Opens the fund, sets up teams, and manages safety controls'
                             : 'Puts money in, picks each team’s people and gets back what is left'}
                         </small>
@@ -444,7 +458,7 @@ export function MembersPage() {
                   </div>
                 </dl>
                 <p className="dash-rule muted">
-                  {program?.release === '5'
+                  {program && hasEarmarks(program.release)
                     ? 'Anyone can add money to the general fund or earmark it for a team. Unspent money goes back pro rata to the people who gave it.'
                     : program?.release === '4'
                       ? 'Anyone can add money to an open fund. Changes to the rules wait out a safety delay first.'
@@ -582,7 +596,7 @@ export function ForMePage() {
             />
           )}
         </section>
-        {workspace && workspace.program.release === '5' && (
+        {workspace && hasEarmarks(workspace.program.release) && (
           <DonorReceiptPanel
             program={workspace.program}
             teams={teams}

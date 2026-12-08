@@ -1022,11 +1022,15 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     assert.ok(calls[0].args.includes('-simulate'))
     assert.equal(calls[0].args[calls[0].args.indexOf('-simulate') + 1], 'only')
     assert.equal(calls[0].args.includes('-insecure-password-stdin'), true)
+    assert.equal(calls[0].args.includes('-master'), false)
+    assert.deepEqual(calls[0].args.slice(-2), ['-insecure-password-stdin', 'agent-clerk'])
     assert.equal(calls[0].stdinText, `${secretPassword}\n`)
     // Password must NOT appear anywhere in args or returned content
     assert.equal(calls[0].args.join(' ').includes(secretPassword), false)
     assert.equal(JSON.stringify(dryRun).includes(secretPassword), false)
     assert.equal((dryRun.structuredContent as { broadcasted: boolean }).broadcasted, false)
+    assert.equal((dryRun.structuredContent as { agentMaster?: string }).agentMaster, undefined)
+    assert.doesNotMatch(dryRun.content[0].text, /session key/)
 
     // With confirm: true — simulates first, then broadcasts
     calls.length = 0
@@ -1059,6 +1063,45 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     assert.equal(calls.length, 1)
     assert.equal(JSON.stringify(failed).includes(secretPassword), false)
     assert.match(failed.content[0].text, /lane is frozen/)
+
+    // A gnokey session key signs for its master: -master goes right before the session key name in both sim and broadcast
+    calls.length = 0
+    const session = await handleSignAndBroadcast(
+      { realm, method: 'Fund', args: ['1', ''], confirm: true },
+      { agentKey: 'agent-session', agentMaster: 'earmarked-agent', passwordFile: passFile, runner },
+    )
+    assert.equal(session.isError, undefined)
+    assert.equal(calls.length, 2)
+    assert.deepEqual(calls[0].args.slice(-4), ['-insecure-password-stdin', '-master', 'earmarked-agent', 'agent-session'])
+    assert.deepEqual(calls[1].args.slice(-4), ['-insecure-password-stdin', '-master', 'earmarked-agent', 'agent-session'])
+    assert.equal((session.structuredContent as { agentMaster: string }).agentMaster, 'earmarked-agent')
+    assert.match(session.content[0].text, /session key of earmarked-agent/)
+
+    // Session key also accepts a g1 master address and omits -master when agentMaster is blank
+    calls.length = 0
+    const sessionAddr = await handleSignAndBroadcast(
+      { realm: realms('6').deposit, method: 'Sweep', args: ['1', '', sponsor], confirm: false },
+      { agentKey: 'agent-session', agentMaster: sponsor, passwordFile: passFile, runner },
+    )
+    assert.equal(sessionAddr.isError, undefined)
+    assert.deepEqual(calls[0].args.slice(-3), ['-master', sponsor, 'agent-session'])
+
+    calls.length = 0
+    const blankMaster = await handleSignAndBroadcast(
+      { realm, method: 'Fund', args: ['1', ''], confirm: false },
+      { agentKey: 'agent-clerk', agentMaster: '   ', passwordFile: passFile, runner },
+    )
+    assert.equal(blankMaster.isError, undefined)
+    assert.equal(calls[0].args.includes('-master'), false)
+    assert.deepEqual(calls[0].args.slice(-2), ['-insecure-password-stdin', 'agent-clerk'])
+
+    for (const bad of ['not a key!', '-flag']) {
+      const badMaster = await handleSignAndBroadcast(
+        { realm, method: 'Fund', args: ['1', ''], confirm: false },
+        { agentKey: 'agent-session', agentMaster: bad, passwordFile: passFile, runner },
+      )
+      assert.equal(badMaster.isError, true)
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -1427,7 +1470,7 @@ test('get_authority and get_next_actions cover role-gated items, due keeper duti
   assert.equal(officerData.canDoNow.claimablePayouts[0].item, '3')
   assert.equal(officerData.canDoNow.redeemableRefunds.length, 1)
   assert.equal(officerData.canDoNow.redeemableRefunds[0].earmark, 'reimbursements')
-  assert.ok(officerData.hardLimits.some((line) => /submitting clerk/i.test(line)))
+  assert.ok(officerData.hardLimits.some((line) => /submitter/i.test(line)))
 
   // 3. get_next_actions WITHOUT address: ONLY due keeper duties + waitingByRole + upcoming not-yet-due duty
   const anonNext = await handleGetNextActions({ fund: '1', release: '5' })
@@ -1449,7 +1492,7 @@ test('get_authority and get_next_actions cover role-gated items, due keeper duti
   assert.equal(anonData.upcoming[0].duty, 'execute_reserve_floor')
   assert.equal(anonData.upcoming[0].timing.dueAtBlock, '1700150')
   assert.equal(anonData.upcoming[0].timing.blocksUntilDue, '50')
-  assert.equal(anonData.waitingByRole['Finance officer'], 1)
+  assert.equal(anonData.waitingByRole['Finance approver'], 1)
   assert.equal(anonData.waitingByRole['Recipient'], 1)
 
   // 4. get_next_actions WITH officer address: includes role-gated review, withdraw, redeem + due keeper duties
@@ -2227,14 +2270,14 @@ test('prepare_submit_request enforces fund status, retired/frozen/exit-window, e
     fund: '1', team: 'grants', recipient: officer, amount: '100000', holdBlocks: '50', proofDigest: digest, release: '5',
   })
   assert.equal(tier2Finance.isError, true)
-  assert.match(tier2Finance.content[0].text, /finance officer/i)
+  assert.match(tier2Finance.content[0].text, /finance approver/i)
 
   priorExposure = 40_000
   const tier2FinanceBump = await handlePrepareSubmitRequest({
     fund: '1', team: 'grants', recipient: officer, amount: '20000', holdBlocks: '50', proofDigest: digest, release: '5',
   })
   assert.equal(tier2FinanceBump.isError, true)
-  assert.match(tier2FinanceBump.content[0].text, /finance officer/i)
+  assert.match(tier2FinanceBump.content[0].text, /finance approver/i)
 
   // Tier 1 allows financeOfficer when total exposure <= pettyLimit
   priorExposure = 0

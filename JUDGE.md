@@ -1,17 +1,23 @@
 # Earmarked: guide for judges
 
-A three-minute read: what Earmarked is, the two-minute judge path, and where to check every claim. Everything else
-is in the [README](README.md).
+Earmarked is one treasury on Gno.land with many teams, each spending under its own realm rule. It is built for the
+treasury rules in the draft Gno.land Constitution. Start with one of these three:
+
+1. **[Fund #3, live on Onyx](https://earmarked.space/treasury?program=3&release=6)**: five teams, two earmarks, six
+   requests on hold, and an AI agent team. [The same fund in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3)
+2. **[The two-minute judge path](https://earmarked.space/treasury/playground?story=release5)**: the whole story in your
+   browser, no wallet.
+3. **[Connect your AI](https://earmarked.space/ai)**: add `https://earmarked.space/api/mcp` to Claude, ChatGPT or
+   Claude Code and ask about Fund #3.
 
 | | |
 |---|---|
 | **Web app** | https://earmarked.space |
-| **Judge path** (two minutes, no wallet) | https://earmarked.space/treasury/playground?story=release5 |
-| **Live fund** (Fund #3 on Onyx, open for requests) | [In the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
-| **Settled fund** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1) |
-| **Connect your AI** | https://earmarked.space/ai · MCP endpoint `https://earmarked.space/api/mcp` |
+| **Settled fund** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
+| **Open micro-grants** (Fund #4, anyone can apply) | [In the app](https://earmarked.space/treasury?program=4&release=6) · [Grant teams in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4) |
+| **Release 5, the fallback** (still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
 | **Documentation** | https://docs.earmarked.space |
-| **Deployed packages** | 8 packages under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/`, pinned to commit [`10b6968`](https://github.com/astrorehan/earmarked/tree/10b6968f163b8ab71c4b3b2bb07610c9202da6fe). `node scripts/verify-release-hashes.mjs` checks every file against the chain |
+| **Deployed packages** | Release 6: 9 new packages plus `budget/v4` from release 5, under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/`. `node scripts/verify-release-hashes.mjs --onyx` reads every deployed file back from the chain and matches it to this repository |
 | **Every transaction** | [`docs/ONYX.md`](docs/ONYX.md) |
 | **Entered for** | The Gnome Tavern Hackathon |
 | **Support and feedback** | [GitHub issues](https://github.com/astrorehan/earmarked/issues) |
@@ -22,33 +28,61 @@ is in the [README](README.md).
 the money gets split into separate pots that cannot help each other. And a donor who gives for one purpose has no
 way to hold the fund to it.
 
-Earmarked is one treasury on Gno.land with many teams.
-
 1. **One fund, many teams.** Each team is its own realm with its own approval rule:
    - a 2-of-3 review
-   - a finance officer who can be neither the clerk nor the recipient
+   - a finance approver who can be neither the submitter nor the recipient
    - a three-tier approval matrix
    - a challenge window with a guardian veto
+   - an open grants committee that anyone can apply to
 
    All the teams spend from the same balance.
 2. **Donors can earmark.** Money given for Reimbursements can only be spent by Reimbursements. Requests draw from
-   the team's earmark first, then from the general pool.
+   the team's earmark first, then from the general pool. A DAO that can only send coins can still earmark: each
+   fund and team has a deposit address for a plain bank send.
 3. **The chain says no.** A request that would take another team's earmark, dig into the reserve floor or break a
    cap is refused before anything moves. Approvers can approve less than asked, with a note. The sponsor can freeze
    a team at once and unfreeze it only after a timelock.
-4. **Leftovers go back.** At close, every donor gets the same share of what is left in each bucket they funded.
+4. **Leftovers go back.** At close, every donor gets the same share of what is left in each bucket they funded. A
+   deposit address sends its share back to the refund address it was made for.
 
-An AI assistant can do all of this with you through MCP. It reads, checks and prepares; a person signs. With its own
-key, an agent can also be a team member under the same caps and guardian veto. The live fund has such a team.
+An AI assistant can do all of this with you through MCP. It reads, checks and prepares; a person signs. An agent can
+also be a team member, behind two fences: a session key the chain limits to one realm, and the team's own caps and
+guardian veto. The live fund has such a team.
+
+## Built for the treasury rules in the draft Gno.land Constitution
+
+Gno.land's [draft Constitution](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md)
+sets rules for its treasuries. Earmarked enforces the same rules in realm code, for any fund:
+
+| The draft Constitution says | Earmarked |
+|---|---|
+| "A Treasury with a given purpose cannot be used for any other purpose even if there are excess funds" ([lines 226–227](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L226-L227)) | An earmark can only be spent by its team, even when the fund holds more. Maintenance asking for 300,000 in Fund #3 is refused with `earmarked_elsewhere` |
+| Spending is "reviewed by independent committees or entities before and after the spending decision" ([lines 237–240](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L237-L240)) | Before: each team's realm rule (2-of-3 review, a separate finance approver, the three-tier matrix, a guardian veto, an open grants committee). After: every request commits its evidence on chain, and donor receipts, spending checks and grant decisions are gnoweb pages |
+| SubDAO funds "may be frozen or returned to the origin Treasury at any time" ([lines 245–248](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L245-L248)) | `FreezeLane` stops a team at once and `RetirePolicy` ends it. At close, every bucket returns pro rata to whoever funded it, and a deposit address forwards its share to the refund address it was made for, such as the treasury that sent the coins |
+| Council members "must abstain from voting on matters with any conflict of interests" and must not "collude to reward each other unfairly in any given proposal nor over multiple proposals" ([lines 338–344](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md#L338-L344)) | Nobody reviews their own request or grant application. The finance approver can be neither submitter nor recipient. The approval matrix adds up every request for the same recipient in a period, so splitting a payment moves it to a higher tier |
+
+## Why this only works on Gno.land
+
+- **The rule is readable code at a fixed path.** A donor can read the exact realm that will spend their money in
+  gnoweb (`$source`) before giving. The deployed files match this repository byte for byte.
+- **Realms call realms as themselves.** With `cross(cur)` the treasury knows which policy realm is calling, so only
+  a team's registered realm can reserve or approve its money. `cur.Sub()` gives every deposit address to the
+  deposit realm itself, so a plain bank send becomes a contribution with no proxy contract.
+- **Every page is on chain.** `Render()` serves each fund, earmark, spending check, donor receipt, deposit address
+  and grant application from the realm itself, with no indexer and no backend.
+- **Typed state for AI.** `vm/qeval` returns typed views such as `GetProgram` and `CheckSpend`, which the MCP server
+  reads directly.
+- **Storage is paid for and given back.** `PruneClosed` frees a closed fund's records. On Onyx it refunded 4.0068 GNOT
+  of storage deposit for one fund ([record](docs/ONYX.md#v4-program-2--settled-audit-and-storage-reclamation)).
 
 ## The judge path: two minutes, no wallet
 
-The playground tells the release 5 story with a cast. It is a browser model of the contracts, so you can watch every
+The playground tells the earmark story with a cast. It is a browser model of the contracts, so you can watch every
 rule without a wallet. The next section shows the same rules on the real chain.
 
 | Do this | What you should see |
 |---|---|
-| Open the [playground](https://earmarked.space/treasury/playground?story=release5) | **Release 5 · Earmarks** is selected: one fund, a sponsor (Claire), a donor (Nora) and five teams. Press **Play**, or move with **Next step**. The rail on the right shows the rule in focus |
+| Open the [playground](https://earmarked.space/treasury/playground?story=release5) | **Releases 5–6 · Earmarks** is selected: one fund, a sponsor (Claire), a donor (Nora) and four teams. It plays automatically (press **Pause**/**Play**), or move with **Next step**. The rail on the right shows the rule in focus |
 | **Earmark** | Nora gives 0.30 GNOT earmarked for Reimbursements. Only Reimbursements can spend it, and its leftovers go back to Nora |
 | **Boundary** | Marcus asks Maintenance for 0.70 GNOT. Refused: the fund holds 0.90 GNOT, but 0.30 GNOT is promised to Reimbursements |
 | **Partial** | A 0.25 GNOT expense is paid from Nora's earmark first. Oliver approves 0.20 GNOT with a note, and the unused 0.05 GNOT goes straight back into the earmark |
@@ -58,21 +92,27 @@ rule without a wallet. The next section shows the same rules on the real chain.
 | **Redeem** | Claire closes the fund. Nora redeems what is left of her earmarks, Claire the general leftover. Every coin is accounted for |
 | Press **Try it yourself** | Free play: switch roles and run your own requests |
 
+The playground runs the release 5 rules, which release 6 keeps. Open grants and deposit addresses are on Onyx below.
+
 ## See it on Onyx: one minute, no wallet
 
-These pages are the realm's own `Render()` on Onyx. Fund #3 holds 1.35 GNOT: 0.80 general, 0.40 earmarked for
-Reimbursements and 0.15 for the AI agent. Five requests are on hold, one per team.
+These pages are the realms' own `Render()` on Onyx. Donors put 1.35 GNOT into Fund #3: 0.80 general, 0.40 earmarked
+for Reimbursements and 0.15 for the AI agent. After one 0.04 GNOT payout it holds 1.31 GNOT. Six requests are on hold:
+one per team, and a second from the AI agent.
 
 | Open | What you should see |
 |---|---|
-| [Fund #3](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) | The fund's balance, its buckets (general and each earmark) and its five teams with their caps |
-| [Maintenance asks for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3/check/maintenance/300000) | **Refused, `earmarked_elsewhere`.** The fund has the money, but it is earmarked for other teams |
-| [Maintenance asks for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3/check/maintenance/150000) | **Refused, `reserve_floor`.** Only 100,000 general is free above the floor |
-| [Reimbursements asks for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3/check/reimbursements/300000) | **Passes:** 250,000 from its earmark, 50,000 from the general pool |
-| [Emergency asks for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3/check/emergency/150000) | **Passes:** the emergency team may dig into the reserve floor |
-| [The AI agent asks for 80,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3/check/agent/80000) | **Refused, `item_cap`.** The agent's limit is 50,000 per request |
-| [The AI agent team](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v5:3/agent) | Proposal 1 was settled by a keeper and paid. Proposal 2 was vetoed by a guardian ("No invoice yet"). Proposal 3 waits for anyone to settle it |
-| [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) | The same fund as a workspace: teams, requests, donors, and what each address may do |
+| [Fund #3](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3) | The fund's balance, its buckets (general and each earmark) and its five teams with their caps |
+| [Maintenance asks for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/maintenance/300000) | **Refused, `earmarked_elsewhere`.** The fund has the money, but it is earmarked for other teams |
+| [Maintenance asks for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/maintenance/150000) | **Refused, `reserve_floor`.** Only 100,000 general is free above the floor |
+| [Reimbursements asks for 300,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/reimbursements/300000) | **Passes:** 250,000 from its earmark, 50,000 from the general pool |
+| [Emergency asks for 150,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/emergency/150000) | **Passes:** the emergency team may dig into the reserve floor |
+| [The AI agent asks for 80,000](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/agent/80000) | **Refused, `item_cap`.** The agent's limit is 50,000 per request |
+| [The AI agent team](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6:3/agent) | The agent's proposer, two guardians and 30-block challenge window. [Proposal 1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6:3/agent/1) was settled by a keeper and paid. [Proposal 2](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6:3/agent/2) was vetoed by a guardian ("No invoice yet"). [Proposals 3](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6:3/agent/3) and [4](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6:3/agent/4) wait for anyone to settle them; proposal 4 was signed with the agent's session key |
+| [A donor's receipt](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/donor/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq) | What the donor gave to each bucket, their share, what the bucket has paid out, and what is redeemable now (`0` while the fund is active; it fills in once the fund closes or an early exit opens) |
+| [Fund #4's docs grants](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/docs) | A three-reviewer committee with a quorum of two. [Application 1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/docs/1) asked for 60,000 and was granted 50,000 with a reason, then collected |
+| [Fund #4's docs deposit address](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq) | The address a donor sent 200,000 to with a plain bank send. A keeper swept it into the docs earmark, and the donor's share comes back at close |
+| [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=6) | The same fund as a workspace: teams, requests, donors, and what each address may do |
 
 ## Ask your AI: three minutes
 
@@ -89,17 +129,44 @@ Reimbursements and 0.15 for the AI agent. Five requests are on hold, one per tea
 
 The hosted server has read tools and `prepare_*` tools only. It cannot sign. [Every tool](docs/mcp.md)
 
+## AI agents behind two fences
+
+Gno.land's own plan for agents, the open [`[META] AI agents x Gno`](https://github.com/gnolang/gno/issues/5661)
+issue, starts with read tools in `gnomcp` and defers MCP tools that broadcast arbitrary transactions. Earmarked
+follows that line and adds what a treasury needs. Its hosted MCP server never signs: it checks a request against the
+fund's rules (`check_spend`, `get_next_actions`) and hands back a sign link for a person. `gnomcp` reads any realm;
+Earmarked's tools know what a fund allows.
+
+When an agent acts on its own, it sits behind two fences. Both are live in Fund #3:
+
+1. **The chain's fence: a session key.** The agent's account granted a gnokey session key
+   ([session accounts, #5307](https://github.com/gnolang/gno/pull/5307)) that may only call `optimistic/v6`, expires
+   after 30 days and may spend at most 2 GNOT, gas included. The chain checks this before any realm code runs: when
+   the session key tried to send 1 ugnot, Onyx refused it with `session not allowed error` (simulated at block
+   1,693,242). [The grant](https://rpc.onyx.testnets.gno.land/tx?hash=0xdc0a6bed6d48ebec5c2d019dc43682de4eda56f24cfe2981d503577338865824)
+2. **The realm's fence: the agent team.** Inside `optimistic/v6` the agent is an ordinary proposer: 50,000 per
+   request, 150,000 per period, its own earmark first and the general pool only above the reserve floor, and a
+   30-block window in which a guardian can veto. The session key's proposal went through the same checks, and the
+   realm saw the agent's own address.
+   [Proposal 4](https://rpc.onyx.testnets.gno.land/tx?hash=0xf06b5f843f18ccca7fe7a454f9afd457fc022773402efb62b3a0df14f9a5ea44) · [The 80,000 refusal](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/check/agent/80000) · [The veto](https://rpc.onyx.testnets.gno.land/tx?hash=0x816411388a0785409a9aec1ee19c0881d8afa86312999e5fdc6a28229d5eee2f)
+
+A leaked session key can do no more than the agent team allows, and the team's limits do not depend on the agent
+behaving.
+
 ## With a wallet: five minutes, Adena on Onyx
 
 1. Install [Adena](https://adena.app), switch it to Onyx, and get test GNOT from the
    [faucet](https://faucet.gno.land).
-2. Open [Fund #3](https://earmarked.space/treasury?program=3&release=5) and connect Adena. Under **Earmarks**, press
+2. Open [Fund #3](https://earmarked.space/treasury?program=3&release=6) and connect Adena. Under **Earmarks**, press
    **Add money** next to Reimbursements and give 0.1 GNOT.
-3. Open [Donors](https://earmarked.space/treasury/members?program=3&release=5&by=donors). Your receipt shows what you
-   gave, your share of the Reimbursements earmark and your estimated payout at close.
-4. Do a keeper's job. Proposal 3 on the agent team is due, and Emergency #1 is due once its challenge window ends
-   at block 1,735,649 (about 9 December). Ask your AI to **"Run a keeper round on fund 3"** and sign the link it
-   gives you. Whoever settles first gets it. After that, the page shows it as settled.
+3. Open [Donors](https://earmarked.space/treasury/members?program=3&release=6&by=donors). Your receipt shows what you
+   gave, your share of the Reimbursements earmark and what is redeemable now (`0` until the fund closes or an early
+   exit opens). Gnoweb shows the same receipt at `treasury/v6:3/donor/<your address>`.
+4. Do a keeper's job. Agent proposals 3 and 4 are due, and Emergency #1 is due once its challenge window ends at
+   block 1,743,176. Ask your AI to **"Run a keeper round on fund 3"** and sign the
+   link it gives you. Whoever settles first gets it. After that, the page shows it as settled.
+5. Or apply for a grant on [Fund #4](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/tooling):
+   **Apply for a grant** opens the call in gnoweb. Your application waits for the committee's review.
 
 Please earmark for **Reimbursements**. A deposit to the general pool or to Maintenance changes the refusals above
 for the judges after you.
@@ -107,26 +174,37 @@ for the judges after you.
 ## Transactions you can open
 
 **Fund #3, the live fund (7 December 2026).** Full table with every hash:
-[`docs/ONYX.md`](docs/ONYX.md#release-5-program-c--fund-3--live-showcase-for-judging-gno-ecosystem-q1-earmarked-grant).
+[`docs/ONYX.md`](docs/ONYX.md#release-6--fund-3--live-showcase-for-judging-gno-ecosystem-q1-earmarked-grant).
 
 | What happened | Transaction |
 |---|---|
-| Fund created, five teams added and registered from their own realms | [Create](https://rpc.onyx.testnets.gno.land/tx?hash=0x88f5480c8249d8d49a845ceb59a8cfbd8c3320adc8c411b2577a6a170e4ef9c4) |
-| Sponsor put in 800,000. A donor earmarked 400,000 for Reimbursements and 150,000 for the AI agent | [Open](https://rpc.onyx.testnets.gno.land/tx?hash=0x6bcb187fba7bb8a1fc392742a0892ad972d43acf19013e7e54a082fecc6da02e) · [Earmark](https://rpc.onyx.testnets.gno.land/tx?hash=0x8147e27d6b10374cebe066914572b0d1f56ce07149a57fb40e4abe6cae09b0ac) · [Earmark](https://rpc.onyx.testnets.gno.land/tx?hash=0x1584bf6e95550b9924bbf0b7bf36aa8635734558aea250f2f471e0c5628fb5be) |
-| The AI agent proposed 40,000, a separate keeper settled it after the window, and the payee collected | [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0xea5c0811d0212b01abf27d8991a75f1a77b056e2211fe19cbffdf12a2f6dae0e) · [Settle](https://rpc.onyx.testnets.gno.land/tx?hash=0x09f6a90ce67e559ae261e5767150b9d6c0be574a39edb18145d7f6d61f0942c0) · [Withdraw](https://rpc.onyx.testnets.gno.land/tx?hash=0xa3cff10a9aeaa4efa3ec99fe566a95f7c500610ddef6b98b69da2d89329d2641) |
-| The agent's 80,000 proposal was **refused by the chain** with `item cap exceeded` | Simulated at block 1,685,650, never broadcast |
-| A guardian vetoed the agent's 45,000 prepayment: "No invoice yet. Resubmit with the invoice." | [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0x719821772f0d5ce6523b0f257bc10785a33db5cf21ab454d6afbad9b6936c23c) · [Veto](https://rpc.onyx.testnets.gno.land/tx?hash=0x001256c564af37fdaa9de77f614bbde54b3f7e4920d2547b59c2decd8416e8e0) |
+| Fund created, five teams added and registered from their own realms | [Create](https://rpc.onyx.testnets.gno.land/tx?hash=0x1949cf19aeb1508f205a101f0f812af94b9d98b2fbf91156905f1b3f7d4e8f55) |
+| Sponsor put in 800,000. A donor earmarked 400,000 for Reimbursements and 150,000 for the AI agent | [Open](https://rpc.onyx.testnets.gno.land/tx?hash=0x3e99b00eecff05edcdaec9b6b5ae8b466bd41df783cc1fd903bbdf427b0cf2a6) · [Earmark](https://rpc.onyx.testnets.gno.land/tx?hash=0xdd4c37893a8f58243fd48574811182df22806d122ee30c276525794f4a3e5da4) · [Earmark](https://rpc.onyx.testnets.gno.land/tx?hash=0x99a357aab3b48b0d1e662aff91662e773977fe7e168486ff1cfec41544ccc4a4) |
+| The AI agent proposed 40,000, a separate keeper settled it after the window, and the payee collected | [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0x2f7c68366f6cf13a04dc284561e0b6a9609adfa0d9ab62885fbc5ae25ce2533f) · [Settle](https://rpc.onyx.testnets.gno.land/tx?hash=0x7ce090be9933d0ff294f0560f3b4cb15e1144658f4c0b00f445a32e4abfd369a) · [Withdraw](https://rpc.onyx.testnets.gno.land/tx?hash=0x0074195e1c4852a4e8bfa1d76fde149cef26716ef3e6eb983c5cfaa467ce5999) |
+| The agent's 80,000 proposal was **refused by the chain** with `item cap exceeded` | Simulated at block 1,693,178, never broadcast |
+| A guardian vetoed the agent's 45,000 prepayment: "No invoice yet. Resubmit with the invoice." | [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0x7134b911eebea0faa3da4c67517cbef200989b9b7371239a6af581fb597298e8) · [Veto](https://rpc.onyx.testnets.gno.land/tx?hash=0x816411388a0785409a9aec1ee19c0881d8afa86312999e5fdc6a28229d5eee2f) |
+| The agent granted a session key limited to `optimistic/v6` and proposed 20,000 with it. The same key was refused a 1 ugnot bank send | [Grant](https://rpc.onyx.testnets.gno.land/tx?hash=0xdc0a6bed6d48ebec5c2d019dc43682de4eda56f24cfe2981d503577338865824) · [Propose](https://rpc.onyx.testnets.gno.land/tx?hash=0xf06b5f843f18ccca7fe7a454f9afd457fc022773402efb62b3a0df14f9a5ea44) |
 
-**Fund #1, the whole life of a fund (7 December 2026).** 21 of 21 checks passed.
-[Full table](docs/ONYX.md#release-5-program-a--fund-1--settled-earmark-showcase-release-5-settled-earmark-showcase)
+**Fund #1, the whole life of a fund (7 December 2026).** All 21 checks passed.
+[Full table](docs/ONYX.md#release-6--fund-1--settled-earmark-showcase-release-6-settled-earmark-showcase)
 
 | What happened | Transaction |
 |---|---|
-| A 700,000 Maintenance request was refused, `funds are earmarked for another lane` | Simulated at block 1,670,623 |
-| An expense of 250,000 was approved for 200,000 with a reason. The 50,000 went back to the earmark | [Submit](https://rpc.onyx.testnets.gno.land/tx?hash=0x8686415401919d6d6094334469d7211f82df6b1fe3ca38633b4db41407955bc7) · [Partial approval](https://rpc.onyx.testnets.gno.land/tx?hash=0x08845babe9a0aecd2f04d4b685c0ddc78ef2d0a7b92f851f998f20e60360407a) · [Withdraw](https://rpc.onyx.testnets.gno.land/tx?hash=0x707e9092cdfe126747fc59ed78d48ffb84d02db2a395c3648a8a8d2a60f8403d) |
-| A second 80,000 for the same recipient in the same period escalated to Tier 3 and needed two more reviewers | [Submit](https://rpc.onyx.testnets.gno.land/tx?hash=0x343b9b71f80fe239062de45e9f800e9095ced62e57a7b4b7dc39ed5893df8b90) · [Finance](https://rpc.onyx.testnets.gno.land/tx?hash=0xad86533a2f0a2de576f433414e5a01e64e3a4a4f180998484d51687f30cc0f3d) · [Reviewer](https://rpc.onyx.testnets.gno.land/tx?hash=0xd0f7250d6e1f74cb7636073f363901c967f39e5a0d9f6c76ccb235bf74480cce) · [Reviewer](https://rpc.onyx.testnets.gno.land/tx?hash=0xe7a51ca1b1ba9b644f3b5e232067c0123f8f478bfb026c889fe3a0ec50eb9acc) |
-| Maintenance frozen (a request on it was refused, `lane is frozen`), then unfrozen after the timelock | [Freeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x53269dff7268d0303ed39e5fd285609308b85d4cf9872a28659a17274ea23a23) · [Queue](https://rpc.onyx.testnets.gno.land/tx?hash=0xd62d985e719d89e7fd4e586ad3bd9d682884e37fd05dc05ec6266ae54d692992) · [Unfreeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x11150c9ca014f17fdeefb3cc882c3962f0733e44ad0e40c4724a8e8c0b3ca57f) |
-| Closed. The donor redeemed 100,000 from the earmark, the sponsor 440,000 from the general pool. 900,000 in, 900,000 out | [Close](https://rpc.onyx.testnets.gno.land/tx?hash=0x1e1afba664f2ab3c35f3fd84ad82dadfc5b8fc91a612d90f04ab1e677d8ec772) · [Finalize](https://rpc.onyx.testnets.gno.land/tx?hash=0x957f7ded75aa5950361c63e7a410e0fe1e5c6c95f650d7c54e9c92a2f9c6463d) · [Donor](https://rpc.onyx.testnets.gno.land/tx?hash=0x731678947f11291be38f83d11920baf514279a03207b576c7e35c6272cc01a05) · [Sponsor](https://rpc.onyx.testnets.gno.land/tx?hash=0x128cf5dff7d6951e968dc51c745f250eeda54a5e3feea1774889671c9b4ea0e7) |
+| A 700,000 Maintenance request was refused, `funds are earmarked for another lane` | Simulated at block 1,693,027 |
+| An expense of 250,000 was approved for 200,000 with a reason. The 50,000 went back to the earmark | [Submit](https://rpc.onyx.testnets.gno.land/tx?hash=0xbad14416d2a8a740da87a195658aa7b6d46f221088f922b977d25381111034e4) · [Partial approval](https://rpc.onyx.testnets.gno.land/tx?hash=0xa33389bb9a9668f75b97214fe80ccbd3d8dce99a4897c2d0da9ab468e4aff7eb) · [Withdraw](https://rpc.onyx.testnets.gno.land/tx?hash=0x635ee3a1763012b8357b330a6aac24eecec671b1eed7664ac2eaa0723162b245) |
+| A second 80,000 for the same recipient in the same period escalated to Tier 3 and needed two more reviewers | [Submit](https://rpc.onyx.testnets.gno.land/tx?hash=0x2933cc21bdb95dcbb0d3459120029598086951083dfa8d11141996da33593dce) · [Finance](https://rpc.onyx.testnets.gno.land/tx?hash=0x383f92f4dce6b5143e185e6c154c28fb7b8f3e11cf884f65a870be7f5a091845) · [Reviewer](https://rpc.onyx.testnets.gno.land/tx?hash=0xbad45ed4cade2e24c3bec9d65be86f7ef8f6e50236cf4f58f2efa4a773ae6946) · [Reviewer](https://rpc.onyx.testnets.gno.land/tx?hash=0xc876f7da6618a535246d11f1497d08035a32070f9892ade2e15815f06e09b4e2) |
+| Maintenance frozen (a request on it was refused, `lane is frozen`), then unfrozen after the timelock | [Freeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x921eb8376142f5f376fdd0179d54a7156bdc4fecac9030546d6a229059ed5036) · [Queue](https://rpc.onyx.testnets.gno.land/tx?hash=0x7ee1ffc10e646c49b2af7da8b7579f76169cbf39921a1e09406b1e2b9afb3ee6) · [Unfreeze](https://rpc.onyx.testnets.gno.land/tx?hash=0x5c0f3eaeeec20a512246602c9ba276ba86c57062a3cdf4abddd874a1e873fb99) |
+| A donor sent 50,000 to the Emergency deposit address with a plain bank send. A keeper swept it into the earmark | [Bank send](https://rpc.onyx.testnets.gno.land/tx?hash=0x7eb4ab19b8e4ce7905e0fef307b81768e350bb9ad1a4614501e3f063f9072319) · [Sweep](https://rpc.onyx.testnets.gno.land/tx?hash=0xc1c08a3a7525732cc5de76541d07244f91ff72531f459798c1b8dd564b46b762) |
+| Closed. The deposit's 50,000 went back to its refund address, the donor redeemed 100,000 from the Reimbursements earmark, and the sponsor 440,000 from the general pool. 950,000 in, 950,000 out | [Close](https://rpc.onyx.testnets.gno.land/tx?hash=0xb1442897a70a07e98881c81d36453c05c7b2d7c0622a35855a1f910390d2e5fb) · [Finalize](https://rpc.onyx.testnets.gno.land/tx?hash=0x5ed2f2d7d750c0bf9cfa68169134d7cd40dfc90b423b4efdfd60b651b327dd02) · [Return](https://rpc.onyx.testnets.gno.land/tx?hash=0x27894bcbfec9c50b9b91c18b9f1eb49b8d17a144120ec5ed7dc7de4db6281ef7) · [Donor](https://rpc.onyx.testnets.gno.land/tx?hash=0x67ed1716fe5f1d3c0072fe81eed34e5d75d22ab0d45eb49e476d357aa4e7f936) · [Sponsor](https://rpc.onyx.testnets.gno.land/tx?hash=0x720c90b26221d27b6ee8593d17665f18e89e36e73519aa1ec8c5588ca590b395) |
+
+**Fund #4, open micro-grants (7 December 2026).**
+[Full table](docs/ONYX.md#release-6--fund-4--gnome-tavern-open-micro-grants-pool)
+
+| What happened | Transaction |
+|---|---|
+| A donor earmarked 200,000 for docs grants by sending it to the docs deposit address. A keeper swept it in | [Bank send](https://rpc.onyx.testnets.gno.land/tx?hash=0x98d753248a5eb40743c00e4c2fd8dcbfdcec8fe9e0689f07de9f981b56de106b) · [Sweep](https://rpc.onyx.testnets.gno.land/tx?hash=0x12250ca1e3505ac9f3e484a7b3c7b2effe2282a0b9346a5c10f48efa1e311de0) |
+| An outside applicant asked for 60,000. One reviewer approved 50,000 with a reason, a second approved, and the applicant collected 50,000 | [Apply](https://rpc.onyx.testnets.gno.land/tx?hash=0x0eda0ef8f925ae62066f42268fb2b9a118031674e5ac52347733e347a85d963c) · [Approve in part](https://rpc.onyx.testnets.gno.land/tx?hash=0x26a055fd8e958c7be1db59bf1adcde51e5173a797d96ca77abea9270e7820a2c) · [Approve](https://rpc.onyx.testnets.gno.land/tx?hash=0x865a11e92a03aca8d58f24db3f126893a2cf96419754c28ed2d619818d9f1996) · [Collect](https://rpc.onyx.testnets.gno.land/tx?hash=0xc150feb8d7806ae5806ce1b66c0d267c44f7be618b2165b316e807da68842836) |
+| A reviewer applied too. The chain refused their vote on their own application | [Apply](https://rpc.onyx.testnets.gno.land/tx?hash=0x9a64f2c2fabf2c48d730c09b7443d65bb0c8a6d43559735a452679e34897ecd4) · Refused in simulation at block 1,693,431 |
 
 ## What the chain refuses
 
@@ -142,10 +220,12 @@ Each row is a Gno test that makes the bad call and expects the realm to abort wi
 | Take an earmark out early while it is on hold | Blocked until the hold resolves, then equal shares | `treasury_test.gno` `TestBankRunBlockedWhileHeld` |
 | Redeem when nothing is redeemable | `nothing to redeem right now` | `treasury_test.gno` `TestAttacksAndSpentEpochUnderContributionModel` |
 | Review your own milestone, or vote twice | `recipient cannot review their own milestone`, `reviewer already voted` | `maintenance_test.gno` `TestMilestoneQuorumDeadlockAndCancel` |
-| Approve an expense paid to yourself as finance officer | `finance officer cannot be the recipient` | `reimbursements_test.gno` `TestExpenseDualControlAndRoleRotation` |
+| Approve an expense paid to yourself as finance approver | `finance officer cannot be the recipient` | `reimbursements_test.gno` `TestExpenseDualControlAndRoleRotation` |
 | Split one payment to stay in a lower tier | Escalated to Tier 3 | `escalation_test.gno` `TestTiersAndAntiSplittingExposure` |
 | Review your own request after a role change | `requester cannot review their own request` | `escalation_test.gno` `TestRotatedSubmitterCannotReviewOwnRequest` |
 | Settle before the challenge window ends, or veto after it | `challenge window is still open`, `challenge window has ended` | `optimistic_test.gno` `TestChallengeVetoSettlementAndRotation` |
+| Review your own grant application, or keep two open at once | `reviewers cannot review their own application`, `you already have an open application in this lane` | `open_grants_test.gno` `TestCommitteeDecidesOpenApplications` |
+| Point a deposit's refunds back into Earmarked | `refund address must be outside Earmarked` | `deposit_test.gno` `TestPlainTransferSweepCloseAndReturn` |
 
 And what must hold:
 - Every ledger change ends with a conservation check: funded = available + reserved + claimable + paid, for each
@@ -156,47 +236,35 @@ And what must hold:
 Run them yourself with Gno v1.8.0 and Node.js 20.9+:
 
 ```sh
-gno -C contracts test -v ./...        # 41 Gno tests for the package and the five realms
-python3 -B test_local.py "$GNOROOT"   # an in-memory node running signed release 5 transactions
-npm ci && npm test                    # 192 unit tests for the app and the MCP server
-npm run build && npm run test:e2e     # 67 Playwright browser tests
+gno -C contracts test -v ./...        # 46 Gno tests for the package and the seven realms
+python3 -B test_local.py "$GNOROOT"   # an in-memory node running signed release 6 transactions
+npm ci && npm test                    # 220 unit tests for the app and the MCP server
+npm run build && npm run test:e2e     # 75 Playwright browser tests
 ```
 
 ## Current limits
 
-- **The donor page in gnoweb fails.** On Onyx, `treasury/v5:<fund>/donor/<address>` returns an error. Its address
-  check calls `revive()`, which Onyx allows only in tests, so the unit tests could not catch it. Every other page
-  works: 113 linked pages were checked on 7 December 2026. Deployed packages cannot change, so the fix waits for the
-  next package version. Read donor receipts in the [app](https://earmarked.space/treasury/members?program=3&release=5&by=donors),
-  with `GetDonor` through `vm/qeval`, or with the MCP tool `get_donor_receipt`.
-- **Fund #2 was the first live run.** It tells the same story with 150,000-block holds, which lapse around block
-  1,820,700, about 13 December. Fund #3 repeats it with 900,000-block holds so its requests stay open through
-  judging.
+- **Deposits wait for a sweep.** Coins sent to a deposit address sit there until someone calls `Sweep`. Anyone may:
+  the **Deposit addresses** panel on the fund's **Donors** tab has a **Sweep into fund** button, and the MCP tool
+  `prepare_deposit` prepares the call. A plain send alone does not move the money into the fund.
+- **Fund #2 has short holds.** It tells Fund #3's story with 150,000-block holds, which lapse after about a week.
+  Fund #3 uses 900,000-block holds so its requests stay open through judging.
 - **Testnet only.** Everything runs on Onyx with test GNOT.
 - **Names.** Releases 1 to 4 live under `.../shared_budget/...`, the project's first name. The evidence domain is still
   `shared-budget/v1`, because the deployed contracts hash it.
 
 ## Before and after the hackathon
 
-Submissions opened on 23 November 2026. The repository's first commit is from 28 November. Everything in it was built
-during the event, across five releases on Onyx, all still live:
-
-| Release | Paths | What it added |
-|---|---|---|
-| 1 and 2 | `.../shared_budget/.../v1`, `v2` | One shared pool, a 2-of-3 maintenance team and a dual-control reimbursements team |
-| 3 | `.../shared_budget/.../v3` | Up to eight teams, the reserve floor, the optimistic team, `CheckSpend` pages, storage reclamation |
-| 4 | `.../shared_budget/.../v4` | GRC20 and bank denoms, DAO sponsors, timelocked limits, two-step sponsor transfer |
-| 5 | `.../earmarked/.../v5` | Earmarks, pro-rata refunds, freeze and retire, partial approval, the approval matrix, the AI agent team and MCP |
-
-Reused: the docs page layout follows the author's earlier project Pusaka. The landing and footer illustrations were
-made with an image model.
+Submissions opened on 23 November 2026 and the repository's first commit is from 28 November. Everything was built
+during the event, across six releases on Onyx that all stay live: 1 to 4 under `.../shared_budget/...`, 5 and 6
+under `.../earmarked/...` ([record](docs/ONYX.md)). Reused: the docs page layout follows the author's earlier
+project Pusaka. The landing and footer illustrations were made with an image model.
 
 ## If something doesn't work
 
 | Problem | What to do |
 |---|---|
 | "Onyx is temporarily unavailable" | The app reads Onyx directly. Press **Retry**, or use the playground, which needs no network |
-| A `/donor/` page in gnoweb shows an error | See Current limits above. Use the app's **Donors** page |
 | A check page gives a different verdict from this guide | Someone added money to the general pool or to Maintenance since this was written. The fund's page shows the current balance |
 | Your AI cannot find the tools | Check that the connector points at `https://earmarked.space/api/mcp`. Some apps need a new chat after adding a connector |
 | Adena does not show Onyx | Add the network by hand: chain ID `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443` |

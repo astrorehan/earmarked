@@ -849,6 +849,8 @@
 
 .ws-page-meta .status-amber {
   --chip-ink: var(--warning);
+  /* Warning text on its own tint is about 4.2:1; a touch of ink brings it past 4.5:1 in both themes. */
+  color: color-mix(in srgb, var(--warning) 80%, var(--foreground));
 }
 
 .ws-page-meta .status-red {

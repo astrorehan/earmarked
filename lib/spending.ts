@@ -1,4 +1,4 @@
-import { formatGnot, isExitWindowOpen, isPositiveInt64, parseGnotToUgnot, programPolicies, type Policy, type Program, type SpendCheckResult, type SpendConstraint } from './budget'
+import { formatGnot, hasEarmarks, isExitWindowOpen, isPositiveInt64, parseGnotToUgnot, programPolicies, type Policy, type Program, type SpendCheckResult, type SpendConstraint } from './budget'
 
 export const EMERGENCY_RESERVE = 100_000n
 
@@ -99,7 +99,7 @@ export type SpendCheck = ReturnType<typeof evaluateSpend> & {
 }
 
 export function evaluatePolicySpend(program: Program, policy: Policy, amount: bigint): SpendCheck {
-  if (program.release === '5') {
+  if (hasEarmarks(program.release)) {
     const itemCap = BigInt(policy.itemCap)
     const periodCap = BigInt(policy.periodCap)
     const used = BigInt(policy.used)

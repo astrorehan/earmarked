@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { CHAPTERS, SECTIONS, chapterMarkdown, matchSections, sectionFromHash, type Block } from '../components/docs/chapters'
-import { LIVE_CHECKS, LIVE_CHECKS_V5, RECORDED, V4_PACKAGES, V5_PACKAGES, type RecordedTx } from '../components/docs/evidence'
+import { LIVE_CHECKS, LIVE_CHECKS_V5, LIVE_CHECKS_V6, RECORDED, V4_PACKAGES, V5_PACKAGES, V6_PACKAGES, type RecordedTx } from '../components/docs/evidence'
 import { FLOWS } from '../components/docs/flows'
 import { inlineTokens, linkKind, mapLinks, plainText } from '../components/docs/inline'
 import { transactionLink } from '../lib/budget'
@@ -80,7 +80,10 @@ test('every docs link points at a section, a page region, an app route or an abs
 })
 
 test('the explorer’s lanes link to their spec, name only their own roles and fit the rail', () => {
-  assert.deepEqual(FLOWS.map((flow) => flow.id), ['maintenance', 'reimbursements', 'emergency', 'agent', 'check', 'close'])
+  assert.deepEqual(
+    FLOWS.map((flow) => flow.id),
+    ['maintenance', 'reimbursements', 'open-grants', 'emergency', 'agent', 'deposit', 'check', 'close'],
+  )
   for (const flow of FLOWS) {
     assert.equal(sectionFromHash(`#${flow.spec}`), flow.spec, flow.id)
     assert.deepEqual(Object.keys(flow.routes).sort(), flow.outcomes.map((outcome) => outcome.id).sort(), flow.id)
@@ -105,6 +108,7 @@ test('every recorded transaction matches its block in docs/ONYX.md', () => {
     ...Object.values(RECORDED).flatMap((value): RecordedTx[] => (Array.isArray(value) ? value : [value])),
     ...V4_PACKAGES.map((item) => item.deploy),
     ...V5_PACKAGES.map((item) => item.deploy),
+    ...V6_PACKAGES.map((item) => item.deploy),
   ]
   assert.ok(txs.length >= 60)
   for (const { block, hash } of txs) {
@@ -113,6 +117,7 @@ test('every recorded transaction matches its block in docs/ONYX.md', () => {
   }
   for (const url of Object.values(LIVE_CHECKS)) assert.match(url, /treasury\/v4:1\/check\/[a-z]+\/150000$/)
   for (const url of Object.values(LIVE_CHECKS_V5)) assert.match(url, /treasury\/v5:3\/check\/[a-z]+\/[0-9]+$/)
+  for (const url of Object.values(LIVE_CHECKS_V6)) assert.match(url, /treasury\/v6:3\/check\/[a-z]+\/[0-9]+$/)
 })
 
 test('search keeps sections holding every word, case- and apostrophe-insensitive', () => {

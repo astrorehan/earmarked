@@ -3,6 +3,7 @@ import { createEarmarkedMcpServer } from '../lib/mcp/server'
 
 async function main() {
   const agentKey = process.env.EARMARKED_AGENT_KEY?.trim()
+  const agentMaster = process.env.EARMARKED_AGENT_MASTER?.trim()
   const passwordFile = process.env.EARMARKED_AGENT_PASSWORD_FILE?.trim()
   const gnokeyBin = process.env.EARMARKED_GNOKEY_BIN?.trim()
   const gnokeyHome = process.env.EARMARKED_GNOKEY_HOME?.trim()
@@ -12,6 +13,7 @@ async function main() {
     ...(agentKey && {
       signer: {
         agentKey,
+        ...(agentMaster && { agentMaster }),
         passwordFile,
         gnokeyBin,
         gnokeyHome,

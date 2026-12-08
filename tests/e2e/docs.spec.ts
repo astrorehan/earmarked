@@ -19,7 +19,9 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
 
   const explorer = page.getByRole('region', { name: 'Request explorer' })
   const tabs = explorer.getByRole('tab')
-  await expect(tabs).toHaveText(['Maintenance', 'Reimbursements', 'Emergency', 'AI agent', 'Spending check', 'Close & refund'])
+  await expect(tabs).toHaveText([
+    'Maintenance', 'Reimbursements', 'Open grants', 'Emergency', 'AI agent', 'Deposit addresses', 'Spending check', 'Close & refund',
+  ])
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   const panel = explorer.getByRole('tabpanel')
   await expect(panel).toHaveAccessibleName('Maintenance')
@@ -32,6 +34,8 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Home')
   await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(panel).toHaveAccessibleName('Open grants')
   await page.keyboard.press('ArrowRight')
   await expect(panel).toHaveAccessibleName('Emergency')
 
@@ -57,7 +61,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   const reader = page.getByRole('region', { name: 'The full reference, on one page.' })
   const search = reader.getByRole('searchbox', { name: 'Search the docs' })
   const count = reader.getByRole('complementary').getByRole('status')
-  await expect(count).toHaveText('34 sections')
+  await expect(count).toHaveText('37 sections')
 
   await page.keyboard.press('/')
   await expect(search).toBeFocused()
@@ -75,7 +79,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   await expect(reader.getByRole('heading', { level: 3, name: /Storage reclaimed/ })).toBeVisible()
 
   await search.fill('')
-  await expect(count).toHaveText('34 sections')
+  await expect(count).toHaveText('37 sections')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const guide = reader.getByRole('article', { name: 'Using Earmarked, start to finish' })
   await guide.getByRole('button', { name: 'Copy Guide as Markdown' }).click()

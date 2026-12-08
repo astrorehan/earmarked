@@ -16,6 +16,7 @@ import {
   hasDynamicLanes,
   hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isExitWindowOpen,
   isNonNegativeInt64,
   isPolicyLane,
@@ -26,12 +27,15 @@ import {
   type PolicyKind,
   type SpendConstraint,
 } from '../budget'
+import { depositAddress, validateRefundAddress } from '../deposit'
 import { generateNonce, proofDigest } from '../evidence'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '../leftover-preview'
 import {
+  getDeposit,
   getDonor,
   getExposure,
   getItemDetails,
+  getOpenApplicationOf,
   getPolicyDetails,
   getProgram,
   getSpendCheck,
@@ -76,7 +80,8 @@ const keyNamePattern = /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/
 const invalidMemoPattern = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[|\[\]<>]/u
 
 const lightMethods = new Set([
-  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Veto', 'Withdraw', 'Redeem',
+  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Approve', 'ApprovePartial', 'Reject',
+  'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
   'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
   'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
 ])
@@ -124,7 +129,7 @@ export async function handlePrepareFund(
     const amount = requireAmount(args.amount)
     const earmark = args.earmark?.trim() ?? ''
     if (earmark && !hasEarmarks(release)) {
-      return toolError(`Earmarked funding needs release 5 (requested release "${release}").`)
+      return toolError(`Earmarked funding needs release 5 or 6 (requested release "${release}").`)
     }
 
     const program = await getProgram(release, id)
@@ -146,7 +151,7 @@ export async function handlePrepareFund(
     let targetBucket = program.general
     if (hasEarmarks(release) && !opening) {
       if (earmark) {
-        if (!isPolicyLane(earmark, '5')) return toolError(`"${earmark}" is not a valid team name for release 5.`)
+        if (!isPolicyLane(earmark, release)) return toolError(`"${earmark}" is not a valid team name for release ${release}.`)
         const policy = findPolicy(program, earmark)
         if (!policy) return toolError(`Team "${earmark}" does not exist in Fund #${id}.`)
         if (policy.retired) return toolError(`Team "${earmark}" is retired and cannot receive earmarked funding.`)
@@ -158,11 +163,11 @@ export async function handlePrepareFund(
         targetBucket = policy.earmark
       }
       call = {
-        realm: realms('5').treasury,
+        realm: realms(release).treasury,
         method: token ? 'FundToken' : 'Fund',
         args: token ? [program.id, earmark, amount] : [program.id, earmark],
         ...(!token && { amount, denom: asset }),
-        release: '5',
+        release,
         program: program.id,
       }
       paramNames = token ? ['programID', 'earmark', 'amount'] : ['programID', 'earmark']
@@ -268,14 +273,19 @@ export async function handlePrepareSubmitRequest(
     if (kind === 'custom') {
       return toolError(`Team "${team}" uses a custom policy realm (${policy.path}); prepare calls directly against it.`)
     }
+    if (kind === 'open_grants') {
+      return toolError(
+        `Team "${team}" is an open grants lane where the caller applies for themselves (no separate recipient). Call prepare_apply_open_grant instead.`,
+      )
+    }
 
-    // optimistic/v3 panics on holdBlocks <= challenge; v4 and v5 on holdBlocks < challenge + 2.
+    // optimistic/v3 panics on holdBlocks <= challenge; v4+ on holdBlocks < challenge + 2.
     const minHold = roles.challengeBlocks ? BigInt(roles.challengeBlocks) + (hasMultiAsset(release) ? 2n : 1n) : 0n
     if (kind === 'optimistic' && roles.challengeBlocks && BigInt(holdBlocks) < minHold) {
       return toolError(`holdBlocks must be at least ${minHold} for this optimistic team.`)
     }
 
-    if (kind === 'escalation' && roles.limits) {
+    if (kind === 'escalation' && roles.limits && hasEarmarks(release)) {
       const pettyLimit = BigInt(roles.limits.pettyLimit)
       const standardLimit = BigInt(roles.limits.standardLimit)
       const amt = BigInt(amount)
@@ -288,7 +298,7 @@ export async function handlePrepareSubmitRequest(
         (isPetty && amt <= pettyLimit) ||
         (isFinance && amt <= pettyLimit) ||
         (lacksTier3Quorum && amt <= standardLimit)
-      const prior = needsExposure ? BigInt((await getExposure(id, team, recipient)).exposure) : 0n
+      const prior = needsExposure ? BigInt((await getExposure(id, team, recipient, release)).exposure) : 0n
       const exposure = prior + amt
       const tier = exposure <= pettyLimit ? 1 : exposure <= standardLimit ? 2 : 3
 
@@ -296,7 +306,7 @@ export async function handlePrepareSubmitRequest(
         return toolError('Petty approver cannot be the recipient for a tier 1 request.')
       }
       if (tier >= 2 && isFinance) {
-        return toolError('Finance officer cannot be the recipient for a tier 2 or tier 3 request.')
+        return toolError('Finance approver cannot be the recipient for a tier 2 or tier 3 request.')
       }
       if (tier === 3 && lacksTier3Quorum) {
         return toolError('Choose a payee who leaves enough eligible reviewers to meet tier 3 quorum.')
@@ -333,8 +343,8 @@ export async function handlePrepareSubmitRequest(
     let call: Call
     let paramNames: string[]
 
-    if (release === '5' || kind === 'escalation') {
-      const submitMethod: Record<Exclude<PolicyKind, 'custom'>, string> = {
+    if (hasEarmarks(release) || kind === 'escalation') {
+      const submitMethod: Record<Exclude<PolicyKind, 'custom' | 'open_grants'>, string> = {
         maintenance: 'SubmitMilestone',
         reimbursements: 'SubmitExpense',
         optimistic: 'Propose',
@@ -407,7 +417,7 @@ export async function handlePrepareReview(
     const itemId = requireItemId(args.item)
 
     if (args.action === 'approve_partial' && !hasEarmarks(release)) {
-      return toolError(`Partial approval (approve_partial) requires release 5 (requested release "${release}").`)
+      return toolError(`Partial approval (approve_partial) requires release 5 or 6 (requested release "${release}").`)
     }
     if ((args.action === 'veto' || args.action === 'settle') && !hasDynamicLanes(release)) {
       return toolError(`Action "${args.action}" requires release 3 or newer (requested release "${release}").`)
@@ -457,8 +467,8 @@ export async function handlePrepareReview(
     if (kind !== 'optimistic' && (args.action === 'veto' || args.action === 'settle')) {
       return toolError(`Team "${team}" (${kind}) does not support action "${args.action}".`)
     }
-    if (args.action === 'approve_partial' && kind !== 'reimbursements' && kind !== 'escalation') {
-      return toolError('Partial approval is only supported on release 5 reimbursements or escalation teams.')
+    if (args.action === 'approve_partial' && kind !== 'reimbursements' && kind !== 'escalation' && kind !== 'open_grants') {
+      return toolError('Partial approval is only supported on reimbursements, escalation, or open grants teams.')
     }
 
     const trimmedCaller = args.caller?.trim()
@@ -467,12 +477,12 @@ export async function handlePrepareReview(
     if (kind === 'escalation' && args.action === 'approve_partial' && (details.tier ?? 1) === 3) {
       if (validCaller && validCaller !== roles.financeOfficer) {
         return toolError(
-          `Only the finance officer${roles.financeOfficer ? ` (${roles.financeOfficer})` : ''} can partially approve tier 3 requests.`,
+          `Only the finance approver${roles.financeOfficer ? ` (${roles.financeOfficer})` : ''} can partially approve tier 3 requests.`,
         )
       }
       if (details.financeVote) {
         return toolError(
-          `Finance officer already voted on tier 3 request #${itemId}; partial approval is only available before the finance officer votes.`,
+          `Finance approver already voted on tier 3 request #${itemId}; partial approval is only available before the finance approver votes.`,
         )
       }
     }
@@ -500,15 +510,15 @@ export async function handlePrepareReview(
         const roleHint =
           kind === 'optimistic'
             ? `not a guardian for optimistic team "${team}"`
-            : kind === 'maintenance'
+            : kind === 'maintenance' || kind === 'open_grants'
               ? `not a registered reviewer for team "${team}"`
               : kind === 'reimbursements'
-                ? `not the finance officer for team "${team}"`
+                ? `not the finance approver for team "${team}"`
                 : tier === 1
                   ? `not the petty approver for tier 1 requests on team "${team}"`
                   : tier === 2
-                    ? `not the finance officer for tier 2 requests on team "${team}"`
-                    : `not the finance officer or a registered reviewer for tier 3 requests on team "${team}"`
+                    ? `not the finance approver for tier 2 requests on team "${team}"`
+                    : `not the finance approver or a registered reviewer for tier 3 requests on team "${team}"`
         return toolError(`Caller ${validCaller} is ${roleHint}.`)
       }
       if (!eligibility.actions.includes(args.action)) {
@@ -543,7 +553,7 @@ export async function handlePrepareReview(
           )
         }
         const reason = validateMemo(args.reason ?? '', 'Reason')
-        if (release === '5') {
+        if (hasEarmarks(release)) {
           call = {
             realm: policy.path,
             method: 'Veto',
@@ -561,7 +571,7 @@ export async function handlePrepareReview(
             `Proposal #${itemId} cannot be settled yet: challenge window ends at block ${details.challengeEnd ?? '0'}${height > 0n ? ` (current height is ${workspace.height})` : ''}. Settle opens at block ${details.challengeEnd ?? '0'}.`,
           )
         }
-        if (release === '5') {
+        if (hasEarmarks(release)) {
           call = {
             realm: policy.path,
             method: 'Settle',
@@ -577,8 +587,8 @@ export async function handlePrepareReview(
         return toolError(`Optimistic team "${team}" supports actions "veto" or "settle" (got "${args.action}").`)
       }
     } else if (args.action === 'approve_partial') {
-      if (!hasEarmarks(release) || (kind !== 'reimbursements' && kind !== 'escalation')) {
-        return toolError('Partial approval is only supported on release 5 reimbursements or escalation teams.')
+      if (!hasEarmarks(release) || (kind !== 'reimbursements' && kind !== 'escalation' && kind !== 'open_grants')) {
+        return toolError('Partial approval is only supported on reimbursements, escalation, or open grants teams.')
       }
       if (!evidenceValue) return toolError('No on-chain evidence commitment found for this item.')
       const approvedAmount = requireAmount(args.approvedAmount ?? '', 'approvedAmount')
@@ -590,7 +600,7 @@ export async function handlePrepareReview(
         'Reason',
         BigInt(approvedAmount) < BigInt(details.reservation.amount),
       )
-      const method = kind === 'escalation' ? 'ReviewPartial' : 'DecidePartial'
+      const method = kind === 'open_grants' ? 'ApprovePartial' : kind === 'escalation' ? 'ReviewPartial' : 'DecidePartial'
       call = {
         realm: policy.path,
         method,
@@ -602,21 +612,44 @@ export async function handlePrepareReview(
     } else if (args.action === 'approve' || args.action === 'reject') {
       if (!evidenceValue) return toolError('No on-chain evidence commitment found for this item.')
       const approve = args.action === 'approve'
-      if (release === '5' || kind === 'escalation') {
-        const method = kind === 'maintenance' ? 'Vote' : kind === 'escalation' ? 'Review' : 'Decide'
-        call = {
-          realm: policy.path,
-          method,
-          args: [program.id, team, itemId, evidenceValue, String(approve)],
-          release,
-          program: program.id,
+      if (kind === 'open_grants') {
+        if (approve) {
+          call = {
+            realm: policy.path,
+            method: 'Approve',
+            args: [program.id, team, itemId, evidenceValue],
+            release,
+            program: program.id,
+          }
+          paramNames = ['programID', 'lane', 'itemID', 'evidence']
+        } else {
+          const reason = validateMemo(args.reason ?? '', 'Reason')
+          call = {
+            realm: policy.path,
+            method: 'Reject',
+            args: [program.id, team, itemId, evidenceValue, reason],
+            release,
+            program: program.id,
+          }
+          paramNames = ['programID', 'lane', 'itemID', 'evidence', 'reason']
         }
       } else {
-        call = decideItem(program, details.reservation, evidenceValue, approve, kind).prepare([evidenceValue])
+        if (hasEarmarks(release) || kind === 'escalation') {
+          const method = kind === 'maintenance' ? 'Vote' : kind === 'escalation' ? 'Review' : 'Decide'
+          call = {
+            realm: policy.path,
+            method,
+            args: [program.id, team, itemId, evidenceValue, String(approve)],
+            release,
+            program: program.id,
+          }
+        } else {
+          call = decideItem(program, details.reservation, evidenceValue, approve, kind).prepare([evidenceValue])
+        }
+        paramNames = multiAsset
+          ? ['programID', 'lane', 'itemID', 'evidence', 'approve']
+          : ['programID', 'itemID', 'evidence', 'approve']
       }
-      paramNames = multiAsset
-        ? ['programID', 'lane', 'itemID', 'evidence', 'approve']
-        : ['programID', 'itemID', 'evidence', 'approve']
     } else {
       return toolError(`Team "${team}" (${kind}) does not support action "${args.action}".`)
     }
@@ -664,7 +697,7 @@ export async function handlePrepareWithdraw(
     const rawTeam = args.team.trim()
     const isRefund = rawTeam === 'refund'
     if (isRefund && hasEarmarks(release)) {
-      return toolError('Release 5 uses pro-rata Redeem instead of refund/0 Withdraw. Use prepare_redeem instead.')
+      return toolError(`Release ${release} uses pro-rata Redeem instead of refund/0 Withdraw. Use prepare_redeem instead.`)
     }
     const team = isRefund ? 'refund' : requireTeam(rawTeam, release)
     const rawItem = args.item.trim()
@@ -763,15 +796,15 @@ export async function handlePrepareRedeem(
     const release = resolveRelease(args.release)
     if (!hasEarmarks(release)) {
       return toolError(
-        `Redeem needs release 5 (requested release "${release}"). Use prepare_withdraw with team "refund" and item "0" on earlier releases.`,
+        `Redeem needs release 5 or 6 (requested release "${release}"). Use prepare_withdraw with team "refund" and item "0" on earlier releases.`,
       )
     }
     const id = requireProgramId(args.fund)
     const earmark = args.earmark?.trim() ?? ''
-    if (earmark && !isPolicyLane(earmark, '5')) {
-      return toolError(`"${earmark}" is not a valid earmark team name for release 5.`)
+    if (earmark && !isPolicyLane(earmark, release)) {
+      return toolError(`"${earmark}" is not a valid earmark team name for release ${release}.`)
     }
-    const program = await getProgram('5', id)
+    const program = await getProgram(release, id)
     const policy = earmark ? findPolicy(program, earmark) : undefined
     if (earmark && !policy) {
       return toolError(`Team "${earmark}" does not exist in Fund #${id}.`)
@@ -812,7 +845,7 @@ export async function handlePrepareRedeem(
     const trimmedCaller = args.caller?.trim()
     let estimate: string | undefined
     if (trimmedCaller && isAddress(trimmedCaller)) {
-      const receipt = await getDonor(id, trimmedCaller)
+      const receipt = await getDonor(id, trimmedCaller, release)
       const stake = receipt.stakes.find((s) => s.earmark === earmark)
       if (!stake || BigInt(stake.contributed) === 0n) {
         if (stake && BigInt(stake.redeemed) > 0n) {
@@ -833,10 +866,10 @@ export async function handlePrepareRedeem(
     }
 
     const call: Call = {
-      realm: realms('5').treasury,
+      realm: realms(release).treasury,
       method: 'Redeem',
       args: [program.id, earmark],
-      release: '5',
+      release,
       program: program.id,
     }
     const data = formatUnsignedCall(
@@ -850,7 +883,7 @@ export async function handlePrepareRedeem(
       options.siteUrl,
     )
     const summary = appendSignLine(
-      `Prepared unsigned Redeem call for Fund #${id} (release 5), bucket "${bucket}"` +
+      `Prepared unsigned Redeem call for Fund #${id} (release ${release}), bucket "${bucket}"` +
         (estimate !== undefined ? ` (estimated payout: ${readableAmount(estimate, programUnit(program))}).` : '.'),
       data.signUrl,
     )
@@ -995,8 +1028,8 @@ export async function handlePrepareKeeper(
           getPolicyDetails(release, id, team),
         ])
         const kind = roles.kind ?? knownPolicyKind(release, team, policy.path)
-        if (kind !== 'maintenance' && kind !== 'escalation') {
-          return toolError(`ResolveDeadlock only applies to maintenance or escalation teams ("${team}" is ${kind}).`)
+        if (kind !== 'maintenance' && kind !== 'escalation' && kind !== 'open_grants') {
+          return toolError(`ResolveDeadlock only applies to maintenance, escalation, or open grants teams ("${team}" is ${kind}).`)
         }
         if (details.reservation.status !== 'reserved') {
           return toolError(`Request #${itemId} on team "${team}" is ${details.reservation.status}, not pending.`)
@@ -1029,7 +1062,7 @@ export async function handlePrepareKeeper(
 
       case 'execute_caps': {
         if (!hasMultiAsset(release)) {
-          return toolError(`ExecutePolicyCaps requires release 4 or 5 (requested release "${release}").`)
+          return toolError(`ExecutePolicyCaps requires release 4 or newer (requested release "${release}").`)
         }
         if (!args.team?.trim()) return toolError('execute_caps requires team.')
         const team = requireTeam(args.team, release)
@@ -1065,10 +1098,10 @@ export async function handlePrepareKeeper(
 
       case 'execute_unfreeze': {
         if (!hasEarmarks(release)) {
-          return toolError(`ExecuteUnfreezeLane requires release 5 (requested release "${release}").`)
+          return toolError(`ExecuteUnfreezeLane requires release 5 or 6 (requested release "${release}").`)
         }
         if (!args.team?.trim()) return toolError('execute_unfreeze requires team.')
-        const team = requireTeam(args.team, '5')
+        const team = requireTeam(args.team, release)
         const policy = findPolicy(program, team)
         if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
         if (status !== 'active' && status !== 'issuance_closed') {
@@ -1088,21 +1121,21 @@ export async function handlePrepareKeeper(
           realm: treasuryRealm,
           method: 'ExecuteUnfreezeLane',
           args: [program.id, team],
-          release: '5',
+          release,
           program: program.id,
         }
         paramNames = ['programID', 'lane']
         extra.team = team
-        summaryBase = `Prepared unsigned ExecuteUnfreezeLane call for Fund #${id} (release 5), team "${team}".`
+        summaryBase = `Prepared unsigned ExecuteUnfreezeLane call for Fund #${id} (release ${release}), team "${team}".`
         break
       }
 
       case 'execute_add_policy': {
         if (!hasEarmarks(release)) {
-          return toolError(`ExecuteAddPolicy requires release 5 (requested release "${release}").`)
+          return toolError(`ExecuteAddPolicy requires release 5 or 6 (requested release "${release}").`)
         }
         if (!args.team?.trim()) return toolError('execute_add_policy requires team.')
-        const team = requireTeam(args.team, '5')
+        const team = requireTeam(args.team, release)
         if (status !== 'active') {
           return toolError(`Fund #${id} is ${status}; adding a queued team requires an active fund.`)
         }
@@ -1118,18 +1151,18 @@ export async function handlePrepareKeeper(
           realm: treasuryRealm,
           method: 'ExecuteAddPolicy',
           args: [program.id, team],
-          release: '5',
+          release,
           program: program.id,
         }
         paramNames = ['programID', 'lane']
         extra.team = team
-        summaryBase = `Prepared unsigned ExecuteAddPolicy call for Fund #${id} (release 5), team "${team}".`
+        summaryBase = `Prepared unsigned ExecuteAddPolicy call for Fund #${id} (release ${release}), team "${team}".`
         break
       }
 
       case 'execute_reserve_floor': {
         if (!hasMultiAsset(release)) {
-          return toolError(`ExecuteReserveFloor requires release 4 or 5 (requested release "${release}").`)
+          return toolError(`ExecuteReserveFloor requires release 4 or newer (requested release "${release}").`)
         }
         if (status !== 'active') {
           return toolError(`Fund #${id} is ${status}; reserve floor changes require an active fund.`)
@@ -1155,13 +1188,13 @@ export async function handlePrepareKeeper(
 
       case 'execute_limits': {
         if (!hasEarmarks(release)) {
-          return toolError(`ExecuteLimits requires release 5 (requested release "${release}").`)
+          return toolError(`ExecuteLimits requires release 5 or 6 (requested release "${release}").`)
         }
         if (!args.team?.trim()) return toolError('execute_limits requires team.')
-        const team = requireTeam(args.team, '5')
+        const team = requireTeam(args.team, release)
         const policy = findPolicy(program, team)
         if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
-        const roles = await getPolicyDetails('5', id, team)
+        const roles = await getPolicyDetails(release, id, team)
         if (roles.kind !== 'escalation' || !roles.limits) {
           return toolError(`ExecuteLimits only applies to escalation teams ("${team}" is ${roles.kind ?? 'unknown'}).`)
         }
@@ -1181,12 +1214,12 @@ export async function handlePrepareKeeper(
           realm: policy.path,
           method: 'ExecuteLimits',
           args: [program.id, team],
-          release: '5',
+          release,
           program: program.id,
         }
         paramNames = ['programID', 'lane']
         extra.team = team
-        summaryBase = `Prepared unsigned ExecuteLimits call for Fund #${id} (release 5), team "${team}".`
+        summaryBase = `Prepared unsigned ExecuteLimits call for Fund #${id} (release ${release}), team "${team}".`
         break
       }
 
@@ -1221,6 +1254,305 @@ export async function handlePrepareKeeper(
 
     const data = formatUnsignedCall(call, paramNames, args.caller, extra, options.siteUrl)
     const summary = appendSignLine(summaryBase, data.signUrl)
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareApplyOpenGrant(
+  args: {
+    fund: string
+    team: string
+    amount: string
+    holdBlocks: string
+    proofDigest: string
+    memo?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(`Open grants require release 6 (requested release "${release}"). Pass release "6".`)
+    }
+    const id = requireProgramId(args.fund)
+    const team = requireTeam(args.team, release)
+    const amount = requireAmount(args.amount)
+    const holdBlocks = requireAmount(args.holdBlocks, 'holdBlocks')
+    const digest = args.proofDigest.trim().toLowerCase()
+    if (!hex64Pattern.test(digest)) {
+      return toolError('Enter a 64-character lowercase hex SHA-256 proofDigest.')
+    }
+    const memo = validateMemo(args.memo ?? '', 'Memo')
+
+    const program = await getProgram(release, id)
+    if (program.status !== 'active') {
+      return toolError(`Fund #${id} is "${program.status}" and cannot accept new applications.`)
+    }
+    const policy = findPolicy(program, team)
+    if (!policy) return toolError(`Team "${team}" does not exist in Fund #${id}.`)
+    if (!policy.registered) return toolError(`Team "${team}" is not registered yet.`)
+    if (policy.retired) return toolError(`Team "${team}" is retired and cannot accept new applications.`)
+    if (policy.frozen) return toolError(`Team "${team}" is frozen and cannot accept new applications until it is unfrozen.`)
+    if (isExitWindowOpen(policy, program.status)) {
+      return toolError(
+        `Team "${team}" is paused in its exit window while a limit change is queued (executable from block ${policy.pendingCapsETA}); apply after it is applied or canceled.`,
+      )
+    }
+    if (BigInt(holdBlocks) > BigInt(program.maxHoldBlocks)) {
+      return toolError(`holdBlocks (${holdBlocks}) exceeds the fund maxHoldBlocks (${program.maxHoldBlocks}).`)
+    }
+
+    const roles = await getPolicyDetails(release, id, team)
+    const kind: PolicyKind = roles.kind ?? knownPolicyKind(release, team, policy.path)
+    if (kind !== 'open_grants') {
+      return toolError(`Team "${team}" is ${kind}, not an open grants team. Use prepare_submit_request instead.`)
+    }
+    if (roles.maxHoldBlocks && BigInt(holdBlocks) > BigInt(roles.maxHoldBlocks)) {
+      return toolError(`holdBlocks (${holdBlocks}) exceeds this open grants lane's maxHoldBlocks (${roles.maxHoldBlocks}).`)
+    }
+    if (roles.maxOpen !== undefined && roles.openApplications !== undefined && roles.openApplications.length >= roles.maxOpen) {
+      return toolError(`Team "${team}" already has ${roles.openApplications.length}/${roles.maxOpen} open applications.`)
+    }
+
+    const trimmedCaller = args.caller?.trim()
+    if (trimmedCaller && isAddress(trimmedCaller)) {
+      if (roles.quorum !== undefined && roles.reviewers.filter((r) => r !== trimmedCaller).length < roles.quorum) {
+        return toolError('Applying as this reviewer would leave fewer than quorum eligible committee members.')
+      }
+      const openItemId = await getOpenApplicationOf(id, team, trimmedCaller, release).catch(() => '0')
+      if (openItemId && openItemId !== '0') {
+        return toolError(`Caller ${trimmedCaller} already has open application #${openItemId} on "${team}" (one open application per address).`)
+      }
+    }
+
+    const spend = await getSpendCheck(release, id, team, amount)
+    if (!spend.allowed) {
+      const constraint: SpendConstraint | null = spend.bindingConstraint || null
+      const info = constraint ? SPEND_CONSTRAINT_EXPLANATIONS[constraint] : null
+      const reason = constraint
+        ? `${constraint}${info ? `: ${info.label.toLowerCase()}` : ''}`
+        : 'spend limit exceeded'
+      return toolError(
+        `Team "${team}" cannot reserve ${readableAmount(amount, programUnit(program))} right now (${reason}). ` +
+          `The largest amount that fits is ${readableAmount(spend.maxAllowed, programUnit(program))}. Call check_spend for details.`,
+      )
+    }
+
+    const call: Call = {
+      realm: policy.path,
+      method: 'Apply',
+      args: [program.id, team, amount, holdBlocks, digest, memo],
+      release,
+      program: program.id,
+    }
+    const data = formatUnsignedCall(
+      call,
+      ['programID', 'lane', 'amount', 'holdBlocks', 'proofDigest', 'memo'],
+      args.caller,
+      { team, policyKind: 'open_grants' },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned Apply call on open grants lane "${team}" (release ${release}) in Fund #${id}: ` +
+        `${readableAmount(amount, programUnit(program))}, hold ${holdBlocks} blocks. Caller becomes the applicant and payee.`,
+      data.signUrl,
+    )
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareDeposit(
+  args: {
+    fund: string
+    action: 'sweep' | 'return' | 'rescue'
+    earmark?: string
+    refundTo: string
+    denom?: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(`Plain-transfer deposit actions require release 6 (requested release "${release}"). Pass release "6".`)
+    }
+    const id = requireProgramId(args.fund)
+    const rawEarmark = args.earmark?.trim() ?? ''
+    const earmark = rawEarmark ? requireTeam(rawEarmark, release) : ''
+    const refundTo = args.refundTo.trim()
+    const refundError = validateRefundAddress(refundTo, release)
+    if (refundError) return toolError(refundError)
+
+    const program = await getProgram(release, id)
+    const asset = programDenom(program) ?? 'ugnot'
+    if (args.action !== 'rescue' && isTokenAsset(asset)) {
+      return toolError(
+        `Fund #${id} holds a GRC20 token (${asset}). Deposit addresses only support native bank coins; use prepare_fund (FundToken) instead.`,
+      )
+    }
+    const lanePolicy = earmark ? findPolicy(program, earmark) : undefined
+    if (args.action === 'return' && earmark && !lanePolicy) {
+      return toolError(`Team "${earmark}" does not exist in Fund #${id}.`)
+    }
+
+    const deposit = await getDeposit(id, earmark, refundTo, release).catch(() => undefined)
+    const addr = deposit?.address || depositAddress(id, earmark, refundTo, release)
+    const depositRealm = realms(release).deposit
+    const unit = programUnit(program)
+    const bucketLabel = earmark ? `earmark "${earmark}"` : 'general fund'
+
+    let call: Call
+    let paramNames: string[]
+    let summaryBase: string
+    let exitWindowOnlyRefund = false
+
+    if (args.action === 'sweep') {
+      if (deposit && BigInt(deposit.waiting) === 0n) {
+        return toolError(
+          `No ${asset} is waiting at deposit address ${addr} for Fund #${id} (${bucketLabel}). Send native ${asset} there first.`,
+        )
+      }
+      // deposit.Sweep panics while the bucket waits (a draft fund or a queued cap change), so the coins stay put.
+      if (deposit?.state === 'wait') {
+        return toolError(
+          `Deposit address ${addr} cannot be swept into Fund #${id} (${bucketLabel}) yet: ${deposit.reason || 'the bucket is not taking deposits right now'}. The coins stay at the address until it can.`,
+        )
+      }
+      call = {
+        realm: depositRealm,
+        method: 'Sweep',
+        args: [program.id, earmark, refundTo],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'earmark', 'refundTo']
+      summaryBase =
+        deposit?.state === 'refund'
+          ? `Prepared unsigned deposit.Sweep call for Fund #${id} (${bucketLabel}, release ${release}): refunds ${readableAmount(deposit.waiting, unit)} back to ${refundTo} (${deposit.reason || 'bucket closed'}).`
+          : `Prepared unsigned deposit.Sweep call for Fund #${id} (${bucketLabel}, release ${release})${deposit ? `: sweeps ${readableAmount(deposit.waiting, unit)} into the fund` : ''}.`
+    } else if (args.action === 'return') {
+      if (deposit && (!deposit.redeemable || BigInt(deposit.contributed) === 0n)) {
+        return toolError(
+          BigInt(deposit.contributed) === 0n
+            ? `Deposit address ${addr} has no live stake left in Fund #${id} (${bucketLabel}).`
+            : `Deposit address ${addr} is not redeemable right now (${deposit.reason || deposit.state}).`,
+        )
+      }
+      exitWindowOnlyRefund = Boolean(
+        program.status !== 'closed' &&
+          lanePolicy &&
+          !lanePolicy.retired &&
+          lanePolicy.pendingCapsETA &&
+          lanePolicy.pendingCapsETA !== '0',
+      )
+      if (exitWindowOnlyRefund) {
+        const trimmedCaller = args.caller?.trim()
+        if (trimmedCaller && isAddress(trimmedCaller) && trimmedCaller !== refundTo) {
+          return toolError(
+            `During an exit window on team "${earmark}", only the refund address (${refundTo}) may call deposit.Return to leave early, not ${trimmedCaller}.`,
+          )
+        }
+      }
+      call = {
+        realm: depositRealm,
+        method: 'Return',
+        args: [program.id, earmark, refundTo],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'earmark', 'refundTo']
+      summaryBase =
+        `Prepared unsigned deposit.Return call for Fund #${id} (${bucketLabel}, release ${release}): ` +
+        `redeems pro-rata leftover share and forwards it to ${refundTo}` +
+        (deposit?.contributed && deposit.contributed !== '0' ? ` (live stake: ${readableAmount(deposit.contributed, unit)})` : '') +
+        (exitWindowOnlyRefund
+          ? `. During this exit window, only the refund address (${refundTo}) can sign this early exit.`
+          : '.')
+    } else if (args.action === 'rescue') {
+      const denom = args.denom?.trim() ?? ''
+      if (!denom || !isBankDenom(denom) || denom.startsWith('grc20:')) {
+        return toolError('Enter a valid native bank coin denom to rescue (for example, uatom).')
+      }
+      if (denom === asset) {
+        return toolError(`Cannot rescue the fund's own coin (${asset}); use action "sweep" instead.`)
+      }
+      call = {
+        realm: depositRealm,
+        method: 'Rescue',
+        args: [program.id, earmark, refundTo, denom],
+        release,
+        program: program.id,
+      }
+      paramNames = ['programID', 'earmark', 'refundTo', 'denom']
+      summaryBase = `Prepared unsigned deposit.Rescue call for Fund #${id} (${bucketLabel}, release ${release}): forwards stray ${denom} from ${addr} to ${refundTo}.`
+    } else {
+      return toolError('Choose deposit action "sweep", "return", or "rescue".')
+    }
+
+    const data = formatUnsignedCall(
+      call,
+      paramNames,
+      exitWindowOnlyRefund ? (args.caller?.trim() || refundTo) : args.caller,
+      {
+        action: args.action,
+        earmark: earmark || 'general',
+        refundTo,
+        depositAddress: addr,
+        ...(exitWindowOnlyRefund && { requiredSigner: refundTo }),
+        ...(deposit && { deposit }),
+      },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(summaryBase, data.signUrl)
+    return toolSuccess(summary, data)
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handlePrepareRegisterToken(
+  args: {
+    regKey: string
+    release?: string
+    caller?: string
+  },
+  options: PrepareOptions = {},
+): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(`RegisterFromRegistry requires release 6 (requested release "${release}"). Pass release "6".`)
+    }
+    const regKey = args.regKey.trim()
+    // The sign page refuses values over 256 characters, so a longer key could never become a sign link.
+    if (!regKey || regKey.length > 256 || !/^[a-zA-Z0-9_./:-]+$/.test(regKey) || !regKey.includes('.')) {
+      return toolError('Enter a valid grc20reg token key, like gno.land/r/gnoland/wugnot.wugnot.')
+    }
+    const call: Call = {
+      realm: realms(release).treasury,
+      method: 'RegisterFromRegistry',
+      args: [regKey],
+      release,
+    }
+    const data = formatUnsignedCall(
+      call,
+      ['regKey'],
+      args.caller,
+      { regKey, registry: 'gno.land/r/nt/grc20reg/v0' },
+      options.siteUrl,
+    )
+    const summary = appendSignLine(
+      `Prepared unsigned RegisterFromRegistry call on treasury/v6 for "${regKey}". Anyone may call; idempotent. Use the returned key as grc20:<key> when creating a fund.`,
+      data.signUrl,
+    )
     return toolSuccess(summary, data)
   } catch (error) {
     return toolError(formatError(error))
@@ -1277,6 +1609,11 @@ export type GnokeyRunner = (
 
 export type SignerConfig = {
   agentKey: string
+  /**
+   * Master key (name or g1 address) when agentKey is a gnokey session key. The chain then signs for the master
+   * but only within the session's allowed paths, spend limit and expiry; gnokey passes it as -master.
+   */
+  agentMaster?: string
   passwordFile?: string
   gnokeyBin?: string
   gnokeyHome?: string
@@ -1343,6 +1680,7 @@ function buildGnokeyArgv(
     send?: string
     simulate: 'only' | 'test'
     agentKey: string
+    agentMaster?: string
     rpcUrl: string
     gnokeyHome?: string
   },
@@ -1372,6 +1710,7 @@ function buildGnokeyArgv(
     '-simulate',
     params.simulate,
     '-insecure-password-stdin',
+    ...(params.agentMaster ? ['-master', params.agentMaster] : []),
     params.agentKey,
   ]
 }
@@ -1400,6 +1739,10 @@ export async function handleSignAndBroadcast(
     const agentKey = config.agentKey.trim()
     if (!agentKey || !keyNamePattern.test(agentKey)) {
       return toolError('EARMARKED_AGENT_KEY must name a valid local gnokey key.')
+    }
+    const agentMaster = config.agentMaster?.trim() || undefined
+    if (agentMaster && !keyNamePattern.test(agentMaster) && !isAddress(agentMaster)) {
+      return toolError('EARMARKED_AGENT_MASTER must name a local gnokey key or a g1 address.')
     }
     const realm = args.realm.trim()
     if (!isOnyxRealmPath(realm)) {
@@ -1449,6 +1792,7 @@ export async function handleSignAndBroadcast(
       send,
       simulate: 'only',
       agentKey,
+      agentMaster,
       rpcUrl,
       gnokeyHome: config.gnokeyHome,
     })
@@ -1469,12 +1813,14 @@ export async function handleSignAndBroadcast(
 
     if (args.confirm !== true) {
       const summary =
-        `Simulation succeeded for ${realm}.${method} with key "${agentKey}". ` +
+        `Simulation succeeded for ${realm}.${method} with key "${agentKey}"` +
+        (agentMaster ? ` (session key of ${agentMaster}). ` : '. ') +
         'Not broadcast because confirm is not true. Re-run with confirm: true to broadcast.'
       return toolSuccess(summary, {
         simulated: true,
         broadcasted: false,
         agentKey,
+        ...(agentMaster && { agentMaster }),
         realm,
         method,
         args: args.args,
@@ -1490,6 +1836,7 @@ export async function handleSignAndBroadcast(
       send,
       simulate: 'test',
       agentKey,
+      agentMaster,
       rpcUrl,
       gnokeyHome: config.gnokeyHome,
     })
@@ -1507,13 +1854,16 @@ export async function handleSignAndBroadcast(
     }
     const txHash = extractTxHash(`${broadcast.stdout}\n${broadcast.stderr}`)
     const summary =
-      `Broadcasted ${realm}.${method} with key "${agentKey}" on ${CHAIN_ID}` +
+      `Broadcasted ${realm}.${method} with key "${agentKey}"` +
+      (agentMaster ? ` (session key of ${agentMaster})` : '') +
+      ` on ${CHAIN_ID}` +
       (txHash ? ` (tx ${txHash}).` : '.')
     return toolSuccess(summary, {
       simulated: true,
       broadcasted: true,
       txHash,
       agentKey,
+      ...(agentMaster && { agentMaster }),
       realm,
       method,
       args: args.args,

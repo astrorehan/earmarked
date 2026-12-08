@@ -1,5 +1,5 @@
 import { bech32 } from 'bech32'
-import { CHAIN_ID, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
+import { CHAIN_ID, hasEarmarks, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
 import { isBankDenom } from './assets'
 
 export type Call = {
@@ -22,7 +22,7 @@ export type TokenFundingState = {
 }
 
 export function tokenFundingCalls(call: Call, asset: string, state: TokenFundingState): Call[] {
-  const amount = call.release === '5' && call.method === 'FundToken' ? call.args[2] : call.args[1]
+  const amount = hasEarmarks(call.release) && call.method === 'FundToken' ? call.args[2] : call.args[1]
   if (!hasMultiAsset(call.release) || (call.method !== 'OpenToken' && call.method !== 'FundToken') ||
     state.asset !== asset || !isNonNegativeInt64(state.allowance) || !isPositiveInt64(amount)) {
     throw new Error('The token funding details changed. Reopen the action to refresh them.')
@@ -35,7 +35,8 @@ export function tokenFundingCalls(call: Call, asset: string, state: TokenFunding
 }
 
 const lightMethods = new Set([
-  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Veto', 'Withdraw', 'Redeem',
+  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Approve', 'ApprovePartial', 'Reject',
+  'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
   'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
   'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
 ])

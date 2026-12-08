@@ -36,7 +36,7 @@ export default async function SignPage({
                 <div>
                   <h1 id="sign-invalid-title">This link can&apos;t be signed</h1>
                   <p className="sign-sub">
-                    The sign page only accepts valid release 5 Earmarked transaction links.
+                    The sign page only accepts valid release 5 and 6 Earmarked transaction links.
                   </p>
                 </div>
               </div>

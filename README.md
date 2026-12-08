@@ -11,6 +11,11 @@ into the protected reserve. When the fund closes, every donor gets back the same
 Your AI assistant can read the fund, check a payment and prepare the transaction. Only a person signs, and the chain
 enforces every limit either way.
 
+Earmarked is built for the treasury rules in the draft Gno.land Constitution: money given for one purpose stays
+with that purpose, spending is reviewed before and after, a team's funds can be frozen or returned, and nobody
+reviews their own request. [JUDGE.md](JUDGE.md#built-for-the-treasury-rules-in-the-draft-gnoland-constitution) maps
+each rule to the code.
+
 Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tavern/detail) (23 November to
 18 December 2026) and live on the Onyx testnet (`onyx-1`).
 
@@ -18,21 +23,23 @@ Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tave
 |---|---|
 | **Web app** | https://earmarked.space |
 | **Judge path** (two minutes, no wallet) | https://earmarked.space/treasury/playground?story=release5 |
-| **Live fund on Onyx** (Fund #3, open for requests) | [In the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
-| **Settled fund on Onyx** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:1) |
+| **Live fund on Onyx** (Fund #3, open for requests) | [In the app](https://earmarked.space/treasury?program=3&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3) |
+| **Settled fund on Onyx** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
+| **Open micro-grants on Onyx** (Fund #4, anyone can apply) | [In the app](https://earmarked.space/treasury?program=4&release=6) · [Grant teams in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4) |
+| **Release 5** (the previous release, still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
 | **Connect your AI** (Claude, ChatGPT, Gemini, Cursor, VS Code, Claude Code) | https://earmarked.space/ai · MCP endpoint `https://earmarked.space/api/mcp` |
 | **Documentation website** | https://docs.earmarked.space |
 | **Guide for judges** | [JUDGE.md](JUDGE.md) |
 | **Demo video** | [`public/demo/earmarked.webm`](public/demo/earmarked.webm) (1:44, recorded on releases 2 and 4) |
 | **On-chain record** | [`docs/ONYX.md`](docs/ONYX.md): every deployment and transaction, with hashes |
-| **Main realm path** | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5` |
+| **Main realm path** | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6` |
 
 ## Why
 
 A DAO, an open-source project or a grant program usually has one pot of money and several groups that spend it.
-Today they choose between two bad options. One multisig approves every payment, so a taxi receipt waits behind a
-$50,000 vendor contract. Or the money is split into separate escrows, and one team runs dry while another sits on
-cash it cannot share.
+Today they choose between two bad options. One multisig votes on every payment, so a small infrastructure bill
+waits in the same queue as a large milestone grant. Or the money is split into separate escrows, and one team runs
+dry while another sits on cash it cannot share.
 
 Donors have it worse. Someone who gives for infrastructure has no way to make sure it is spent on infrastructure, and
 when the program ends, whatever is left goes to whoever holds the keys.
@@ -45,13 +52,16 @@ given to. Leftovers go back to the people who gave them.
 1. **Set up a fund.** A sponsor, a person or a DAO realm, creates the fund, sets a reserve floor that routine
    spending cannot touch, and adds up to eight teams. Each team is its own Gno realm with its own approval rule
    and caps.
-2. **Fund it.** Anyone can add to the general pool or earmark money for one team.
+2. **Fund it.** Anyone can add to the general pool or earmark money for one team. A wallet or DAO that can only
+   send coins uses a deposit address: a plain bank send to it becomes an earmark once anyone sweeps it in.
 3. **Spend under each team's rule.** A request reserves the money at once, from the team's earmark first and then
    the general pool. The team's rule decides who approves it:
    - **Maintenance:** two of three reviewers.
-   - **Reimbursements:** a finance officer who can be neither the clerk nor the recipient.
+   - **Reimbursements:** a finance officer who can be neither the submitter nor the recipient.
    - **Operations:** a three-tier approval matrix. Splitting one payment into small ones still triggers the higher tier.
    - **Emergency** and an **AI agent** team: pay after a challenge window unless a guardian vetoes.
+   - **Open grants:** anyone applies, paid to their own address. A committee decides by quorum, and nobody reviews
+     their own application.
 
    Approvers can approve less than asked, with a note.
 4. **The chain says no.** It refuses, before anything moves, any request that would:
@@ -61,32 +71,36 @@ given to. Leftovers go back to the people who gave them.
 
    The sponsor can freeze a team instantly. Unfreezing waits out a timelock.
 5. **Close and give back.** At close, each donor redeems the same percentage of what is left in each bucket they
-   funded. Approved payments stay collectable forever.
+   funded, and a deposit address forwards its share to its refund address. Approved payments stay collectable
+   forever.
 
 **With your AI.** Add the MCP endpoint to the assistant you already use. It can read funds and requests, check
 whether a payment fits, list what needs your attention, and prepare a transaction. Every prepared transaction comes
 with a **sign link**: Earmarked rebuilds a plain-English summary from the transaction itself, and you sign in Adena.
-The hosted server never holds a key. With the local server, an agent can hold its own key as a team member, and
-the chain still caps it, lets guardians veto it and records why it acted. In the live fund, the `agent` team does
-exactly that.
+The hosted server never holds a key. With the local server, an agent can be a team member behind two fences: a
+gnokey session key that the chain limits to one realm, a spend limit and an expiry, and the team's own caps and
+guardian veto. In the live fund, the `agent` team does exactly that, and it records why it acted.
 
 ## Built on Gno
 
 | Package | Path under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/` | What it does |
 |---|---|---|
 | [`budget`](contracts/budget/budget.gno) | `p/.../budget/v4` | Pure package: the five-state ledger, checked `int64` and 128-bit `MulDiv` math, the spending check, evidence commitments and the SVG bars. Any realm can import it |
-| [`treasury`](contracts/treasury/treasury.gno) | `r/.../treasury/v5` | Holds the money (`ugnot`, bank denoms or GRC20) in general and per-team earmark buckets. Freeze and retire teams, timelocked limit changes, pro-rata `Redeem`, `PruneClosed`. Render pages for every fund, team, earmark and spending check |
-| [`maintenance`](contracts/maintenance/maintenance.gno) | `r/.../maintenance/v5` | M-of-N milestone review with deadlock release |
-| [`reimbursements`](contracts/reimbursements/reimbursements.gno) | `r/.../reimbursements/v5` | Dual-control expenses with partial approval |
-| [`escalation`](contracts/escalation/escalation.gno) | `r/.../escalation/v5` | Three-tier approval matrix with anti-splitting |
-| [`optimistic`](contracts/optimistic/optimistic.gno) | `r/.../optimistic/v5` | Challenge window, guardian veto and permissionless settlement. Used by the emergency and AI agent teams |
-| [`custom_policy`](examples/custom_policy/custom_policy.gno) | `r/.../custom_policy/v5` | A minimal third-party team rule that plugs into the treasury |
-| [`dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | `r/.../dao_sponsor/v5` | A DAO realm that sponsors and runs a fund |
+| [`treasury`](contracts/treasury/treasury.gno) | `r/.../treasury/v6` | Holds the money (`ugnot`, bank denoms or GRC20 tokens, including ones listed in `grc20reg`) in general and per-team earmark buckets. Freeze and retire teams, timelocked limit changes, pro-rata `Redeem`, `PruneClosed`. Render pages for every fund, team, earmark, donor receipt and spending check |
+| [`maintenance`](contracts/maintenance/maintenance.gno) | `r/.../maintenance/v6` | M-of-N milestone review with deadlock release |
+| [`reimbursements`](contracts/reimbursements/reimbursements.gno) | `r/.../reimbursements/v6` | Dual-control expenses with partial approval |
+| [`escalation`](contracts/escalation/escalation.gno) | `r/.../escalation/v6` | Three-tier approval matrix with anti-splitting |
+| [`optimistic`](contracts/optimistic/optimistic.gno) | `r/.../optimistic/v6` | Challenge window, guardian veto and permissionless settlement. Used by the emergency and AI agent teams |
+| [`open_grants`](contracts/open_grants/open_grants.gno) | `r/.../open_grants/v6` | Anyone applies for a micro-grant; a reviewer committee decides by quorum, can grant less with a reason, and never reviews its own application |
+| [`deposit`](contracts/deposit/deposit.gno) | `r/.../deposit/v6` | Deposit addresses (`cur.Sub()`): a plain bank send becomes a contribution to one bucket, and the address's share goes back to its refund address at close |
+| [`custom_policy`](examples/custom_policy/custom_policy.gno) | `r/.../custom_policy/v6` | A minimal third-party team rule that plugs into the treasury |
+| [`dao_sponsor`](examples/dao_sponsor/dao_sponsor.gno) | `r/.../dao_sponsor/v6` | A DAO realm that sponsors and runs a fund |
 
 Each team realm registers with the treasury through `cross(cur)`, and the treasury checks the calling realm on every
 reserve and decision. A new rule is a new realm, with no change to the treasury. Every change to the ledger ends with a
 conservation check: funded = available + reserved + claimable + paid, for every bucket and their total. The deployed
-files match this repository byte for byte: `node scripts/verify-release-hashes.mjs`.
+files match this repository byte for byte: `node scripts/verify-release-hashes.mjs --onyx` reads each one back from the
+chain with `vm/qfile`.
 
 More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [on-chain record](docs/ONYX.md)
 
@@ -108,9 +122,9 @@ Contracts need [Gno v1.8.0](https://github.com/gnolang/gno/releases/tag/v1.8.0) 
 
 ```sh
 gno -C contracts lint ./...
-gno -C contracts test -v ./...           # unit tests for the package and the five realms
+gno -C contracts test -v ./...           # 46 tests for the package and the seven realms
 python3 scripts/test-gno.py "$GNOROOT"   # seeded ledger checks and transaction costs
-python3 -B test_local.py "$GNOROOT"      # boots an in-memory node and runs signed release 5 transactions
+python3 -B test_local.py "$GNOROOT"      # boots an in-memory node and runs signed release 6 transactions
 ```
 
 The web app and MCP server need Node.js 20.9+:
@@ -121,16 +135,16 @@ npm run typecheck && npm test   # unit tests
 npm run build && npm run test:e2e
 npm run dev                     # http://localhost:3000
 npm run mcp                     # local stdio MCP server, see docs/mcp.md
-npm run keeper -- --fund 3 --release 5   # sign links for due duties (expire, settle, queued changes, close)
+npm run keeper -- --fund 3 --release 6   # sign links for due duties (expire, settle, queued changes, close)
 ```
 
-To deploy to Onyx and run the showcases, see [`scripts/README-onyx-release5.md`](scripts/README-onyx-release5.md).
+To deploy to Onyx and run the showcases, see [`scripts/README-onyx-release6.md`](scripts/README-onyx-release6.md).
 
 ## Before and after the hackathon
 
 The repository's first commit is dated **28 November 2026**, five days after submissions opened. Everything here
-was built during the event, across five releases on Onyx: releases 1 to 4 under `.../shared_budget/...`, the
-project's first name, and release 5 under `.../earmarked/...`. All five stay live. [`docs/ONYX.md`](docs/ONYX.md)
+was built during the event, across six releases on Onyx: releases 1 to 4 under `.../shared_budget/...`, the
+project's first name, and releases 5 and 6 under `.../earmarked/...`. All six stay live. [`docs/ONYX.md`](docs/ONYX.md)
 records each one.
 
 Reused: the layout of the docs page follows the author's earlier project Pusaka. The landing and footer illustrations

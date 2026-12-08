@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { explorerPath, policyApprovers, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { explorerPath, hasEarmarks, policyApprovers, programPolicies, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
 import { planTotals } from '@/lib/plan'
 import { programAttention } from '../attention'
 import { DonorReceiptPanel, EarmarksPanel } from '../earmarks'
@@ -26,8 +26,13 @@ import {
   useNewRequest,
 } from './common'
 
-/** The four steps of the fund's loop with the people and figures behind each, read from Onyx and the plan. */
-function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, planned: bigint, planSource: string, href: (path?: string) => string): FlowStep[] {
+/** The four on-chain steps of the fund's loop with the people and figures behind each, read from Onyx. */
+function flowSteps(
+  workspace: Workspace,
+  teams: Team[],
+  roles: ProgramRoles,
+  href: (path?: string, extra?: Record<string, string>) => string,
+): FlowStep[] {
   const { program } = workspace
   const unit = programAssetUnit(program)
   const requests = teams.flatMap((team) => workspace.activity[team.lane]?.items ?? [])
@@ -35,18 +40,40 @@ function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, pla
   const waiting = requests.filter((item) => item.status === 'reserved').length
   const ready = requests.filter((item) => item.status === 'approved' && !item.paid).length
   const details = teams.map((team) => roles[team.lane]).filter((entry) => entry !== undefined)
+  const earmarksEnabled = hasEarmarks(program.release)
+  const earmarkedFunded = earmarksEnabled
+    ? programPolicies(program).reduce((sum, policy) => sum + BigInt(policy.earmark?.balance.funded ?? '0'), 0n)
+    : 0n
+  const allOpenGrants = teams.length > 0 && teams.every((team) => team.kind === 'open_grants')
+  const hasOpenGrants = teams.some((team) => team.kind === 'open_grants')
   return [
     {
-      key: 'plan', icon: 'table', title: 'Plan', who: 'The treasurer sets what each team expects to spend',
+      key: 'fund',
+      icon: 'coins',
+      title: 'Fund',
+      who: earmarksEnabled
+        ? 'Donors deposit general or earmarked funds on-chain'
+        : 'The treasurer deposits funds on-chain',
       people: [program.sponsor],
-      metric: planned > 0n
-        ? <><CoinAmount value={planned.toString()} unit={unit} /> <span>{planSource === 'example' ? 'in the example plan' : 'planned this period'}</span></>
-        : <span>No plan yet</span>,
-      href: href('/treasury/plan'), linkLabel: 'Open the plan',
+      metric: (
+        <>
+          <CoinAmount value={program.balance.funded} unit={unit} />{' '}
+          <span>{earmarkedFunded > 0n ? 'general + earmarked' : 'funded'}</span>
+        </>
+      ),
+      href: earmarksEnabled ? href('/treasury/members', { by: 'donors' }) : href('/treasury/members'),
+      linkLabel: earmarksEnabled ? 'Earmarks & donors' : 'Members',
     },
     {
-      key: 'ask', icon: 'handCoins', title: 'Ask', who: 'A team member asks for money, with a receipt',
-      people: details.map((entry) => entry.submitter),
+      key: 'ask',
+      icon: 'handCoins',
+      title: 'Ask',
+      who: allOpenGrants
+        ? 'Anyone submits a grant application with proof'
+        : hasOpenGrants
+          ? 'A team member or grant applicant submits a request with proof'
+          : 'A team member submits a request with proof',
+      people: details.map((entry) => entry.submitter).filter(Boolean),
       metric: <span><strong>{thisPeriod.length}</strong> {thisPeriod.length === 1 ? 'request' : 'requests'} this period</span>,
       href: href('/treasury/requests'), linkLabel: 'See requests',
     },
@@ -57,7 +84,7 @@ function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, pla
       href: href('/treasury/teams'), linkLabel: 'Team rules',
     },
     {
-      key: 'collect', icon: 'wallet', title: 'Collect', who: 'The payee takes approved money straight from the fund',
+      key: 'collect', icon: 'wallet', title: 'Collect', who: 'The payee collects approved funds straight from the treasury',
       people: requests.filter((item) => item.status === 'approved').map((item) => item.recipient),
       metric: <><CoinAmount value={program.balance.paid} unit={unit} /> <span>paid{ready > 0 ? ` · ${ready} ready to collect` : ''}</span></>,
       href: href('/treasury/transactions'), linkLabel: 'Payments',
@@ -66,7 +93,7 @@ function flowSteps(workspace: Workspace, teams: Team[], roles: ProgramRoles, pla
 }
 
 export function OverviewPage() {
-  const { program, teams, roles, signer, href, programActions, programKey, workspace, revision, requestAction } = useTreasury()
+  const { program, teams, roles, signer, href, programActions, programKey, workspace, revision, requestAction, id, validId, failure } = useTreasury()
   const active = program?.status === 'active'
   const plan = usePlan(programKey, workspace, teams, roles)
   const request = useNewRequest()
@@ -75,7 +102,10 @@ export function OverviewPage() {
   return (
     <ProgramPage
       eyebrow="Shared fund"
-      title={program?.title || `Fund #${program?.id ?? ''}`}
+      title={
+        program?.title ||
+        (program ? `Fund #${program.id}` : failure && failure !== 'unavailable' ? 'Fund not found' : validId ? `Fund #${id}` : 'Fund')
+      }
       description={program && teams.length > 0
         ? `One shared fund for ${teams.length} ${teams.length === 1 ? 'team' : 'teams'}. Each team has its own budget and its own way of approving spending, and everyone sees the same numbers.`
         : undefined}
@@ -106,7 +136,18 @@ export function OverviewPage() {
         return (
           <div className="dash-stack">
             {teams.length > 0 && (
-              <MoneyFlow steps={flowSteps(workspace, teams, roles, planned, plan.source, href)} />
+              <MoneyFlow
+                steps={flowSteps(workspace, teams, roles, href)}
+                note={
+                  <Link href={href('/treasury/plan')} className="quiet-link fx-arrow">
+                    Optional off-chain plan
+                    {planned > 0n && (
+                      <> · <CoinAmount value={planned.toString()} unit={unit} /></>
+                    )}{' '}
+                    <Icon name="arrow" size={14} />
+                  </Link>
+                }
+              />
             )}
             <div className="dash-overview-grid">
               <section className="dashboard-panel overview-panel dash-balance" aria-labelledby="balance-title">
@@ -118,7 +159,7 @@ export function OverviewPage() {
                 <LedgerOverview
                   balance={workspace.program.balance}
                   reserveFloor={workspace.program.reserveFloor}
-                  generalAvailable={workspace.program.release === '5' ? workspace.program.general?.balance.available : undefined}
+                  generalAvailable={hasEarmarks(workspace.program.release) ? workspace.program.general?.balance.available : undefined}
                   unit={unit}
                 />
               </section>
@@ -150,7 +191,7 @@ export function OverviewPage() {
 
             <EarmarksPanel workspace={workspace} teams={teams} signer={signer} href={href} onAction={requestAction} />
 
-            {workspace.program.release === '5' && signer && (
+            {hasEarmarks(workspace.program.release) && signer && (
               <DonorReceiptPanel
                 program={workspace.program}
                 teams={teams}

@@ -904,9 +904,9 @@ export const RELEASE5_SUMMARY_RULES: StorySummaryRule[] = [
 ]
 
 /**
- * Runs every Release 5 beat through the pure `lib/earmark-model.ts` engine so
+ * Runs every releases 5–6 earmark beat through the pure `lib/earmark-model.ts` engine so
  * every bucket balance, earmark-first split, anti-splitting tier, freeze check,
- * and pro-rata donor receipt matches the v5 contract rules exactly.
+ * and pro-rata donor receipt matches the v5/v6 contract rules exactly.
  */
 export function buildRelease5Story(): Release5StoryData {
   const steps: Release5StoryStep[] = []
@@ -969,7 +969,7 @@ export function buildRelease5Story(): Release5StoryData {
     logTitle: 'Claire opened the fund with 0.60 GNOT',
     logDetail: 'General bucket funded · 0.10 GNOT emergency reserve protects general money only.',
     ruleBadge: 'General bucket & reserve',
-    ruleNote: 'In Release 5, the fund splits into a general bucket plus one earmark bucket per team. The 0.10 GNOT emergency reserve applies only to general money.',
+    ruleNote: 'Since release 5, the fund splits into a general bucket plus one earmark bucket per team. The 0.10 GNOT reserve floor applies only to general money.',
   })
 
   state = fundBucket(state, RELEASE5_CAST.donor.name, 'reimbursements', 300_000n)
@@ -1564,7 +1564,7 @@ export function buildRelease5Story(): Release5StoryData {
     logTitle: 'Fund closed · refund pools locked per bucket',
     logDetail: `${formatGnot(String(closeReimbPool))} in Reimbursements · ${formatGnot(String(closeAgentPool))} in AI agent · ${formatGnot(String(closeGeneralPool))} in general.`,
     ruleBadge: 'Per-bucket close',
-    ruleNote: 'Unlike older versions where every leftover went to the treasurer, Release 5 refunds each bucket pro rata to the people who funded it.',
+    ruleNote: 'Unlike older versions where every leftover went to the treasurer, since release 5 each bucket is refunded pro rata to the people who funded it.',
   })
 
   const noraReimbRedemption = redeem(state, RELEASE5_CAST.donor.name, 'reimbursements')
@@ -1614,8 +1614,8 @@ export function buildRelease5Story(): Release5StoryData {
     kind: 'summary',
     actorName: RELEASE5_CAST.donor.name,
     actorRole: RELEASE5_CAST.donor.role,
-    caption: `Release 5 run complete: ${formatGnot(String(totalPayeePaid))} paid to payees, ${formatGnot(String(totalReturned))} returned to funders, and every bucket conserved to the exact unit.`,
-    logTitle: 'Release 5 walkthrough complete',
+    caption: `Releases 5–6 earmarks run complete: ${formatGnot(String(totalPayeePaid))} paid to payees, ${formatGnot(String(totalReturned))} returned to funders, and every bucket conserved to the exact unit.`,
+    logTitle: 'Releases 5–6 earmarks walkthrough complete',
     logDetail: `Nora got ${formatGnot(String(redeemedByDonor.nora))} back · Claire got ${formatGnot(String(redeemedByDonor.claire))} back · ${formatGnot(String(totalPayeePaid))} paid out.`,
     ruleBadge: 'Every bucket conserved',
     ruleNote: 'All 5 buckets conserve funded = available + reserved + claimable + paid at every step. Switch back to Shared fund or try Free play anytime.',

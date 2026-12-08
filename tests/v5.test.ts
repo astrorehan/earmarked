@@ -219,9 +219,9 @@ const sampleProgram: Program = {
   unpaidClaims: '0',
 }
 
-test('release 5 plumbing keeps CURRENT_RELEASE at 4 and exposes escalation and reserved lane checks', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5'])
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? '5')
+test('release 5 plumbing follows the configured CURRENT_RELEASE and exposes escalation and reserved lane checks', () => {
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6'])
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? '6')
   assert.equal(hasDynamicLanes('5'), true)
   assert.equal(hasMultiAsset('5'), true)
   assert.equal(hasEarmarks('5'), true)

@@ -1,21 +1,33 @@
 'use client'
 
-// "What if a request doesn't fit?": requests against v2 Program 1 as it stood on Onyx, on one stage. Pick a case:
-// the request lands on the water as a notice, Earmarked answers with the rule the treasury enforces, and the lane card
-// shows the three limits it was checked against. Every case shares one grid cell, so the stage keeps its height.
+// "What if a request doesn't fit?": five requests against the live Onyx showcase fund on one stage. Pick a case:
+// the request lands on the water as a notice, Earmarked answers with the rule the treasury enforces, and the card
+// shows the on-chain limits it was checked against. Every case shares one grid cell, so the stage keeps its height.
 import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
-import { evaluateRecorded, RECORDED_LANES } from '@/components/check/recorded'
 import { Icon, PolicyTile } from '@/components/ui'
-import { DEMO, formatAmount, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
+import { formatAmount, formatGnot, policyInfo, type SpendConstraint } from '@/lib/budget'
 import { SPEND_LIMITS } from '@/lib/spending'
 import { Ambient } from './ambient'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SPENDING_CHECK_URL, liveCheckURL } from './live-program'
 
 const ADVANCE_MS = 5600
 
-type Case = { title: string; amount: string; lane: Lane; protect?: boolean; reply: string }
+type LiveLaneKey = keyof typeof LIVE_PROGRAM.lanes
+
+type Case = {
+  title: string
+  amount: string
+  lane: LiveLaneKey
+  actor: string
+  request: string
+  reply: string
+}
+
+// Every figure in a reply comes from the live snapshot, so the copy and the limits card always agree.
+const { lanes: LANES, reserveFloor: FLOOR } = LIVE_PROGRAM
+const REIMBURSEMENTS_FROM_GENERAL = (300_000n - BigInt(LANES.reimbursements.earmarkFree)).toString()
 
 const GROUPS: { title: string; kind: 'fits' | 'refused'; cases: Case[] }[] = [
   {
@@ -23,16 +35,22 @@ const GROUPS: { title: string; kind: 'fits' | 'refused'; cases: Case[] }[] = [
     kind: 'fits',
     cases: [
       {
-        title: 'A 100,000 ugnot expense',
-        amount: '100000',
+        title: 'Reimbursements asks 0.30 GNOT',
+        amount: '300000',
         lane: 'reimbursements',
-        reply: 'It fits the 300,000 item cap, the 200,000 left in this period and the 100,000 left in the pool. The funds stay reserved until the finance officer decides.',
+        actor: 'Submitter',
+        request: 'ops reimbursement',
+        reply:
+          `Passes. Treasury draws ${formatGnot(LANES.reimbursements.earmarkFree)} (${formatAmount(LANES.reimbursements.earmarkFree)} ugnot) from the Reimbursements earmark first, then ${formatGnot(REIMBURSEMENTS_FROM_GENERAL)} (${formatAmount(REIMBURSEMENTS_FROM_GENERAL)} ugnot) from general funds above the floor. The hold waits for the finance approver.`,
       },
       {
-        title: 'A 60,000 ugnot milestone',
-        amount: '60000',
-        lane: 'maintenance',
-        reply: 'The milestone fits every limit. The funds stay reserved until two of the three reviewers approve it.',
+        title: 'Emergency asks 0.15 GNOT',
+        amount: '150000',
+        lane: 'emergency',
+        actor: 'Emergency responder',
+        request: 'urgent proposal',
+        reply:
+          `Passes. Routine teams stop at ${formatGnot(LIVE_FREE_BALANCE)} above the floor, but Emergency may draw into the ${formatGnot(FLOOR)} reserve floor. A guardian can still veto during the challenge window.`,
       },
     ],
   },
@@ -41,38 +59,93 @@ const GROUPS: { title: string; kind: 'fits' | 'refused'; cases: Case[] }[] = [
     kind: 'refused',
     cases: [
       {
-        title: 'An expense bigger than the pool',
-        amount: '200000',
-        lane: 'reimbursements',
-        reply: 'The bill fits both reimbursement limits, but only 100,000 ugnot is left in the shared pool, so the treasury refuses the hold.',
-      },
-      {
-        title: 'An expense over the item cap',
-        amount: '350000',
-        lane: 'reimbursements',
-        reply: 'One reimbursement can’t exceed 300,000 ugnot in this lane. The treasury refuses the hold and nothing moves.',
-      },
-      {
-        title: 'A milestone over its period budget',
-        amount: '250000',
+        title: 'Maintenance asks 0.30 GNOT (earmarked elsewhere)',
+        amount: '300000',
         lane: 'maintenance',
-        reply: 'Maintenance already reserved 600,000 of its 800,000 period budget, so only 200,000 can be reserved this period.',
+        actor: 'Maintainer',
+        request: 'milestone',
+        reply:
+          `Refused (earmarked_elsewhere). The fund holds ${formatGnot(LIVE_PROGRAM.balance.available)} free, but ${formatGnot(LIVE_PROGRAM.earmarkedFree)} is earmarked for Reimbursements and the AI agent. Maintenance can reserve at most ${formatGnot(LIVE_FREE_BALANCE)}.`,
       },
       {
-        title: 'A milestone that would touch the reserve',
-        amount: '100000',
+        title: 'Maintenance asks 0.15 GNOT (reserve floor)',
+        amount: '150000',
         lane: 'maintenance',
-        protect: true,
-        reply: 'With the reserve floor on, the last 100,000 ugnot stays set aside for the Emergency lane. Routine lanes can’t reserve it.',
+        actor: 'Maintainer',
+        request: 'milestone',
+        reply:
+          `Refused (reserve_floor). General funds hold ${formatGnot(LIVE_PROGRAM.generalFree)}, but ${formatGnot(FLOOR)} is locked as the reserve floor for Emergency, leaving ${formatGnot(LIVE_FREE_BALANCE)} free for routine teams.`,
+      },
+      {
+        title: 'AI agent asks 0.08 GNOT (item cap)',
+        amount: '80000',
+        lane: 'agent',
+        actor: 'AI agent',
+        request: 'agent proposal',
+        reply:
+          `Refused (item_cap). Even with ${formatGnot(LANES.agent.earmarkFree)} free in its own earmark, the agent team’s cap is ${formatGnot(LANES.agent.itemCap)} (${formatAmount(LANES.agent.itemCap)} ugnot) per request. The chain stops it before anything moves.`,
       },
     ],
   },
 ]
 
-const CASES = GROUPS.flatMap((group) => group.cases.map((item) => {
-  const check = evaluateRecorded(BigInt(item.amount), item.lane, item.protect ?? false)
-  return { ...item, kind: group.kind, check }
-}))
+function evaluateLiveCase(laneKey: LiveLaneKey, rawAmount: string) {
+  const amount = BigInt(rawAmount)
+  const lane = LIVE_PROGRAM.lanes[laneKey]
+  const itemRoom = BigInt(lane.itemCap)
+  const periodCap = BigInt(lane.periodCap)
+  const used = BigInt(lane.used)
+  const periodRoom = periodCap > used ? periodCap - used : 0n
+  const earmarkRoom = BigInt(lane.earmarkFree)
+  const generalAvailable = BigInt(LIVE_PROGRAM.generalFree)
+  const reserveFloor = BigInt(LIVE_PROGRAM.reserveFloor)
+  const generalRoom = lane.canBreachFloor
+    ? generalAvailable
+    : generalAvailable > reserveFloor ? generalAvailable - reserveFloor : 0n
+  const elsewhereEarmarked = BigInt(LIVE_PROGRAM.earmarkedFree) - earmarkRoom
+  const rawAvailable = earmarkRoom + generalAvailable
+  const poolRoom = earmarkRoom + generalRoom
+  const protectedPool = reserveFloor > 0n && !lane.canBreachFloor
+  const poolKey: SpendConstraint = protectedPool
+    ? 'reserve_floor'
+    : elsewhereEarmarked > 0n ? 'earmarked_elsewhere' : 'shared_balance'
+
+  const limits: { key: SpendConstraint; room: bigint }[] = [
+    { key: 'item_cap', room: itemRoom },
+    { key: 'period_cap', room: periodRoom },
+    ...(protectedPool
+      ? [{ key: (elsewhereEarmarked > 0n ? 'earmarked_elsewhere' : 'shared_balance') as SpendConstraint, room: rawAvailable }]
+      : []),
+    { key: poolKey, room: poolRoom },
+  ]
+
+  const maxAllowed = [itemRoom, periodRoom, poolRoom].reduce((low, val) => (val < low ? val : low))
+  let bindingConstraint: SpendConstraint | null = null
+  if (amount > maxAllowed) {
+    if (maxAllowed === itemRoom) bindingConstraint = 'item_cap'
+    else if (maxAllowed === periodRoom) bindingConstraint = 'period_cap'
+    else if (amount <= rawAvailable) bindingConstraint = 'reserve_floor'
+    else if (amount - rawAvailable <= elsewhereEarmarked) bindingConstraint = 'earmarked_elsewhere'
+    else bindingConstraint = 'shared_balance'
+  }
+  const tightest = limits.reduce((low, entry) => (entry.room < low.room ? entry : low))
+
+  return {
+    allowed: amount > 0n && bindingConstraint === null,
+    shortfall: amount > maxAllowed ? amount - maxAllowed : 0n,
+    highlight: bindingConstraint ?? tightest.key,
+    bindingConstraint,
+    limits,
+  }
+}
+
+const CASES = GROUPS.flatMap((group) =>
+  group.cases.map((item) => {
+    const check = evaluateLiveCase(item.lane, item.amount)
+    return { ...item, kind: group.kind, check }
+  }),
+)
+
 // Where each group's cases start in CASES.
 const STARTS = GROUPS.map((_, index) => GROUPS.slice(0, index).reduce((sum, group) => sum + group.cases.length, 0))
 const FIRST_REFUSAL = STARTS[1]
@@ -80,6 +153,7 @@ const FIRST_REFUSAL = STARTS[1]
 export function WhatIfSection() {
   const ref = useRef<HTMLElement>(null)
   const [seen, setSeen] = useState(false)
+  const [inView, setInView] = useState(false)
   const [active, setActive] = useState(FIRST_REFUSAL)
   const [auto, setAuto] = useState(true)
   const [reduced, setReduced] = useState(false)
@@ -91,7 +165,13 @@ export function WhatIfSection() {
     media.addEventListener('change', sync)
     const element = ref.current
     if (!element) return () => media.removeEventListener('change', sync)
-    const observer = new IntersectionObserver(([entry]) => setSeen(entry.isIntersecting), { threshold: 0.25 })
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setInView(entry.isIntersecting)
+        if (entry.isIntersecting) setSeen(true)
+      },
+      { threshold: 0.08 },
+    )
     observer.observe(element)
     return () => {
       media.removeEventListener('change', sync)
@@ -100,6 +180,7 @@ export function WhatIfSection() {
   }, [])
 
   function choose(index: number) {
+    setSeen(true)
     setActive(index)
     setAuto(false)
   }
@@ -108,11 +189,13 @@ export function WhatIfSection() {
     <section ref={ref} id="what-if" className="wrap landing-section wi ambient-host" data-seen={seen || undefined} aria-labelledby="what-if-title">
       <Ambient place="what-if" />
       <div className="wi-head">
-        <p className="label-mono">/ Recorded on Onyx · v2 Program #{DEMO.program} · Block {formatAmount(DEMO.block)}</p>
+        <p className="label-mono">
+          / Live on Onyx · v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} · snapshot block {formatAmount(LIVE_PROGRAM.snapshotHeight)}
+        </p>
         <h2 id="what-if-title" className="text-title">What if a request doesn’t fit?</h2>
         <p className="wi-sub">
-          Every hold is checked against its lane’s item cap, its period budget and the shared balance. Pick a request to
-          see what the treasury did with the fund as it stood on Onyx.
+          Every hold is checked on-chain against earmarks, the reserve floor, the team’s item cap and its period
+          budget. Pick a request from {LIVE_PROGRAM.title} to see what Onyx enforces before anything moves.
         </p>
       </div>
 
@@ -137,7 +220,7 @@ export function WhatIfSection() {
                       >
                         <span className="wi-case-mark" aria-hidden />
                         {item.title}
-                        {on && auto && seen && !reduced && (
+                        {on && auto && inView && !reduced && (
                           <span
                             key={`progress-${index}`}
                             className="wi-progress"
@@ -161,7 +244,8 @@ export function WhatIfSection() {
           <div className="wi-scenes">
             {CASES.map((item, index) => {
               const on = index === active
-              const lane = RECORDED_LANES[item.lane]
+              const laneSpec = LIVE_PROGRAM.lanes[item.lane]
+              const info = policyInfo(item.lane, laneSpec.kind)
               const { check } = item
               return (
                 <div
@@ -173,10 +257,9 @@ export function WhatIfSection() {
                   inert={!on}
                 >
                   <p className="wi-event glass-pane">
-                    <span className="wi-event-icon"><PolicyTile lane={item.lane} /></span>
+                    <span className="wi-event-icon"><PolicyTile lane={item.lane} kind={laneSpec.kind} /></span>
                     <span>
-                      <strong>{lane.submitter}</strong> requests {formatAmount(item.amount)} ugnot for a {lane.request}
-                      {item.protect ? ' · reserve floor on' : ''}
+                      <strong>{item.actor}</strong> requests {formatGnot(item.amount)} ({formatAmount(item.amount)} ugnot) for {/^[aeiou]/i.test(item.request) ? 'an' : 'a'} {item.request}
                     </span>
                   </p>
                   <div className="wi-reply">
@@ -188,10 +271,12 @@ export function WhatIfSection() {
                   </div>
                   <div className="wi-card glass-pane" style={{ '--tilt': index % 2 ? '1.1deg' : '-0.9deg' } as CSSProperties}>
                     <div className="wi-card-top">
-                      <span className="wi-card-label">{POLICIES[item.lane].title} lane</span>
+                      <span className="wi-card-label">
+                        {info.title} team{check.bindingConstraint ? ` · ${check.bindingConstraint}` : ''}
+                      </span>
                       <span className="wi-badge" data-tone={check.allowed ? 'ok' : 'stop'}>
                         <Icon name={check.allowed ? 'check' : 'close'} size={12} strokeWidth={2} />
-                        {check.allowed ? 'Reserved' : 'Refused'}
+                        {check.allowed ? 'Passes' : 'Refused'}
                       </span>
                     </div>
                     <p className="wi-big">
@@ -210,9 +295,15 @@ export function WhatIfSection() {
                         )
                       })}
                     </ul>
-                    <Link className="wi-open fx-arrow" href={spendingCheckURL(item.amount, item.lane, item.protect ?? false)} tabIndex={on ? undefined : -1}>
-                      Open this check <Icon name="arrow" size={14} />
-                    </Link>
+                    <a
+                      className="wi-open fx-arrow"
+                      href={liveCheckURL(item.lane, item.amount)}
+                      target="_blank"
+                      rel="noreferrer"
+                      tabIndex={on ? undefined : -1}
+                    >
+                      Verify on Onyx <Icon name="external" size={14} />
+                    </a>
                   </div>
                 </div>
               )
@@ -222,8 +313,8 @@ export function WhatIfSection() {
       </div>
 
       <div className="wi-actions">
-        <Link href={spendingCheckURL('200000')} className="button button-large button-pill fx-shine fx-arrow wi-try">
-          Try your own amount <Icon name="arrow" />
+        <Link href={LIVE_SPENDING_CHECK_URL} className="button button-large button-pill fx-shine fx-arrow wi-try">
+          Run a live spend check <Icon name="arrow" />
         </Link>
         <Link href={LIVE_PROGRAM_URL} className="quiet-link fx-arrow">
           Open live Fund #{LIVE_PROGRAM.id} <Icon name="arrow" size={16} />

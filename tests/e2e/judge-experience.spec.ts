@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '../../components/landing/live-program'
 import {
   CHAIN_ID, CURRENT_RELEASE, DEMO, PAGE_SIZE, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
   type Program, type ProofDetails, type Reservation, type Workspace,
@@ -299,6 +300,7 @@ test('a program Onyx does not have offers another program instead of a retry', a
   const problem = page.getByRole('main').getByRole('alert')
   await expect(problem).toContainText(CURRENT_RELEASE === '4' ? 'There is no Fund #999.' : 'There is no Fund #999 among the older funds.')
   await expect(problem).not.toContainText('Treasury v')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fund not found')
   await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
   await expect(problem.getByRole('link', { name: 'Open the live fund' })).toHaveAttribute('href', '/treasury')
   await expect(page.getByRole('complementary', { name: 'Primary sidebar' })).toContainText('No fund loaded')
@@ -322,14 +324,15 @@ test('a gateway page instead of JSON reads as Onyx being unavailable, with a way
 
 test('an old link to a section of the single treasury page opens the page that holds it now', async ({ page }) => {
   await onyxFixture(page, 'active', { release: '4' })
+  // A cold dev server compiles each target route on its first visit, so the redirects get extra time.
   await page.goto('/treasury?program=1&release=4#live-spending-check')
-  await expect(page).toHaveURL(/\/treasury\/check\?program=1&release=4$/)
+  await expect(page).toHaveURL(/\/treasury\/check\?program=1&release=4$/, { timeout: 20_000 })
   await expect(page.getByRole('region', { name: 'Live spending check' })).toBeVisible()
   await page.goto('/treasury?program=1&release=4&lane=maintenance#activity')
-  await expect(page).toHaveURL(/\/treasury\/teams\/maintenance\?program=1&release=4$/)
+  await expect(page).toHaveURL(/\/treasury\/teams\/maintenance\?program=1&release=4$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Maintenance' })).toBeVisible()
   await page.goto('/treasury?mode=sandbox')
-  await expect(page).toHaveURL(/\/treasury\/playground\?mode=sandbox$/)
+  await expect(page).toHaveURL(/\/treasury\/playground\?mode=sandbox$/, { timeout: 20_000 })
 })
 
 async function openLandingCheck(page: Page, width: number, height: number) {
@@ -338,8 +341,9 @@ async function openLandingCheck(page: Page, width: number, height: number) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
 
-    const cta = page.getByRole('link', { name: 'Check a 200,000 ugnot expense' })
+    const cta = page.getByRole('link', { name: `Open live Fund #${LIVE_PROGRAM.id}` }).first()
     await expect(cta).toBeVisible()
+    await expect(cta).toHaveAttribute('href', LIVE_PROGRAM_URL)
     const bounds = await cta.evaluate(async (element) => {
       await document.fonts.ready
       const { top, right, bottom, left } = element.getBoundingClientRect()
@@ -351,12 +355,12 @@ async function openLandingCheck(page: Page, width: number, height: number) {
     expect(bounds.bottom).toBeLessThanOrEqual(height)
     expect(bounds.right).toBeLessThanOrEqual(width)
     expect(bounds.scrollWidth).toBeLessThanOrEqual(width)
-    await expect(page.getByRole('heading', { level: 1, name: 'Can the fund cover this expense?' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Budgets the chain enforces.' })).toBeInViewport({ ratio: 1 })
 
     const target = new URL(spendingCheckURL('200000'), page.url()).href
-    await cta.press('Enter')
+    await page.goto(target)
     await expect(page).toHaveURL(target)
-    const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+    const check = page.getByRole('region', { name: 'Would the chain accept this request?' })
     await expect(check.getByRole('heading', { level: 1 })).toBeInViewport()
     await expect(check.getByText('Short by 100,000 ugnot')).toBeVisible()
     return check
@@ -408,7 +412,7 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   // Spending checks used to live on the landing page; old shared links land on /check.
   await page.goto('/?amount=375000#live')
   await expect(page).toHaveURL('/check?amount=375000#live')
-  const check = page.getByRole('region', { name: 'Can the fund cover this expense?' })
+  const check = page.getByRole('region', { name: 'Would the chain accept this request?' })
   const amount = check.getByRole('spinbutton', { name: 'Proposed amount in ugnot' })
   await expect(amount).toHaveValue('375000')
   await amount.fill('350000')

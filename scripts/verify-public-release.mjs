@@ -14,6 +14,9 @@ const custody = "g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm";
 const contributor = "g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt";
 const recipient = "g15d6xutfpf8vmk8uymle29606y68c0k8gc8v9jj";
 const video = "/demo/earmarked.webm";
+// Release 6, the current release: Fund #3 is the live showcase, Fund #4 the open micro-grants pool.
+const earmarked = "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked";
+const showcaseDonor = "g15yj279rungs8866wc2l2urjw6tedejywdpq8jq";
 
 async function read(url, headers) {
   let response;
@@ -143,7 +146,58 @@ const lanes = [
   { lane: "emergency", allowed: true, limit: "", maximum: "200000", shortfall: "0", render: "[!SUCCESS] PASS" },
 ];
 
-console.log(`${new Date().toISOString()} | App ${new URL(app).origin} | Onyx treasury v3 and v4`);
+// Fund #3's documented verdicts. A deposit to the general pool or to Maintenance changes them, so a mismatch here
+// means the balance moved, not that a rule broke.
+const liveChecks = [
+  { lane: "maintenance", amount: "300000", allowed: false, limit: "earmarked_elsewhere" },
+  { lane: "maintenance", amount: "150000", allowed: false, limit: "reserve_floor" },
+  { lane: "reimbursements", amount: "300000", allowed: true, limit: "" },
+  { lane: "agent", amount: "80000", allowed: false, limit: "item_cap" },
+];
+
+function verifyRelease6() {
+  return [
+    ...["treasury", "deposit", "open_grants"].map((realm) => probe(`Onyx v6 ${realm} package`, async () => {
+      const path = `${earmarked}/${realm}/v6`;
+      const metadata = JSON.parse(await query("vm/qpkgmeta_json", path));
+      assert.equal(metadata.path, path);
+      assert.equal(metadata.status, "live");
+      return `live, deployment block ${metadata.height}`;
+    })),
+    probe("Onyx v6 donor page", async () => {
+      const page = await query("vm/qrender", `${earmarked}/treasury/v6:3/donor/${showcaseDonor}`);
+      assert.ok(page.includes("Donor Receipt"), "Expected the Fund #3 donor receipt");
+      return "renders";
+    }),
+    probe("Onyx v6 open grant", async () => {
+      const page = await query("vm/qrender", `${earmarked}/open_grants/v6:4/docs/1`);
+      assert.ok(page.includes("Grant application 1"), "Expected Fund #4 docs application 1");
+      return "renders";
+    }),
+    probe("App v6 directory", async () => {
+      const directory = await api({ view: "directory", release: "6" });
+      for (const id of ["1", "2", "3", "4"]) {
+        assert.ok(directory.programs?.some((program) => program.id === id && program.release === "6"),
+          `Expected Fund #${id} in the directory`);
+      }
+    }),
+    probe("App v6 Fund #3", async () => {
+      const { program } = await api({ release: "6", program: "3" });
+      assert.equal(program?.release, "6");
+      assert.equal(program.status, "active");
+      return program.title;
+    }),
+    ...liveChecks.map(({ lane, amount, allowed, limit }) => probe(`App v6 Fund #3 ${lane} ${amount}`, async () => {
+      const check = await api({ view: "check", release: "6", program: "3", lane, amount });
+      assert.equal(check.amount, amount);
+      assert.equal(check.allowed, allowed);
+      assert.equal(check.bindingConstraint, limit);
+      return limit || "allowed";
+    })),
+  ];
+}
+
+console.log(`${new Date().toISOString()} | App ${new URL(app).origin} | Onyx treasury v3, v4 and v6`);
 await Promise.all([
   probe("Onyx RPC", async () => {
     const { result } = await json(`${rpc}/status`);
@@ -199,6 +253,7 @@ await Promise.all([
     height: "1562785", amount: "300000", sender: custody, recipient,
     type: "Withdrawn", attrs: { lane: "reimbursements", item: "1", recipient },
   }),
+  ...verifyRelease6(),
   verifyGitHub(),
   probe("App video", () => verifyVideo(new URL(video, app), true)),
 ]);

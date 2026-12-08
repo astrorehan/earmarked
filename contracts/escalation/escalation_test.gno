@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6"
 )
 
 const proof = "29b3d9914b5af7272b4a89af0a9427ff6dc8ee75cf28739414fc2a46372fd38f"
@@ -44,7 +44,7 @@ func TestTiersAndAntiSplittingExposure(cur realm, t *testing.T) {
 		"reviewers must be distinct")
 
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 2000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -157,7 +157,7 @@ func TestPartialApprovalDeadlockConflictsAndLimitsTimelock(cur realm, t *testing
 	id := treasury.CreateProgram(cross(cur), "Timelocked matrix", "", 0, 100, 300, 40, 10)
 	treasury.AddPolicy(cross(cur), id, lane, realmPath, 5000000, 2000000, false)
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 2000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -300,7 +300,7 @@ func TestNoDoubleVoteAcrossFinanceAndReviewerRotation(cur realm, t *testing.T) {
 	id := treasury.CreateProgram(cross(cur), "Double vote test", "", 0, 1000, 5000, 40, 0)
 	treasury.AddPolicy(cross(cur), id, lane, realmPath, 5000000, 2000000, false)
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 5000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -408,7 +408,7 @@ func TestConflictedFinanceOfficerDeadlockRelease(cur realm, t *testing.T) {
 	id := treasury.CreateProgram(cross(cur), "Conflicted finance deadlock", "", 0, 1000, 5000, 40, 0)
 	treasury.AddPolicy(cross(cur), id, lane, realmPath, 5000000, 2000000, false)
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 5000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -511,7 +511,7 @@ func TestQueuedLimitsInvalidatedAfterSponsorTransfer(cur realm, t *testing.T) {
 	id := treasury.CreateProgram(cross(cur), "Sponsor transfer limits", "", 0, 1000, 5000, 40, 10)
 	treasury.AddPolicy(cross(cur), id, lane, realmPath, 5000000, 2000000, false)
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 5000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)
@@ -569,7 +569,7 @@ func TestRotatedSubmitterCannotReviewOwnRequest(cur realm, t *testing.T) {
 	id := treasury.CreateProgram(cross(cur), "Submitter self review", "", 0, 1000, 5000, 40, 0)
 	treasury.AddPolicy(cross(cur), id, lane, realmPath, 5000000, 2000000, false)
 	Configure(cross(cur), id, lane, requester, petty, finance, csv(r1, r2, r3), 2, 100000, 300000)
-	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5")
+	treasuryAddr := chain.PackageAddress("gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6")
 	coins := chain.Coins{{Denom: budget.Denom, Amount: 5000000}}
 	testing.IssueCoins(treasuryAddr, coins)
 	testing.SetOriginSend(coins)

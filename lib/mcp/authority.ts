@@ -70,15 +70,16 @@ export function effectiveProgramStatus(program: Program, height: bigint): Progra
   return program.status
 }
 
-/** Exact deadlock check matching contracts/maintenance/maintenance.gno and contracts/escalation/escalation.gno. */
+/** Exact deadlock check matching maintenance, escalation, and open_grants contracts. */
 export function isItemDeadlocked(
   kind: PolicyKind,
   roles: PolicyDetails,
   details: ItemDetails & { reservation: Reservation },
 ): boolean {
   const recipient = details.reservation.recipient
-  if (kind === 'maintenance') {
-    const quorum = roles.quorum ?? 2
+  if (kind === 'maintenance' || kind === 'open_grants') {
+    const quorum = roles.quorum ?? (kind === 'open_grants' ? 1 : 2)
+    const applicant = details.applicant || recipient
     const voters = new Set((details.voters ?? []).filter(Boolean))
     let approvals = 0
     let rejections = 0
@@ -87,7 +88,7 @@ export function isItemDeadlocked(
       const vote = details.votes[i] ?? ''
       if (vote === 'approved') approvals++
       else if (vote === 'rejected') rejections++
-      else if (roles.reviewers[i] !== recipient && !voters.has(roles.reviewers[i])) {
+      else if (roles.reviewers[i] !== recipient && roles.reviewers[i] !== applicant && !voters.has(roles.reviewers[i])) {
         remaining++
       }
     }
@@ -96,7 +97,7 @@ export function isItemDeadlocked(
   if (kind === 'escalation') {
     if (details.tier !== 3) return false
     const quorum = roles.quorum ?? 2
-    // The finance officer's Tier 3 vote also counts as having voted (escalation.gno voted()).
+    // The finance approver's Tier 3 vote also counts as having voted (escalation.gno voted()).
     const voters = new Set([...(details.voters ?? []), details.financeVoter ?? ''].filter(Boolean))
     let approvals = 0
     let rejections = 0
@@ -113,14 +114,14 @@ export function isItemDeadlocked(
       }
     }
     const financeVote = details.financeVote ?? ''
-    const financeOfficer = roles.financeOfficer ?? ''
+    const financeApprover = roles.financeOfficer ?? ''
     const financeCanApprove =
       financeVote === 'approved' ||
       (financeVote === '' &&
-        financeOfficer !== '' &&
-        financeOfficer !== recipient &&
-        financeOfficer !== details.submittedBy &&
-        !voters.has(financeOfficer))
+        financeApprover !== '' &&
+        financeApprover !== recipient &&
+        financeApprover !== details.submittedBy &&
+        !voters.has(financeApprover))
     const approvalPossible = financeCanApprove && approvals + remaining >= quorum
     return !approvalPossible && rejections + remaining < quorum
   }
@@ -147,11 +148,13 @@ export function submitterRoleName(kind: PolicyKind): string {
     case 'maintenance':
       return 'coordinator'
     case 'reimbursements':
-      return 'clerk'
+      return 'submitter'
     case 'optimistic':
       return 'proposer'
     case 'escalation':
       return 'requester'
+    case 'open_grants':
+      return 'applicant'
     default:
       return 'requester'
   }
@@ -235,25 +238,59 @@ export function checkReviewEligibility(
     }
   }
 
+  if (kind === 'open_grants') {
+    const seatIndex = roles.reviewers.indexOf(address)
+    if (seatIndex < 0) return { eligible: false, actions: [], roleLabel: '' }
+    if (isItemDeadlocked(kind, roles, details)) {
+      return { eligible: false, actions: [], roleLabel: 'Reviewer', blockedReason: 'Application is deadlocked.' }
+    }
+    const applicant = details.applicant || reservation.recipient
+    if (address === applicant || address === reservation.recipient) {
+      return {
+        eligible: false,
+        actions: [],
+        roleLabel: 'Reviewer',
+        blockedReason: 'Applicant cannot review their own application.',
+      }
+    }
+    if (voters.has(address)) {
+      return { eligible: false, actions: [], roleLabel: 'Reviewer', blockedReason: 'Already voted.' }
+    }
+    if (details.votes[seatIndex]) {
+      return {
+        eligible: false,
+        actions: [],
+        roleLabel: 'Reviewer',
+        blockedReason: 'This reviewer seat already voted.',
+      }
+    }
+    return {
+      eligible: true,
+      actions: frozen ? ['reject'] : ['approve', 'approve_partial', 'reject'],
+      roleLabel: 'Reviewer',
+      ...(frozen && { blockedReason: 'Team is frozen; only rejection is allowed.' }),
+    }
+  }
+
   if (kind === 'reimbursements') {
     if (roles.reviewers[0] !== address) return { eligible: false, actions: [], roleLabel: '' }
     if (details.votes[0]) {
-      return { eligible: false, actions: [], roleLabel: 'Finance officer', blockedReason: 'Expense already decided.' }
+      return { eligible: false, actions: [], roleLabel: 'Finance approver', blockedReason: 'Expense already decided.' }
     }
     if (address === reservation.recipient) {
       return {
         eligible: false,
         actions: [],
-        roleLabel: 'Finance officer',
-        blockedReason: 'Finance officer cannot decide an expense paid to themselves.',
+        roleLabel: 'Finance approver',
+        blockedReason: 'Finance approver cannot decide an expense paid to themselves.',
       }
     }
     if (details.submittedBy && address === details.submittedBy) {
       return {
         eligible: false,
         actions: [],
-        roleLabel: 'Finance officer',
-        blockedReason: 'Finance officer cannot decide an expense they submitted.',
+        roleLabel: 'Finance approver',
+        blockedReason: 'Finance approver cannot decide an expense they submitted.',
       }
     }
     const actions: ('approve' | 'approve_partial' | 'reject')[] = frozen
@@ -264,7 +301,7 @@ export function checkReviewEligibility(
     return {
       eligible: true,
       actions,
-      roleLabel: 'Finance officer',
+      roleLabel: 'Finance approver',
       ...(frozen && { blockedReason: 'Team is frozen; only rejection is allowed.' }),
     }
   }
@@ -302,7 +339,7 @@ export function checkReviewEligibility(
         return {
           eligible: false,
           actions: [],
-          roleLabel: 'Finance officer',
+          roleLabel: 'Finance approver',
           blockedReason: 'Recipient cannot review their own request.',
         }
       }
@@ -310,14 +347,14 @@ export function checkReviewEligibility(
         return {
           eligible: false,
           actions: [],
-          roleLabel: 'Finance officer',
+          roleLabel: 'Finance approver',
           blockedReason: 'Requester cannot review their own request.',
         }
       }
       return {
         eligible: true,
         actions: frozen ? ['reject'] : ['approve', 'approve_partial', 'reject'],
-        roleLabel: 'Finance officer',
+        roleLabel: 'Finance approver',
         ...(frozen && { blockedReason: 'Team is frozen; only rejection is allowed.' }),
       }
     }
@@ -330,7 +367,7 @@ export function checkReviewEligibility(
         return {
           eligible: false,
           actions: [],
-          roleLabel: 'Finance officer',
+          roleLabel: 'Finance approver',
           blockedReason: 'Recipient cannot review their own request.',
         }
       }
@@ -338,20 +375,20 @@ export function checkReviewEligibility(
         return {
           eligible: false,
           actions: [],
-          roleLabel: 'Finance officer',
+          roleLabel: 'Finance approver',
           blockedReason: 'Requester cannot review their own request.',
         }
       }
       if (details.financeVote) {
-        return { eligible: false, actions: [], roleLabel: 'Finance officer', blockedReason: 'Finance officer already voted.' }
+        return { eligible: false, actions: [], roleLabel: 'Finance approver', blockedReason: 'Finance approver already voted.' }
       }
       if (voters.has(address)) {
-        return { eligible: false, actions: [], roleLabel: 'Finance officer', blockedReason: 'Already voted.' }
+        return { eligible: false, actions: [], roleLabel: 'Finance approver', blockedReason: 'Already voted.' }
       }
       return {
         eligible: true,
         actions: frozen ? ['reject'] : ['approve', 'approve_partial', 'reject'],
-        roleLabel: 'Finance officer',
+        roleLabel: 'Finance approver',
         ...(frozen && { blockedReason: 'Team is frozen; approvals cannot finalize until unfrozen.' }),
       }
     }
@@ -464,7 +501,7 @@ async function loadFundContext(
       }),
     ),
     address && hasEarmarks(release)
-      ? getDonor(id, address).catch(() => null)
+      ? getDonor(id, address, release).catch(() => null)
       : Promise.resolve(null),
   ])
 
@@ -583,23 +620,26 @@ export async function handleGetAuthority(args: {
         const laneRoles = rolesByLane[policy.lane]
         const kind: PolicyKind = laneRoles?.kind ?? knownPolicyKind(release, policy.lane, policy.path)
         const held: string[] = []
-        const isSubmitter = Boolean(laneRoles && laneRoles.submitter === address)
-        if (isSubmitter) held.push(submitterRoleName(kind))
+        const isOpenGrants = kind === 'open_grants'
+        const isSubmitter = isOpenGrants || Boolean(laneRoles && laneRoles.submitter === address)
+        if (!isOpenGrants && isSubmitter) held.push(submitterRoleName(kind))
         if (laneRoles) {
           if (kind === 'escalation') {
             if (laneRoles.pettyApprover === address) held.push('petty_approver')
-            if (laneRoles.financeOfficer === address) held.push('finance_officer')
+            if (laneRoles.financeOfficer === address) held.push('finance_approver')
             if (laneRoles.reviewers.includes(address)) held.push('reviewer')
           } else if (kind === 'optimistic') {
             if ((laneRoles.guardians ?? []).includes(address)) held.push('guardian')
           } else if (kind === 'reimbursements') {
-            if (laneRoles.reviewers[0] === address) held.push('finance_officer')
+            if (laneRoles.reviewers[0] === address) held.push('finance_approver')
           } else if (kind === 'maintenance') {
             if (laneRoles.reviewers.includes(address)) held.push('approver')
+          } else if (kind === 'open_grants') {
+            if (laneRoles.reviewers.includes(address)) held.push('reviewer')
           }
         }
         const openAsRecipient = openRecipientByLane.get(policy.lane) ?? []
-        if (openAsRecipient.length > 0) held.push('recipient')
+        if (openAsRecipient.length > 0) held.push(isOpenGrants ? 'applicant' : 'recipient')
 
         const exitWindow = hasEarmarks(release) && isExitWindowOpen(policy, status)
         const capChangeReady = Boolean(
@@ -613,6 +653,26 @@ export async function handleGetAuthority(args: {
         } | undefined
 
         if (isSubmitter) {
+          const hasOpenApplication =
+            isOpenGrants &&
+            openAsRecipient.some(
+              (i) => i.status === 'reserved' && !i.canExpire && !(height > 0n && height >= BigInt(i.deadline)),
+            )
+          const openAtCap =
+            isOpenGrants &&
+            laneRoles?.maxOpen !== undefined &&
+            laneRoles.openApplications !== undefined &&
+            laneRoles.openApplications.length >= laneRoles.maxOpen
+          const eligibleCommittee =
+            isOpenGrants && laneRoles
+              ? laneRoles.reviewers.filter((r) => r !== address).length
+              : undefined
+          const lacksCommitteeQuorum =
+            isOpenGrants &&
+            laneRoles?.quorum !== undefined &&
+            eligibleCommittee !== undefined &&
+            eligibleCommittee < laneRoles.quorum
+
           if (status !== 'active') {
             submitAllowance = {
               allowedNow: false,
@@ -647,6 +707,27 @@ export async function handleGetAuthority(args: {
               maxAmount: '0',
               bindingConstraint: 'exit_window',
               reason: SPEND_CONSTRAINT_EXPLANATIONS.exit_window.explanation,
+            }
+          } else if (hasOpenApplication) {
+            submitAllowance = {
+              allowedNow: false,
+              maxAmount: '0',
+              bindingConstraint: null,
+              reason: `You already have an open application on "${policy.lane}" (one open application per address).`,
+            }
+          } else if (openAtCap) {
+            submitAllowance = {
+              allowedNow: false,
+              maxAmount: '0',
+              bindingConstraint: null,
+              reason: `Team "${policy.lane}" already has ${laneRoles!.openApplications!.length}/${laneRoles!.maxOpen} open applications.`,
+            }
+          } else if (lacksCommitteeQuorum) {
+            submitAllowance = {
+              allowedNow: false,
+              maxAmount: '0',
+              bindingConstraint: null,
+              reason: `Applying as a reviewer on "${policy.lane}" would leave fewer than ${laneRoles!.quorum} eligible committee reviewers.`,
             }
           } else if (hasDynamicLanes(release)) {
             try {
@@ -738,6 +819,9 @@ export async function handleGetAuthority(args: {
           ...(laneRoles?.quorum !== undefined && { quorum: laneRoles.quorum, reviewerCount: laneRoles.reviewers.length }),
           ...(laneRoles?.limits && { tierLimits: laneRoles.limits }),
           ...(laneRoles?.challengeBlocks && { challengeBlocks: laneRoles.challengeBlocks }),
+          ...(laneRoles?.maxOpen !== undefined && { maxOpen: laneRoles.maxOpen }),
+          ...(laneRoles?.openApplications !== undefined && { openApplications: laneRoles.openApplications }),
+          ...(laneRoles?.maxHoldBlocks && { maxHoldBlocks: laneRoles.maxHoldBlocks }),
           ...(submitAllowance && { submitAllowance }),
           reviewableItems,
           openRecipientItemIds: openAsRecipient.map((i) => i.id),
@@ -799,7 +883,7 @@ export async function handleGetAuthority(args: {
     }
 
     for (const ta of teamAuthorities) {
-      if (ta.roles.length === 0) continue
+      if (ta.roles.length === 0 && ta.kind !== 'open_grants') continue
       if (ta.retired) {
         hardLimits.push(`Team "${ta.team}" is retired permanently: no new requests or earmarked deposits are allowed (pending requests can still finish, and earmark donors can redeem once open holds clear).`)
       }
@@ -821,11 +905,11 @@ export async function handleGetAuthority(args: {
           hardLimits.push(`On "${ta.team}" (maintenance): an approver cannot vote on a milestone where they are the recipient, cannot vote twice, and cannot overwrite a seat that already voted.`)
         }
       } else if (ta.kind === 'reimbursements') {
-        if (ta.roles.includes('clerk')) {
-          hardLimits.push(`On "${ta.team}" (reimbursements): the clerk cannot decide expenses, cannot name the finance officer as recipient, and can cancel only before a decision.`)
+        if (ta.roles.includes('submitter')) {
+          hardLimits.push(`On "${ta.team}" (reimbursements): the submitter cannot decide expenses, cannot name the finance approver as recipient, and can cancel only before a decision.`)
         }
-        if (ta.roles.includes('finance_officer')) {
-          hardLimits.push(`On "${ta.team}" (reimbursements): the finance officer cannot decide an expense where they are the recipient or the submitting clerk (even after role rotation).`)
+        if (ta.roles.includes('finance_approver')) {
+          hardLimits.push(`On "${ta.team}" (reimbursements): the finance approver cannot decide an expense where they are the recipient or the submitter (even after role rotation).`)
         }
       } else if (ta.kind === 'optimistic') {
         if (ta.roles.includes('proposer')) {
@@ -837,19 +921,23 @@ export async function handleGetAuthority(args: {
       } else if (ta.kind === 'escalation') {
         if (ta.tierLimits) {
           hardLimits.push(
-            `On "${ta.team}" (escalation): cumulative period exposure per recipient selects the tier (anti-splitting): Tier 1 <= ${ta.tierLimits.pettyLimit} (petty approver), Tier 2 <= ${ta.tierLimits.standardLimit} (finance officer), Tier 3 > ${ta.tierLimits.standardLimit} (finance officer plus ${ta.quorum ?? 2} of ${ta.reviewerCount ?? 0} reviewers).`,
+            `On "${ta.team}" (escalation): cumulative period exposure per recipient selects the tier (anti-splitting): Tier 1 <= ${ta.tierLimits.pettyLimit} (petty approver), Tier 2 <= ${ta.tierLimits.standardLimit} (finance approver), Tier 3 > ${ta.tierLimits.standardLimit} (finance approver plus ${ta.quorum ?? 2} of ${ta.reviewerCount ?? 0} reviewers).`,
           )
         }
         if (ta.roles.includes('requester')) {
-          hardLimits.push(`On "${ta.team}" (escalation): the requester cannot approve their own requests, cannot name the petty approver as Tier 1 recipient or the finance officer as Tier 2/3 recipient, cannot leave fewer than ${ta.quorum ?? 2} eligible Tier 3 reviewers, and can cancel only before any vote.`)
+          hardLimits.push(`On "${ta.team}" (escalation): the requester cannot approve their own requests, cannot name the petty approver as Tier 1 recipient or the finance approver as Tier 2/3 recipient, cannot leave fewer than ${ta.quorum ?? 2} eligible Tier 3 reviewers, and can cancel only before any vote.`)
         }
         if (
           ta.roles.includes('petty_approver') ||
-          ta.roles.includes('finance_officer') ||
+          ta.roles.includes('finance_approver') ||
           ta.roles.includes('reviewer')
         ) {
-          hardLimits.push(`On "${ta.team}" (escalation): no approver or reviewer can decide a request where they are the recipient or submitting requester, and no seat or address can vote twice. Only the finance officer can partially approve Tier 3 requests.`)
+          hardLimits.push(`On "${ta.team}" (escalation): no approver or reviewer can decide a request where they are the recipient or submitting requester, and no seat or address can vote twice. Only the finance approver can partially approve Tier 3 requests.`)
         }
+      } else if (ta.kind === 'open_grants') {
+        hardLimits.push(
+          `On "${ta.team}" (open grants): any address may apply for itself (one open application per address, up to ${ta.maxOpen ?? 0} open in the lane${ta.maxHoldBlocks ? `, max hold ${ta.maxHoldBlocks} blocks` : ''}). Applicants can cancel only before any vote; reviewers (${ta.quorum ?? 1} of ${ta.reviewerCount ?? 0}) cannot vote on their own application, and partial approvals settle at the smallest amount agreed by quorum.`,
+        )
       }
     }
 
@@ -1003,6 +1091,30 @@ function buildReviewCall(
     return {
       call: { realm: policy.path, method: 'Veto', args, release: program.release, program: program.id },
       params,
+    }
+  }
+  if (kind === 'open_grants') {
+    if (action === 'approve') {
+      return {
+        call: {
+          realm: policy.path,
+          method: 'Approve',
+          args: [program.id, item.lane, item.id, evidence],
+          release: program.release,
+          program: program.id,
+        },
+        params: ['programID', 'lane', 'itemID', 'evidence'],
+      }
+    }
+    return {
+      call: {
+        realm: policy.path,
+        method: 'Reject',
+        args: [program.id, item.lane, item.id, evidence, ''],
+        release: program.release,
+        program: program.id,
+      },
+      params: ['programID', 'lane', 'itemID', 'evidence', 'reason'],
     }
   }
   const method = kind === 'maintenance' ? 'Vote' : kind === 'escalation' ? 'Review' : 'Decide'
@@ -1221,7 +1333,7 @@ export async function handleGetNextActions(
           actions.push({
             kind: 'expire',
             duty: 'expire',
-            what: `Expire ${policy.lane} request #${item.id}`,
+            what: `Expire ${policy.lane} ${kind === 'open_grants' ? 'grant application' : 'request'} #${item.id}`,
             why: `Deadline block ${item.deadline} has passed. Anyone can expire it to release ${amountText(item.amount)} back to the fund.`,
             who: 'anyone',
             team: policy.lane,
@@ -1291,10 +1403,10 @@ export async function handleGetNextActions(
             }
           }
 
-          // Check Deadlock on Maintenance or Escalation Tier 3 (ResolveDeadlock exists from release 3).
+          // Check Deadlock on Maintenance, Escalation Tier 3, or Open Grants (ResolveDeadlock exists from release 3).
           if (
             hasDynamicLanes(release) &&
-            (kind === 'maintenance' || kind === 'escalation') &&
+            (kind === 'maintenance' || kind === 'escalation' || kind === 'open_grants') &&
             laneRoles &&
             details &&
             isItemDeadlocked(kind, laneRoles, details)
@@ -1311,7 +1423,7 @@ export async function handleGetNextActions(
             actions.push({
               kind: 'resolve_deadlock',
               duty: 'resolve_deadlock',
-              what: `Resolve deadlock on ${policy.lane} request #${item.id}`,
+              what: `Resolve deadlock on ${policy.lane} ${kind === 'open_grants' ? 'grant application' : 'request'} #${item.id}`,
               why: `Remaining eligible reviewers can no longer reach quorum. Anyone can resolve the deadlock and release ${amountText(item.amount)} back to the fund.`,
               who: 'anyone',
               team: policy.lane,
@@ -1331,18 +1443,20 @@ export async function handleGetNextActions(
             kind === 'optimistic'
               ? 'Guardian'
               : kind === 'reimbursements'
-                ? 'Finance officer'
-                : kind === 'escalation'
-                  ? details?.tier === 1
-                    ? 'Petty approver'
-                    : details?.tier === 2
-                      ? 'Finance officer'
-                      : 'Tier 3 reviewers'
-                  : 'Approver'
+                ? 'Finance approver'
+                : kind === 'open_grants'
+                  ? 'Review committee'
+                  : kind === 'escalation'
+                    ? details?.tier === 1
+                      ? 'Petty approver'
+                      : details?.tier === 2
+                        ? 'Finance approver'
+                        : 'Tier 3 reviewers'
+                    : 'Approver'
           if (kind === 'escalation' && details?.tier === 3) {
-            // Tier 3 needs the finance officer and a reviewer quorum; count whichever is still missing.
+            // Tier 3 needs the finance approver and a reviewer quorum; count whichever is still missing.
             const approvals = details.votes.filter((vote) => vote === 'approved').length
-            if (!details.financeVote) incrementRole(waitingByRole, 'Finance officer')
+            if (!details.financeVote) incrementRole(waitingByRole, 'Finance approver')
             if (approvals < (laneRoles?.quorum ?? 2)) incrementRole(waitingByRole, 'Tier 3 reviewers')
           } else {
             incrementRole(waitingByRole, waitingRole)
@@ -1369,15 +1483,15 @@ export async function handleGetNextActions(
                 kind === 'optimistic'
                   ? `Proposal #${item.id} (${amountText(item.amount)} to ${item.recipient}) is in its challenge window until block ${details.challengeEnd}. Veto if it should be blocked.`
                   : primaryAction === 'reject'
-                    ? `Team "${policy.lane}" is frozen, so request #${item.id} (${amountText(item.amount)} to ${item.recipient}) cannot be approved; you may reject it before deadline block ${item.deadline}.`
-                    : `Request #${item.id} (${amountText(item.amount)} to ${item.recipient}) is waiting for your ${eligibility.roleLabel.toLowerCase()} decision before block ${item.deadline}. Call verify_evidence before approving (or use prepare_review to reject${eligibility.actions.includes('approve_partial') ? ' or partially approve' : ''}).`
+                    ? `Team "${policy.lane}" is frozen, so ${kind === 'open_grants' ? 'grant application' : 'request'} #${item.id} (${amountText(item.amount)} to ${item.recipient}) cannot be approved; you may reject it before deadline block ${item.deadline}.`
+                    : `${kind === 'open_grants' ? 'Grant application' : 'Request'} #${item.id} (${amountText(item.amount)} to ${item.recipient}) is waiting for your ${eligibility.roleLabel.toLowerCase()} decision before block ${item.deadline}. Call verify_evidence before approving (or use prepare_review to reject${eligibility.actions.includes('approve_partial') ? ' or partially approve' : ''}).`
 
               actions.push({
                 kind: 'review',
                 what:
                   kind === 'optimistic'
                     ? `Review or veto ${policy.lane} proposal #${item.id}`
-                    : `Review ${policy.lane} request #${item.id}`,
+                    : `Review ${policy.lane} ${kind === 'open_grants' ? 'grant application' : 'request'} #${item.id}`,
                 why,
                 who: 'you',
                 team: policy.lane,
@@ -1463,7 +1577,7 @@ export async function handleGetNextActions(
             realm: treasuryRealm,
             method: 'Redeem',
             args: [program.id, stake.earmark],
-            release: '5',
+            release,
             program: program.id,
           }
           actions.push({
@@ -1528,7 +1642,7 @@ export async function handleGetNextActions(
             realm: treasuryRealm,
             method: 'ExecuteAddPolicy',
             args: [program.id, pending.lane],
-            release: '5',
+            release,
             program: program.id,
           }
           actions.push({

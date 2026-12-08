@@ -36,7 +36,7 @@ const allocation = [
 // Per-team figures from the same Onyx snapshot as LIVE_PROGRAM.
 const policyRows = [
   { lane: 'maintenance', kind: 'maintenance', rule: '2-of-3 quorum', value: formatAmount('300000'), status: 'ugnot held' },
-  { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance officer', value: formatAmount('400000'), status: 'ugnot earmarked' },
+  { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance approver', value: formatAmount('400000'), status: 'ugnot earmarked' },
   { lane: 'emergency', kind: 'optimistic', rule: 'Guardian veto', value: 'Priority', status: 'Floor access' },
 ] as const
 
@@ -85,7 +85,7 @@ const FAN_CARDS: FanCardData[] = [
   {
     key: 'reimbursements',
     title: 'Reimbursements',
-    sub: 'Finance officer',
+    sub: 'Finance approver',
     value: formatAmount('400000'),
     meta: 'ugnot earmarked',
     x: -336,
