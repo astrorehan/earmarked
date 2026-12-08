@@ -1,0 +1,544 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { EarmarkedMark } from '@/components/brand-mark'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
+import { toggleTheme, useDarkTheme } from '@/components/theme'
+import { BrandImage, Icon, Status } from '@/components/ui'
+import {
+  CURRENT_RELEASE,
+  explorerPath,
+  programURL,
+  realms,
+  shortenAddress,
+  STATUS_LABELS,
+} from '@/lib/budget'
+import type { WalletInbox } from '@/lib/inbox'
+import type { Receipt, WalletAccount } from '@/lib/wallet'
+import { useTreasuryRead } from './read'
+import { SetupWizardWithRouter } from './setup-wizard'
+import { Skeleton } from './states'
+
+const DEMO_URL = '/treasury/playground?story=release5'
+
+type GuaranteeKey = 'limits' | 'demo' | 'wallet' | 'create' | 'browse' | 'waiting'
+
+type GuaranteeSlide = {
+  key: GuaranteeKey
+  title: string
+  copy: string
+}
+
+const RESTING_SLIDES: readonly GuaranteeSlide[] = [
+  {
+    key: 'limits',
+    title: 'Every limit lives on chain.',
+    copy: "Even an AI agent or compromised proposer can't cross a team's cap or touch another team's earmark.",
+  },
+  {
+    key: 'demo',
+    title: 'Play every role, zero wallet.',
+    copy: 'Watch earmarks, partial approvals, anti-splitting, and a guardian veto run locally in your browser.',
+  },
+  {
+    key: 'wallet',
+    title: 'Your keys never leave Adena.',
+    copy: 'Earmarked reads your roles straight from Onyx and only asks Adena to sign when you take an action.',
+  },
+]
+
+const HOVER_NOTES: Record<GuaranteeKey, GuaranteeSlide> = {
+  limits: RESTING_SLIDES[0],
+  demo: RESTING_SLIDES[1],
+  wallet: RESTING_SLIDES[2],
+  create: {
+    key: 'create',
+    title: 'Whole fund in one signature.',
+    copy: 'Pick a template, set every team rule and cap, and open on Onyx in a single atomic transaction.',
+  },
+  browse: {
+    key: 'browse',
+    title: 'Every fund is publicly verifiable.',
+    copy: 'Compare live Fund #3, open micro-grants (#4), recurring stipends (#6), and settled Fund #1.',
+  },
+  waiting: {
+    key: 'waiting',
+    title: 'Only what needs your signature.',
+    copy: 'Pending approvals, claimable payouts, and ready proposals gathered across all your Onyx funds.',
+  },
+}
+
+const FIREFLIES = [
+  { left: '28%', top: '34%', duration: '7.6s', delay: '0s' },
+  { left: '62%', top: '26%', duration: '9.1s', delay: '1.8s' },
+  { left: '46%', top: '54%', duration: '8.2s', delay: '3.2s' },
+  { left: '74%', top: '62%', duration: '6.9s', delay: '0.9s' },
+  { left: '34%', top: '68%', duration: '8.8s', delay: '4.4s' },
+] as const
+
+function trackSpotlight(event: ReactPointerEvent<HTMLElement>) {
+  if (event.pointerType !== 'mouse') return
+  const rect = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.style.setProperty('--mx', `${event.clientX - rect.left}px`)
+  event.currentTarget.style.setProperty('--my', `${event.clientY - rect.top}px`)
+}
+
+function AnimatedHeading({ text }: { text: string }) {
+  const words = text.split(' ')
+  return (
+    <h1 className="lobby-title" aria-label={text}>
+      {words.map((word, index) => (
+        <span
+          key={`${word}-${index}`}
+          className="lobby-word"
+          style={{ '--w': index } as CSSProperties}
+          aria-hidden
+        >
+          {word}
+          {index < words.length - 1 ? '\u00a0' : ''}
+        </span>
+      ))}
+    </h1>
+  )
+}
+
+export function TreasuryLobby({
+  account,
+  signer,
+  revision,
+  onOpenWallet,
+  onBrowseFunds,
+  onCompleteWizard,
+}: {
+  account?: WalletAccount
+  signer?: string
+  revision: number
+  onOpenWallet: () => void
+  onBrowseFunds: () => void
+  onCompleteWizard: (receipt: Receipt) => void
+}) {
+  const dark = useDarkTheme()
+  const shellRef = useRef<HTMLDivElement>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [hoveredNote, setHoveredNote] = useState<GuaranteeKey | null>(null)
+  const [artHovered, setArtHovered] = useState(false)
+  const inbox = useTreasuryRead<WalletInbox>(
+    signer ? `view=inbox&release=${CURRENT_RELEASE}&address=${signer}` : null,
+    revision,
+    { keepStale: true },
+  )
+
+  const needsYou = inbox.data?.needsYou ?? []
+  const walletFunds = inbox.data?.funds ?? []
+  const firstFundId = walletFunds[0]?.id ?? LIVE_PROGRAM.id
+  const firstFundRelease = walletFunds[0]?.release ?? CURRENT_RELEASE
+
+  // Gently rotate the three core guarantee notes while the user is not focusing a specific card.
+  useEffect(() => {
+    if (hoveredNote || artHovered) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setSlideIndex((current) => (current + 1) % RESTING_SLIDES.length)
+    }, 6800)
+    return () => window.clearInterval(timer)
+  }, [hoveredNote, artHovered])
+
+  function onShellPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'mouse' || !shellRef.current) return
+    const rect = shellRef.current.getBoundingClientRect()
+    const nx = (event.clientX - rect.left) / rect.width - 0.5
+    const ny = (event.clientY - rect.top) / rect.height - 0.5
+    shellRef.current.style.setProperty('--px', (nx * -12).toFixed(2))
+    shellRef.current.style.setProperty('--py', (ny * -10).toFixed(2))
+  }
+
+  function onShellPointerLeave() {
+    if (!shellRef.current) return
+    shellRef.current.style.setProperty('--px', '0')
+    shellRef.current.style.setProperty('--py', '0')
+  }
+
+  const activeNote = hoveredNote ? HOVER_NOTES[hoveredNote] : RESTING_SLIDES[slideIndex]
+  const cardFx = (note: GuaranteeKey) => ({
+    onPointerMove: trackSpotlight,
+    onPointerEnter: () => setHoveredNote(note),
+    onPointerLeave: () => setHoveredNote((current) => (current === note ? null : current)),
+    onFocus: () => setHoveredNote(note),
+    onBlur: () => setHoveredNote((current) => (current === note ? null : current)),
+  })
+
+  return (
+    <div
+      ref={shellRef}
+      className="lobby-shell"
+      onPointerMove={onShellPointerMove}
+      onPointerLeave={onShellPointerLeave}
+    >
+      <aside
+        className="lobby-art"
+        aria-label="On-chain treasury guarantees"
+        onPointerEnter={() => setArtHovered(true)}
+        onPointerLeave={() => setArtHovered(false)}
+      >
+        <div className="lobby-art-frame" aria-hidden>
+          <div className="lobby-art-scene" />
+          <div className="lobby-art-lantern" />
+          <div className="lobby-art-shimmer" />
+          <div className="lobby-art-caustics" />
+          <div className="lobby-art-fireflies">
+            {FIREFLIES.map((mote, index) => (
+              <span
+                key={index}
+                className="lobby-firefly"
+                style={
+                  {
+                    left: mote.left,
+                    top: mote.top,
+                    '--d': mote.duration,
+                    animationDelay: mote.delay,
+                  } as CSSProperties
+                }
+              />
+            ))}
+          </div>
+          <div className="lobby-art-grain" />
+          <div className="lobby-art-veil" />
+        </div>
+
+        <div className="lobby-art-card" data-focused={hoveredNote ? 'true' : undefined}>
+          <div key={activeNote.key} className="lobby-art-note">
+            <p className="lobby-art-title">{activeNote.title}</p>
+            <p className="lobby-art-copy">{activeNote.copy}</p>
+          </div>
+          <div className="lobby-art-dots" role="tablist" aria-label="Key guarantees">
+            {RESTING_SLIDES.map((slide, index) => {
+              const selected = activeNote.key === slide.key
+              return (
+                <button
+                  key={slide.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-label={slide.title}
+                  className="lobby-art-dot"
+                  data-active={selected || undefined}
+                  onClick={() => {
+                    setHoveredNote(null)
+                    setSlideIndex(index)
+                  }}
+                />
+              )
+            })}
+          </div>
+        </div>
+      </aside>
+
+      <div className="lobby-panel">
+        <header className="lobby-topbar">
+          <Link href="/" className="lobby-brand brand" aria-label="Earmarked home">
+            <EarmarkedMark className="brand-mark" size={28} />
+            <span>Earmarked</span>
+          </Link>
+
+          <nav className="lobby-top-nav" aria-label="Lobby navigation">
+            <Link href="/#how" className="lobby-top-link">
+              What is Earmarked?
+            </Link>
+            <button
+              type="button"
+              className="lobby-theme-btn"
+              onClick={toggleTheme}
+              aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              <Icon name="sun" className="lobby-sun" size={17} />
+              <Icon name="moon" className="lobby-moon" size={17} />
+            </button>
+          </nav>
+        </header>
+
+        <main id="main" className="lobby-main" tabIndex={-1}>
+          <div className={signer ? 'lobby-center lobby-center-connected' : 'lobby-center'}>
+            {signer ? (
+              <>
+                <div className="lobby-head">
+                  <button
+                    type="button"
+                    className="lobby-wallet-chip lobby-stagger"
+                    style={{ '--i': 0 } as CSSProperties}
+                    aria-haspopup="dialog"
+                    onClick={onOpenWallet}
+                    {...cardFx('wallet')}
+                  >
+                    <span className="lobby-wallet-dot" aria-hidden />
+                    <span className="mono">{shortenAddress(signer)}</span>
+                    <span className="lobby-wallet-sep" aria-hidden>·</span>
+                    <span>Onyx</span>
+                  </button>
+                  <AnimatedHeading text="Your treasury hub." />
+                  <p className="lobby-lead lobby-stagger" style={{ '--i': 1 } as CSSProperties}>
+                    Jump into your funds or deploy a new treasury in a single signature.
+                  </p>
+                </div>
+
+                <div className="lobby-stack">
+                  {needsYou.length > 0 && (
+                    <Link
+                      href={`/treasury/for-me?program=${firstFundId}&release=${firstFundRelease}`}
+                      className="lobby-card lobby-card-featured lobby-stagger"
+                      style={{ '--i': 2 } as CSSProperties}
+                      {...cardFx('waiting')}
+                    >
+                      <span className="lobby-tile lobby-tile-brand">
+                        <Icon name="checklist" size={19} />
+                      </span>
+                      <span className="lobby-card-copy">
+                        <span className="lobby-card-heading">
+                          <strong>Waiting for your wallet</strong>
+                          <Status tone="violet">{needsYou.length} waiting</Status>
+                        </span>
+                        <small>Review requests, collect payouts, or settle ready proposals.</small>
+                      </span>
+                      <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                    </Link>
+                  )}
+
+                  {!inbox.data && !inbox.error ? (
+                    <div className="lobby-loading">
+                      <Skeleton label="Finding your funds on Onyx…" />
+                    </div>
+                  ) : walletFunds.length > 0 ? (
+                    <>
+                      {walletFunds.slice(0, 2).map((fund, idx) => (
+                        <Link
+                          key={fund.id}
+                          href={programURL(fund.release, fund.id)}
+                          className="lobby-card lobby-card-compact lobby-stagger"
+                          style={{ '--i': 3 + idx } as CSSProperties}
+                          {...cardFx('limits')}
+                        >
+                          <span className="lobby-tile lobby-tile-neutral">
+                            <Icon name="bank" size={18} />
+                          </span>
+                          <span className="lobby-card-copy">
+                            <span className="lobby-card-heading">
+                              <strong>{fund.title}</strong>
+                              <span className="lobby-fund-id mono">#{fund.id}</span>
+                              {fund.needsYouCount > 0 && (
+                                <Status tone="violet">{fund.needsYouCount} waiting</Status>
+                              )}
+                            </span>
+                            <small>
+                              {STATUS_LABELS[fund.status]}
+                              {fund.roles.length > 0 &&
+                                ` · ${fund.roles.map((r) => (r.team ? `${r.role} (${r.team})` : r.role)).join(', ')}`}
+                            </small>
+                          </span>
+                          <Icon name="arrow" size={16} className="lobby-card-arrow" />
+                        </Link>
+                      ))}
+
+                      <button
+                        type="button"
+                        className="lobby-card lobby-stagger"
+                        style={{ '--i': 5 } as CSSProperties}
+                        aria-haspopup="dialog"
+                        onClick={() => setWizardOpen(true)}
+                        {...cardFx('create')}
+                      >
+                        <span className="lobby-tile lobby-tile-neutral">
+                          <Icon name="plus" size={19} />
+                        </span>
+                        <span className="lobby-card-copy">
+                          <strong>Create a new fund</strong>
+                          <small>Pick a template and deploy in one Adena signature.</small>
+                        </span>
+                        <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="lobby-card lobby-card-featured lobby-stagger"
+                      style={{ '--i': 2 } as CSSProperties}
+                      aria-haspopup="dialog"
+                      onClick={() => setWizardOpen(true)}
+                      {...cardFx('create')}
+                    >
+                      <span className="lobby-tile lobby-tile-brand">
+                        <Icon name="plus" size={19} />
+                      </span>
+                      <span className="lobby-card-copy">
+                        <strong>Create your first fund</strong>
+                        <small>Pick a template and deploy teams &amp; rules in one signature.</small>
+                      </span>
+                      <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="lobby-divider lobby-stagger" style={{ '--i': 6 } as CSSProperties} role="separator">
+                  <span>or</span>
+                </div>
+
+                <div className="lobby-stack">
+                  <button
+                    type="button"
+                    className="lobby-card lobby-stagger"
+                    style={{ '--i': 7 } as CSSProperties}
+                    aria-haspopup="dialog"
+                    onClick={onBrowseFunds}
+                    {...cardFx('browse')}
+                  >
+                    <span className="lobby-tile lobby-tile-neutral">
+                      <Icon name="layers" size={18} />
+                    </span>
+                    <span className="lobby-card-copy">
+                      <strong>Browse live funds</strong>
+                      <small>Fund #{LIVE_PROGRAM.id} showcase, open grants, stipends &amp; settled funds.</small>
+                    </span>
+                    <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                  </button>
+                </div>
+
+                <div className="lobby-links lobby-stagger" style={{ '--i': 8 } as CSSProperties} aria-label="More options">
+                  <Link href={DEMO_URL} className="lobby-text-action" {...cardFx('demo')}>
+                    Watch the 2-minute demo
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="lobby-head">
+                  <AnimatedHeading text="Open a shared fund." />
+                  <p className="lobby-lead lobby-stagger" style={{ '--i': 1 } as CSSProperties}>
+                    Every team spends under its own on-chain rule. Inspect live funds with no wallet.
+                  </p>
+                </div>
+
+                <div className="lobby-stack">
+                  <Link
+                    href={LIVE_PROGRAM_URL}
+                    className="lobby-card lobby-card-featured lobby-stagger"
+                    style={{ '--i': 2 } as CSSProperties}
+                    {...cardFx('limits')}
+                  >
+                    <span className="lobby-tile lobby-tile-brand">
+                      <Icon name="bank" size={19} />
+                    </span>
+                    <span className="lobby-card-copy">
+                      <strong>Explore live Fund #{LIVE_PROGRAM.id}</strong>
+                      <small>{LIVE_PROGRAM.teams} teams, donor earmarks &amp; a bounded AI agent.</small>
+                    </span>
+                    <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                  </Link>
+
+                  <Link
+                    href={DEMO_URL}
+                    className="lobby-card lobby-stagger"
+                    style={{ '--i': 3 } as CSSProperties}
+                    {...cardFx('demo')}
+                  >
+                    <span className="lobby-tile lobby-tile-violet">
+                      <Icon name="play" size={18} />
+                    </span>
+                    <span className="lobby-card-copy">
+                      <strong>Watch the 2-minute demo</strong>
+                      <small>Interactive walkthrough in your browser, no wallet.</small>
+                    </span>
+                    <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                  </Link>
+                </div>
+
+                <div className="lobby-divider lobby-stagger" style={{ '--i': 4 } as CSSProperties} role="separator">
+                  <span>or</span>
+                </div>
+
+                <div className="lobby-stack">
+                  <button
+                    type="button"
+                    className="lobby-card lobby-stagger"
+                    style={{ '--i': 5 } as CSSProperties}
+                    aria-haspopup="dialog"
+                    onClick={onOpenWallet}
+                    {...cardFx('wallet')}
+                  >
+                    <span className="lobby-tile lobby-tile-neutral">
+                      <BrandImage brand="adena" size={22} />
+                    </span>
+                    <span className="lobby-card-copy">
+                      <strong>{account ? 'Switch Adena to Onyx' : 'Connect Adena wallet'}</strong>
+                      <small>
+                        {account
+                          ? `Connected as ${shortenAddress(account.address)}. Switch network to sign.`
+                          : 'See your funds, approve requests, or create a fund.'}
+                      </small>
+                    </span>
+                    <Icon name="arrow" size={17} className="lobby-card-arrow" />
+                  </button>
+                </div>
+
+                <div className="lobby-links lobby-stagger" style={{ '--i': 6 } as CSSProperties} aria-label="More options">
+                  <button
+                    type="button"
+                    className="lobby-text-action"
+                    aria-haspopup="dialog"
+                    onClick={onBrowseFunds}
+                    {...cardFx('browse')}
+                  >
+                    Browse all funds
+                  </button>
+                  <span className="lobby-link-sep" aria-hidden>·</span>
+                  <button
+                    type="button"
+                    className="lobby-text-action"
+                    aria-haspopup="dialog"
+                    onClick={() => setWizardOpen(true)}
+                    {...cardFx('create')}
+                  >
+                    Create a fund
+                  </button>
+                </div>
+              </>
+            )}
+
+            <ul className="lobby-footnotes lobby-stagger" style={{ '--i': 7 } as CSSProperties}>
+              <li>
+                <Icon name="lock" size={14} />
+                <span>We never see your keys. Reading is always free.</span>
+              </li>
+              <li>
+                <Icon name="globe" size={14} />
+                <span>Running on Gno.land Onyx testnet. No real money.</span>
+              </li>
+            </ul>
+          </div>
+        </main>
+
+        <footer className="lobby-foot">
+          <span>Open-source Gno realms</span>
+          <span aria-hidden>·</span>
+          <a
+            href={explorerPath(realms(CURRENT_RELEASE).treasury)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Verify in gnoweb
+          </a>
+        </footer>
+      </div>
+
+      {wizardOpen && (
+        <SetupWizardWithRouter
+          account={account}
+          onComplete={(receipt) => {
+            setWizardOpen(false)
+            onCompleteWizard(receipt)
+          }}
+          onClose={() => setWizardOpen(false)}
+        />
+      )}
+    </div>
+  )
+}

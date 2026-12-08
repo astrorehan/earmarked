@@ -33,6 +33,7 @@ import {
   MAX_POLICIES,
   policyInfo,
   programPolicies,
+  programURL,
   shortenAddress,
   transactionLink,
   type PolicyKind,
@@ -59,6 +60,7 @@ import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details
 import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
 import { FollowDialog } from './follow-dialog'
 import { PeriodDialog } from './history'
+import { TreasuryLobby } from './lobby'
 import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
 import { useProgramRoles, useTreasuryRead } from './read'
@@ -157,6 +159,9 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
+  const hasExplicitProgram =
+    params.has('program') || params.has('release') || params.has('item') || params.has('lane')
+  const lobby = pathname === '/treasury' && !hasExplicitProgram
   const id = params.get('program') ?? DEFAULT_PROGRAM
   const version = params.get('release') ?? CURRENT_RELEASE
   const release = isRelease(version) ? version : CURRENT_RELEASE
@@ -173,8 +178,8 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     loading,
     error,
     status: errorStatus,
-    // The playground runs in the browser and reads nothing from Onyx.
-  } = useTreasuryRead<Workspace>(validId && !playground ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
+    // The lobby and playground do not read a default program from Onyx until the user opens one.
+  } = useTreasuryRead<Workspace>(validId && !playground && !lobby ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
   const [account, setAccount] = useState<WalletAccount>()
   const [overlay, setOverlay] = useState<Overlay>()
   const { receipts, track } = useReceipts(refresh)
@@ -272,9 +277,9 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
 
   function selectProgram(nextRelease: Release, value: string) {
     setOverlay(undefined)
-    if (nextRelease === release && value === id && !hasItem) refresh()
+    if (!lobby && nextRelease === release && value === id && !hasItem) refresh()
     // A team page belongs to one program, so a new program starts at its overview.
-    else router.push(workspacePath(nextRelease, value, pathname.startsWith('/treasury/teams/') ? '/treasury' : pathname), { scroll: false })
+    else router.push(workspacePath(nextRelease, value, pathname.startsWith('/treasury/teams/') ? '/treasury' : pathname), { scroll: lobby })
   }
 
   function requestAction(action: Action) {
@@ -397,8 +402,8 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const pageName = team?.title ?? (teamLane ? policyInfo(teamLane).title : PAGES[page] ?? 'Overview')
 
   useEffect(() => {
-    document.title = playground ? 'Demo · Earmarked' : `${pageName} · ${programName} · Earmarked`
-  }, [pageName, programName, playground])
+    document.title = lobby ? 'Treasury · Earmarked' : playground ? 'Demo · Earmarked' : `${pageName} · ${programName} · Earmarked`
+  }, [lobby, pageName, programName, playground])
 
   const programItems: WorkspaceNavItem[] = [
     { href: href('/treasury'), label: 'Overview', icon: <Icon name="bank" />, current: current('/treasury'), dock: true },
@@ -447,6 +452,16 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
 
   return (
     <TreasuryContext.Provider value={state}>
+      {lobby ? (
+        <TreasuryLobby
+          account={account}
+          signer={signer}
+          revision={revision}
+          onOpenWallet={openWallet}
+          onBrowseFunds={() => setOverlay({ type: 'select' })}
+          onCompleteWizard={completeAction}
+        />
+      ) : (
       <WorkspaceShell
         sections={sections}
         resources={resources}
@@ -560,8 +575,9 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
         )}
         {children}
       </WorkspaceShell>
+      )}
       {visibleOverlay?.type === 'select' && (
-        <SelectProgramDialog current={id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
+        <SelectProgramDialog current={lobby ? '' : id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
       )}
       {visibleOverlay?.type === 'wallet' && (
         <WalletDialog
@@ -725,7 +741,7 @@ export function ProgramUnavailable() {
             <Icon name="layers" size={16} /> Pick a fund
           </button>
           {!onDemo && (
-            <Link href="/treasury" className="quiet-link fx-arrow">
+            <Link href={programURL(CURRENT_RELEASE, DEFAULT_PROGRAM)} className="quiet-link fx-arrow">
               Open the live fund <Icon name="arrow" size={15} />
             </Link>
           )}

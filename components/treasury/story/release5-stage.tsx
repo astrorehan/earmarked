@@ -6,6 +6,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { GnotCoin } from '@/components/coin'
+import { LIVE_PROGRAM_URL } from '@/components/landing/live-program'
 import { Icon } from '@/components/ui'
 import { formatGnot, percentageOf } from '@/lib/budget'
 import { type EarmarkLaneId } from '@/lib/earmark-model'
@@ -1058,7 +1059,7 @@ export function Release5Stage({
             <Link href="/ai" className="story-cta-secondary">
               Connect your AI <Icon name="arrow" size={15} />
             </Link>
-            <Link href="/treasury" className="story-cta-secondary">
+            <Link href={LIVE_PROGRAM_URL} className="story-cta-secondary">
               See a real fund on Onyx <Icon name="external" size={15} />
             </Link>
           </div>
