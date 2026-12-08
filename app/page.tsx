@@ -7,6 +7,7 @@ import { Header } from '@/components/header'
 import { Ambient } from '@/components/landing/ambient'
 import { BlurInWords } from '@/components/landing/blur-in-words'
 import { EcosystemFan } from '@/components/landing/ecosystem-fan'
+import { FaqList } from '@/components/landing/faq'
 import { FinalCta } from '@/components/landing/final-cta'
 import { GuaranteesSection } from '@/components/landing/guarantees'
 import { HowItWorks } from '@/components/landing/how-it-works'
@@ -227,17 +228,7 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
             <p className="label-mono">/ FAQ</p>
             <h2 className="text-title">Questions, answered plainly.</h2>
           </div>
-          <div className="faq-list">
-            {questions.map(({ question, answer }) => (
-              <details name="faq" key={question}>
-                <summary>
-                  <span>{question}</span>
-                  <Icon name="chevron" size={18} className="faq-chevron" />
-                </summary>
-                <p>{answer}</p>
-              </details>
-            ))}
-          </div>
+          <FaqList items={questions} />
         </section>
         <FinalCta />
       </main>

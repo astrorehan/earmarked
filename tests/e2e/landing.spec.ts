@@ -49,3 +49,48 @@ test('a side card in the Built on ring comes to the front when clicked, then ope
   await expect(front.locator('strong')).toHaveText('Deposit addresses v6')
   await expect(front.locator('.ecosystem-card')).toBeFocused()
 })
+
+test('FAQ and Guarantees animate height smoothly and Built on cards are opaque', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  // Guarantees keep all collapsible panels mounted with CSS grid-template-rows transitions.
+  const guarantees = page.locator('#guarantees')
+  const tabs = guarantees.locator('.guarantee-tab')
+  await expect(tabs).toHaveCount(4)
+  await expect(guarantees.locator('.guarantee-tab-collapse')).toHaveCount(4)
+  const collapseTransition = await guarantees
+    .locator('.guarantee-tab-collapse')
+    .first()
+    .evaluate((el) => getComputedStyle(el).transitionProperty)
+  expect(collapseTransition).toContain('grid-template-rows')
+  await tabs.nth(1).click()
+  await expect(tabs.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(tabs.nth(0)).toHaveAttribute('aria-pressed', 'false')
+
+  // Built on cards are solid/opaque (no backdrop blur or translucent side cards).
+  const builtOn = page.locator('#built-on')
+  await builtOn.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(builtOn).toHaveAttribute('data-state', 'in')
+  const cardStyles = await builtOn.locator('.ecosystem-ring-item[data-front] .ecosystem-card').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { backdropFilter: s.backdropFilter, opacity: s.opacity, backgroundImage: s.backgroundImage }
+  })
+  expect(cardStyles.backdropFilter).toBe('none')
+  expect(cardStyles.opacity).toBe('1')
+  expect(cardStyles.backgroundImage).toContain('linear-gradient')
+
+  // FAQ toggles smoothly via animated grid-template-rows panels.
+  const faq = page.locator('#faq')
+  const firstTrigger = faq.locator('.faq-trigger').first()
+  const firstPanel = faq.locator('.faq-panel').first()
+  const faqTransition = await firstPanel.evaluate((el) => getComputedStyle(el).transitionProperty)
+  expect(faqTransition).toContain('grid-template-rows')
+  await expect(firstTrigger).toHaveAttribute('aria-expanded', 'false')
+  await firstTrigger.click()
+  await expect(firstTrigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(firstPanel).toHaveAttribute('data-open', 'true')
+  await faq.locator('.faq-trigger').nth(1).click()
+  await expect(firstTrigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(faq.locator('.faq-trigger').nth(1)).toHaveAttribute('aria-expanded', 'true')
+})

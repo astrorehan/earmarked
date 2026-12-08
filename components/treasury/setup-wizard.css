@@ -167,10 +167,14 @@
   padding: 0.58rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-chip);
-  background: var(--card);
+  background-color: var(--card);
   color: var(--foreground);
   font-size: 0.9rem;
   font-family: inherit;
+}
+
+.wizard-field select {
+  padding-inline-end: 2.3rem;
 }
 
 /* A checkbox keeps its own size and sits right beside its label. */
@@ -271,10 +275,10 @@
 .wizard-add-team select {
   flex: 1 1 12rem;
   min-width: 0;
-  padding: 0.48rem 0.65rem;
+  padding: 0.48rem 2.15rem 0.48rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-chip);
-  background: var(--card);
+  background-color: var(--card);
   color: var(--foreground);
   font-size: 0.85rem;
 }
