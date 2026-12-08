@@ -10,7 +10,7 @@ import '@/components/treasury/setup-wizard.css'
 
 export const metadata: Metadata = {
   title: 'Treasury',
-  description: 'Run Earmarked programs on Onyx testnet: team budgets, approvals, requests and payouts from one shared fund.',
+  description: 'Run Earmarked funds on Onyx testnet: team budgets, approvals, requests and payouts from one shared fund.',
 }
 
 export default function TreasuryLayout({ children }: LayoutProps<'/treasury'>) {

@@ -161,6 +161,7 @@ function SidebarContent({
   identity,
   switcher,
   homeHref,
+  homeLabel,
   pathname,
   dark,
   rail,
@@ -177,6 +178,7 @@ function SidebarContent({
   identity: ReactNode
   switcher?: ReactNode
   homeHref: string
+  homeLabel: string
   pathname: string
   dark: boolean
   rail: boolean
@@ -221,7 +223,7 @@ function SidebarContent({
   return (
     <div className={`ws-sidebar-body${rail ? ' ws-sidebar-body--rail' : ''}`}>
       <div className="ws-sidebar-head">
-        <Link href={homeHref} className="ws-brand" aria-label="Earmarked workspace" onClick={onNavigate}>
+        <Link href={homeHref} className="ws-brand" aria-label={homeLabel} onClick={onNavigate}>
           <span className="ws-brand-mark">
             <EarmarkedMark size={28} className="brand-mark" />
           </span>
@@ -436,6 +438,7 @@ export function WorkspaceShell({
   status,
   actions,
   homeHref = '/',
+  homeLabel = 'Earmarked home',
   children,
 }: {
   sections: WorkspaceNavSection[]
@@ -446,6 +449,7 @@ export function WorkspaceShell({
   status?: ReactNode
   actions?: ReactNode
   homeHref?: string
+  homeLabel?: string
   children: ReactNode
 }): React.JSX.Element {
   const pathname = usePathname()
@@ -496,6 +500,7 @@ export function WorkspaceShell({
           identity={identity}
           switcher={switcher}
           homeHref={homeHref}
+          homeLabel={homeLabel}
           pathname={pathname}
           dark={dark}
           rail={rail}
@@ -523,7 +528,7 @@ export function WorkspaceShell({
                 <Icon name="menu" size={20} />
               </button>
 
-              <Link href={homeHref} className="ws-mobile-brand" aria-label="Earmarked workspace">
+              <Link href={homeHref} className="ws-mobile-brand" aria-label={homeLabel}>
                 <EarmarkedMark size={24} className="brand-mark" />
                 <span>Earmarked</span>
               </Link>
@@ -616,6 +621,7 @@ export function WorkspaceShell({
               identity={identity}
               switcher={switcher}
               homeHref={homeHref}
+              homeLabel={homeLabel}
               pathname={pathname}
               dark={dark}
               rail={false}
