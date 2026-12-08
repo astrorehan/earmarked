@@ -6,7 +6,7 @@ On 7 December 2026, `vm/qfile` matched all 15 release 6 source files in the curr
 
 ## Release 6 (`earmarked` · Live on Onyx)
 
-> **Status:** Release 6 is live on `onyx-1`, deployed on **7 December 2026** (blocks **1,690,052** to **1,693,399**). All 9 new packages are active, and the four showcases ran with full evidence recorded in [`docs/evidence/release-6.json`](evidence/release-6.json). Fund #3 is the live fund for judging and Fund #4 is the open micro-grants pool. [Onyx gnoweb Directory (`treasury/v6`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6) · [Fund #1 (settled)](https://earmarked.space/treasury?program=1&release=6) · [Fund #3 (live)](https://earmarked.space/treasury?program=3&release=6) · [Fund #4 (open grants)](https://earmarked.space/treasury?program=4&release=6)
+> **Status:** Release 6 is live on `onyx-1`, deployed on **7 December 2026** (blocks **1,690,052** to **1,693,399**). All 9 new packages are active, and the four showcases ran with full evidence recorded in [`docs/evidence/release-6.json`](evidence/release-6.json). Fund #3 is the live fund for judging and Fund #4 is the open micro-grants pool. On **8 December 2026** a tenth package, `stipends/v6`, joined the same treasury at block **1,704,125** with no treasury change, and Funds #5 (GovDAO return), #6 (stipends) and #7 (one-signature setup) followed. [Onyx gnoweb Directory (`treasury/v6`)](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6) · [Fund #1 (settled)](https://earmarked.space/treasury?program=1&release=6) · [Fund #3 (live)](https://earmarked.space/treasury?program=3&release=6) · [Fund #4 (open grants)](https://earmarked.space/treasury?program=4&release=6)
 
 Release 6 keeps every release 5 rule and adds:
 
@@ -40,7 +40,7 @@ Release 6 keeps every release 5 rule and adds:
 ```bash
 python3 scripts/onyx_release6.py status          # balances, package status, evidence summary
 python3 scripts/onyx_release6.py accounts        # 19 showcase keys, topped up from earmarked-deployer
-python3 scripts/onyx_release6.py deploy          # 9 packages in dependency order, each waits for GPAS "live"
+python3 scripts/onyx_release6.py deploy          # 10 packages in dependency order, each waits for GPAS "live"
 python3 scripts/onyx_release6.py showcase        # Fund #1 (settled, with a deposit address) and Fund #2
 python3 scripts/onyx_release6.py live-showcase   # Fund #3, with the agent's session key
 python3 scripts/onyx_release6.py grants          # Fund #4, the open micro-grants pool

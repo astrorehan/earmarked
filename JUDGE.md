@@ -19,7 +19,7 @@ treasury rules in the draft Gno.land Constitution. Start with one of these three
 | **Set up in one signature** (Fund #7: created, two teams configured and opened in one transaction) | [In the app](https://earmarked.space/treasury?program=7&release=6) · [The transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
 | **Release 5, the fallback** (still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
 | **Documentation** | https://docs.earmarked.space |
-| **Deployed packages** | Release 6: 9 new packages plus `budget/v4` from release 5, under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/`. `node scripts/verify-release-hashes.mjs --onyx` reads every deployed file back from the chain and matches it to this repository |
+| **Deployed packages** | Release 6: 10 new packages (9 on 7 December, `stipends/v6` on 8 December) plus `budget/v4` from release 5, under `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/`. `node scripts/verify-release-hashes.mjs --onyx` reads every deployed file back from the chain and matches it to this repository |
 | **Every transaction** | [`docs/ONYX.md`](docs/ONYX.md) |
 | **Entered for** | The Gnome Tavern Hackathon |
 | **Support and feedback** | [GitHub issues](https://github.com/astrorehan/earmarked/issues) |
@@ -111,7 +111,7 @@ rule without a wallet. The next section shows the same rules on the real chain.
 | **Redeem** | Claire closes the fund. Nora redeems what is left of her earmarks, Claire the general leftover. Every coin is accounted for |
 | Press **Try it yourself** | Free play: switch roles and run your own requests |
 
-The playground runs the release 5 rules, which release 6 keeps. Open grants and deposit addresses are on Onyx below.
+The playground runs the release 5 rules, which release 6 keeps. Open grants, deposit addresses and stipends are on Onyx below.
 
 ## See it on Onyx: one minute, no wallet
 
@@ -131,6 +131,7 @@ one per team, and a second from the AI agent.
 | [A donor's receipt](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3/donor/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq) | What the donor gave to each bucket, their share, what the bucket has paid out, and what is redeemable now (`0` while the fund is active; it fills in once the fund closes or an early exit opens) |
 | [Fund #4's docs grants](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/docs) | A three-reviewer committee with a quorum of two. [Application 1](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4/docs/1) asked for 60,000 and was granted 50,000 with a reason, then collected |
 | [Fund #4's docs deposit address](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/deposit/v6:4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq) | The address a donor sent 200,000 to with a plain bank send. A keeper swept it into the docs earmark, and the donor's share comes back at close |
+| [Fund #6's stipends team](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) | Three approvers with a quorum of two and two approved schedules. **Due payments** lists every installment whose block has arrived, each with a **Run PayDue** link any account can sign |
 | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=6) | The same fund as a workspace: teams, requests, donors, and what each address may do |
 
 ## Ask your AI: three minutes
@@ -145,6 +146,9 @@ one per team, and a second from the AI agent.
 4. Ask **"Prepare a 0.1 GNOT deposit into fund 3 for reimbursements and give me the sign link."** The link opens
    `/sign` on Earmarked. That page reads the transaction itself, not the assistant's description of it. It shows
    what the transaction does in plain English and sends it to Adena only if it is an Earmarked call.
+5. Ask **"Is a stipend payment due in fund 6? Prepare it for me."** It finds the `pay_due` keeper duty with
+   `get_next_actions` and prepares `PayDue` with `prepare_keeper`, after checking on Onyx that the installment's block
+   has arrived.
 
 The hosted server has read tools and `prepare_*` tools only. It cannot sign. [Every tool](docs/mcp.md)
 
@@ -184,11 +188,14 @@ behaving.
 4. Do a keeper's job. Agent proposals 3 and 4 are due, and Emergency #1 is due once its challenge window ends at
    block 1,743,176. Ask your AI to **"Run a keeper round on fund 3"** and sign the
    link it gives you. Whoever settles first gets it. After that, the page shows it as settled.
-5. Or apply for a grant on [Fund #4](https://earmarked.space/treasury/teams/tooling?program=4&release=6):
+5. Run a stipend payment on [Fund #6](https://earmarked.space/treasury/teams/stipends?program=6&release=6): press
+   **Run payment** on a schedule marked **Payment due**. You are not on the team, yet your wallet may release exactly
+   one installment, still under the team's caps and the reserve floor, and the payee then collects it.
+6. Or apply for a grant on [Fund #4](https://earmarked.space/treasury/teams/tooling?program=4&release=6):
    **Apply for a grant**, then paste a public link to your proposal (a GitHub issue, gist or HackMD note). The link
    becomes the memo and its fingerprint the evidence, so reviewers open it and the app checks it against the chain
    with no secret code. Your application waits for the committee's review.
-6. Or start your own fund: **New fund** opens a guided setup with templates (grant program, open micro-grants,
+7. Or start your own fund: **New fund** opens a guided setup with templates (grant program, open micro-grants,
    open-source budget, hackathon prize pool, AI agent sub-DAO). It creates the fund, adds and sets up every team, and
    opens it with a first deposit in **one Adena signature**: one transaction, all or nothing. Fund #7 was made this
    way ([transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)).
@@ -257,6 +264,8 @@ Each row is a Gno test that makes the bad call and expects the realm to abort wi
 | Settle before the challenge window ends, or veto after it | `challenge window is still open`, `challenge window has ended` | `optimistic_test.gno` `TestChallengeVetoSettlementAndRotation` |
 | Review your own grant application, or keep two open at once | `reviewers cannot review their own application`, `you already have an open application in this lane` | `open_grants_test.gno` `TestCommitteeDecidesOpenApplications` |
 | Point a deposit's refunds back into Earmarked | `refund address must be outside Earmarked` | `deposit_test.gno` `TestPlainTransferSweepCloseAndReturn` |
+| Vote on your own stipend, or pay one before its block arrives | `recipient cannot vote on their own schedule`, `payment is not due yet` | `stipends_test.gno` `TestStipendsLifecycleAndApprovals` |
+| Let a stipend payment take another team's earmark or dig into the reserve floor | `funds are earmarked for another lane`, `reserve floor exceeded` | `stipends_test.gno` `TestEarmarkIsolationFreezeStopAndPrune` |
 
 And what must hold:
 - Every ledger change ends with a conservation check: funded = available + reserved + claimable + paid, for each

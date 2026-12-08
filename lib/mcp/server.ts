@@ -139,7 +139,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     'list_funds',
     {
       title: 'List funds',
-      description: 'List treasury funds on Gno.land Onyx, newest first, with status, sponsor, asset, and balance summary.',
+      description: 'List treasury funds on Gno.land Onyx, newest first, with status, sponsor, asset, and balance summary. Showcase funds carry a tag (live, settled, open grants, stipends) and funds created by others are tagged "community fund".',
       inputSchema: {
         release: releaseSchema,
         before: z.string().optional().describe('Optional cursor: list funds with IDs older than this fund ID.'),

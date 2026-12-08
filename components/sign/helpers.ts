@@ -7,6 +7,7 @@ import {
   policyInfo,
   programURL,
   type Program,
+  type StipendSchedule,
 } from '@/lib/budget'
 import { parseSignPayload, type SignBatchRequest, type SignGroup, type SignRequest } from '@/lib/sign-link'
 
@@ -175,6 +176,10 @@ const ARGUMENT_LABELS: Record<string, string> = {
   proofDigest: 'Receipt fingerprint',
   evidence: 'Receipt fingerprint',
   approve: 'Decision',
+  scheduleID: 'Schedule',
+  amountPerPayment: 'Each payment',
+  everyBlocks: 'Paid every',
+  payments: 'Number of payments',
   memo: 'Memo',
   reason: 'Reason',
 }
@@ -217,7 +222,12 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
       return value ? `${policyInfo(value).title} (${value})` : 'General fund'
     case 'itemID':
       return `Request #${value}`
+    case 'scheduleID':
+      return `Schedule #${value}`
+    case 'payments':
+      return value === '1' ? '1 payment' : `${formatAmount(value)} payments`
     case 'amount':
+    case 'amountPerPayment':
     case 'reserveFloor':
     case 'periodCap':
     case 'itemCap':
@@ -232,6 +242,7 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
     case 'periodBlocks':
     case 'issueBlocks':
     case 'maxHold':
+    case 'everyBlocks':
     case 'challengeBlocks': {
       const approx = formatBlocksDuration(value)
       return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
@@ -284,6 +295,31 @@ export type SignGroupNote = {
 
 export function signGroupNote(request: SignRequest): SignGroupNote {
   const { method, values, call } = request
+  if (request.realm === 'stipends' && values.programID && values.lane) {
+    const teamHref = `/treasury/teams/${encodeURIComponent(values.lane)}?${new URLSearchParams({ program: values.programID, release: call.release })}`
+    const teamLink = { requestHref: teamHref, requestLabel: 'Open the stipends team' }
+    switch (call.method) {
+      case 'ProposeSchedule':
+        return {
+          tone: 'neutral',
+          text: 'Proposing moves no money. The approvers vote once; after that each payment comes due on its own block. Nobody votes on a schedule that pays them.',
+          ...teamLink,
+        }
+      case 'ApproveSchedule':
+      case 'RejectSchedule':
+        return {
+          tone: 'warning',
+          text: 'Check the payee, the amount and how many payments below: one vote covers every payment in the schedule.',
+          ...teamLink,
+        }
+      case 'StopSchedule':
+        return {
+          tone: 'warning',
+          text: 'Stopping takes effect as soon as it is signed: no further payments run. Payments already run stay with the payee.',
+          ...teamLink,
+        }
+    }
+  }
   switch (method.group) {
     case 'keeper':
       if (request.realm === 'deposit' && call.method === 'Return') {
@@ -333,5 +369,40 @@ export function signGroupNote(request: SignRequest): SignGroupNote {
             tone: 'neutral',
             text: 'Canceling releases the reserved hold back to the fund.',
           }
+  }
+}
+
+/**
+ * Says why Onyx would refuse a stipends call on this schedule right now, mirroring stipends/v6, so the sign page can
+ * hold the button instead of letting Adena submit a transaction that is bound to fail.
+ */
+export function stipendScheduleRefusal(
+  method: string,
+  schedule: StipendSchedule | undefined,
+  height?: string,
+): string | undefined {
+  if (!schedule) return undefined
+  const label = `Schedule #${schedule.id}`
+  switch (method) {
+    case 'PayDue': {
+      if (schedule.status === 'pending') return `${label} is not approved yet, so it has no payment to run.`
+      if (schedule.status !== 'active') return `${label} is ${schedule.status}, so it has no payment left to run.`
+      if (schedule.dueNow) return undefined
+      const next = BigInt(schedule.nextDueHeight)
+      const wait = height && /^\d+$/.test(height) && next > BigInt(height) ? (next - BigInt(height)).toString() : undefined
+      const approx = wait ? formatBlocksDuration(wait) : ''
+      return `Payment ${BigInt(schedule.paidCount) + 1n} of ${schedule.totalPayments} is not due until block ${formatAmount(schedule.nextDueHeight)}` +
+        (wait ? `, ${formatAmount(wait)} blocks from now${approx ? ` (${approx})` : ''}` : '') +
+        '. Onyx refuses it until then.'
+    }
+    case 'ApproveSchedule':
+    case 'RejectSchedule':
+      return schedule.status === 'pending' ? undefined : `${label} is ${schedule.status}, so it no longer takes votes.`
+    case 'StopSchedule':
+      return schedule.status === 'pending' || schedule.status === 'active'
+        ? undefined
+        : `${label} is already ${schedule.status}.`
+    default:
+      return undefined
   }
 }

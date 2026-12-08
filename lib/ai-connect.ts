@@ -195,6 +195,11 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
     text: 'Which grant applications in fund 4 are waiting for review, and could I apply for 0.05 GNOT on tooling?',
   },
   {
+    id: 'stipend-due',
+    category: 'Stipends',
+    text: 'Is a stipend payment due in fund 6? Prepare it for me.',
+  },
+  {
     id: 'audit-fund',
     category: 'Audit',
     text: 'Audit fund 3.',
@@ -234,6 +239,7 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
       { name: 'verify_evidence', description: 'Check a receipt file, or a text decision record, and its nonce against the on-chain SHA-256 commitment.' },
       { name: 'get_donor_receipt', description: 'Read a donor’s general and earmarked stakes and refund estimates.' },
       { name: 'get_deposit_address', description: 'Derive and inspect a release 6 plain-transfer deposit address for a native-coin fund.' },
+      { name: 'draft_govdao_funding', description: 'Draft a GovDAO proposal that funds an Earmarked fund through a deposit address refunding to the GovDAO treasury.' },
       { name: 'get_authority', description: 'Check what roles and permissions an address holds in a fund.' },
       { name: 'get_next_actions', description: 'Find pending actions for an address or due keeper duties in a fund.' },
     ],
@@ -243,6 +249,7 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
     title: 'Prepare',
     summary: 'Build unsigned Earmarked calls and return a sign link for Adena. prepare_evidence only hashes text.',
     items: [
+      { name: 'prepare_create_fund', description: 'Prepare one batch that creates a fund, adds its teams and roles, and opens it with a first deposit: one Adena signature.' },
       { name: 'prepare_fund', description: 'Prepare a general or earmarked deposit link.' },
       { name: 'prepare_submit_request', description: 'Prepare a request link for a maintenance, reimbursements, optimistic or escalation team.' },
       { name: 'prepare_apply_open_grant', description: 'Prepare a release 6 open grants application link (anyone can apply for themselves).' },

@@ -17,6 +17,7 @@ const policyCoins = [
   { lane: 'operations', label: 'Operations', mark: 'Tiers', icon: 'checklist', tone: 'slate' },
   { lane: 'emergency', label: 'Emergency & AI', mark: 'Veto', icon: 'flash', tone: 'teal' },
   { lane: 'open-grants', label: 'Open grants', mark: 'Open', icon: 'globe', tone: 'green' },
+  { lane: 'stipends', label: 'Stipends', mark: 'Monthly', icon: 'clock', tone: 'indigo' },
 ] as const
 
 function ReserveVisual() {

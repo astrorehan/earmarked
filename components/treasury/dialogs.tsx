@@ -284,6 +284,7 @@ export function SelectProgramDialog({
           { key: 'live', name: 'Live showcase', status: 'Active' },
           { key: 'settled', name: 'Settled showcase', status: 'Closed' },
           { key: 'grants', name: 'Open grants', status: 'Active' },
+          { key: 'stipends', name: 'Recurring stipends', status: 'Active' },
         ] as const).map(({ key, name, status }) => (
           <button
             key={key}

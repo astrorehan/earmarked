@@ -20,7 +20,7 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   const explorer = page.getByRole('region', { name: 'Request explorer' })
   const tabs = explorer.getByRole('tab')
   await expect(tabs).toHaveText([
-    'Maintenance', 'Reimbursements', 'Open grants', 'Emergency', 'AI agent', 'Deposit addresses', 'Spending check', 'Close & refund',
+    'Maintenance', 'Reimbursements', 'Open grants', 'Emergency', 'AI agent', 'Stipends', 'Deposit addresses', 'Spending check', 'Close & refund',
   ])
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   const panel = explorer.getByRole('tabpanel')

@@ -12,13 +12,16 @@ import {
   CHAIN_ID,
   FAUCET_URL,
   findPolicy,
+  formatAmount,
   formatGnot,
   knownPolicyKind,
   policyInfo,
   programURL,
   STATUS_LABELS,
   transactionLink,
+  type PolicyDetails,
   type SpendCheckResult,
+  type StipendSchedule,
   type Workspace,
 } from '@/lib/budget'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
@@ -55,6 +58,7 @@ import {
   signArgumentLabel,
   signGroupLabel,
   signGroupNote,
+  stipendScheduleRefusal,
 } from './helpers'
 
 // Shown once in the Fund and Team rows, so the argument list skips them.
@@ -81,6 +85,15 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
     ? `program=${encodeURIComponent(programID)}&release=${encodeURIComponent(release)}`
     : null
   const workspaceRead = useTreasuryRead<Workspace>(workspaceQuery, revision)
+
+  // A stipends call names a schedule by number, so read it to show who gets paid and whether Onyx would take it now.
+  const scheduleID = request.realm === 'stipends' ? values.scheduleID : undefined
+  const scheduleRead = useTreasuryRead<PolicyDetails>(
+    scheduleID && programID && lane
+      ? new URLSearchParams({ view: 'policy', release, program: programID, lane }).toString()
+      : null,
+    revision,
+  )
 
   const spendQuery =
     needsSpendCheck && programID && lane && values.amount
@@ -173,7 +186,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   }
 
   async function handleSign() {
-    if (!account || account.chainId !== CHAIN_ID || signing || spendBlocked || depositBlocked) return
+    if (!account || account.chainId !== CHAIN_ID || signing || spendBlocked || depositBlocked || scheduleBlocked) return
     setWalletError('')
     setReceipt(undefined)
     setSigning(true)
@@ -257,6 +270,13 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const depositUnchecked = isDeposit && !program && !workspaceRead.loading
   const depositRefused = isDeposit && program ? depositRefusal(request, program, account?.address) : undefined
   const depositBlocked = isDeposit && (!program || Boolean(depositRefused))
+  const schedule = scheduleID ? scheduleRead.data?.schedules?.find((entry) => entry.id === scheduleID) : undefined
+  const scheduleRefused = scheduleID && scheduleRead.data && !schedule
+    ? scheduleRead.data.schedulesPruned
+      ? 'This fund has closed and its schedule records were cleared.'
+      : `Schedule #${scheduleID} does not exist in this team.`
+    : stipendScheduleRefusal(call.method, schedule, workspaceRead.data?.height)
+  const scheduleBlocked = Boolean(scheduleRefused)
   const earmarkLane = call.method === 'Fund' ? (values.earmark ?? '') : ''
   const earmarkPolicy = program && earmarkLane ? findPolicy(program, earmarkLane) : undefined
   const fundBucket = call.method === 'Fund' && program
@@ -314,6 +334,19 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
           <div className="sign-note-body">
             <strong>This deposit will be refused on Onyx</strong>
             <p>{depositRefused}</p>
+          </div>
+        </div>
+      )}
+
+      {scheduleRefused && (
+        <div className="sign-note" data-tone="error" role="alert">
+          <Icon name="alert" size={18} className="sign-note-icon" />
+          <div className="sign-note-body">
+            <strong>Onyx would refuse this right now</strong>
+            <p>{scheduleRefused}</p>
+            <button type="button" className="sign-inline-link" onClick={() => setRevision((value) => value + 1)}>
+              <Icon name="refresh" size={15} /> Check again
+            </button>
           </div>
         </div>
       )}
@@ -452,6 +485,10 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
               </div>
             )
           })}
+
+          {schedule && (
+            <ScheduleRows schedule={schedule} quorum={scheduleRead.data?.quorum} unit={unit} />
+          )}
 
           <div className="sign-detail-row">
             <dt>Attached coins</dt>
@@ -655,7 +692,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
                 type="button"
                 className="button button-wide"
                 onClick={() => void handleSign()}
-                disabled={signing || spendBlocked || depositBlocked}
+                disabled={signing || spendBlocked || depositBlocked || scheduleBlocked}
               >
                 <Icon name="wallet" size={18} />
                 {signing
@@ -680,6 +717,52 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         </section>
       )}
     </div>
+  )
+}
+
+const SCHEDULE_STATUS: Record<Exclude<StipendSchedule['status'], 'active' | 'pending'>, string> = {
+  completed: 'None: every payment has run',
+  stopped: 'None: the schedule was stopped',
+  rejected: 'None: the approvers rejected it',
+}
+
+/** The live schedule behind a stipends call: who is paid, how much, and when the next payment can run. */
+function ScheduleRows({ schedule, quorum, unit }: { schedule: StipendSchedule; quorum?: number; unit?: string }) {
+  const approvals = schedule.votes.filter((vote) => vote === 'approved').length
+  const next = schedule.status === 'pending'
+    ? `Waiting for approval${quorum ? ` (${approvals} of ${quorum})` : ''}`
+    : schedule.status === 'active'
+      ? schedule.dueNow
+        ? `Payment ${BigInt(schedule.paidCount) + 1n} is due now (since block ${formatAmount(schedule.nextDueHeight)})`
+        : `Payment ${BigInt(schedule.paidCount) + 1n} at block ${formatAmount(schedule.nextDueHeight)}`
+      : SCHEDULE_STATUS[schedule.status]
+  return (
+    <>
+      <div className="sign-detail-row">
+        <dt>Payee</dt>
+        <dd className="mono sign-mono-value">{schedule.recipient}</dd>
+      </div>
+      <div className="sign-detail-row">
+        <dt>Each payment</dt>
+        <dd>{formatSignArgumentValue('amount', schedule.amount, unit)}</dd>
+      </div>
+      <div className="sign-detail-row">
+        <dt>Progress</dt>
+        <dd>
+          {schedule.paidCount} of {schedule.totalPayments} paid, every {formatSignArgumentValue('everyBlocks', schedule.everyBlocks)}
+        </dd>
+      </div>
+      <div className="sign-detail-row">
+        <dt>Next payment</dt>
+        <dd>{next}</dd>
+      </div>
+      {schedule.memo && (
+        <div className="sign-detail-row">
+          <dt>Purpose</dt>
+          <dd>{schedule.memo}</dd>
+        </div>
+      )}
+    </>
   )
 }
 

@@ -1045,9 +1045,13 @@ button.policy-row:active {
   font-size: 0.8125rem;
 }
 .spend-observed,
-.spend-previous {
+.spend-previous,
+.spend-route {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.spend-route {
+  font-size: 0.875rem;
 }
 
 .skeleton {
