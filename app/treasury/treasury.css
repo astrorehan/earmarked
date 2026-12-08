@@ -704,10 +704,10 @@
 }
 .filter-field select {
   color: var(--foreground);
-  background: var(--card);
+  background-color: var(--card);
   font: inherit;
   min-width: 0;
-  padding: 0.45rem 0.65rem;
+  padding: 0.45rem 2.15rem 0.45rem 0.7rem;
   border: 1px solid var(--input-border);
   border-radius: var(--radius-chip);
 }
@@ -1505,7 +1505,7 @@
     padding-inline: 0.9rem;
   }
   .filter-field select {
-    padding-inline: 0.75rem;
+    padding-inline-start: 0.75rem;
   }
   .role-preview-actions {
     grid-template-columns: minmax(0, 1fr);

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { Skeleton } from '@/components/treasury/states'
+import { LoadingScreen } from '@/components/loading-screen'
 import { TreasuryWorkspace } from '@/components/treasury/workspace'
 import './treasury.css'
 import './dashboard.css'
@@ -16,8 +16,8 @@ export default function TreasuryLayout({ children }: LayoutProps<'/treasury'>) {
   return (
     <Suspense
       fallback={
-        <main id="main" className="workspace-fetch wrap">
-          <Skeleton label="Loading treasury…" variant="ledger" />
+        <main id="main">
+          <LoadingScreen label="Loading treasury…" />
         </main>
       }
     >

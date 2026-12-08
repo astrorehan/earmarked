@@ -189,7 +189,11 @@ export function GuaranteesSection() {
                       <Icon name={item.icon} size={19} />
                       {item.title}
                     </span>
-                    {isActive && <span className="guarantee-tab-body">{item.body}</span>}
+                    <span className="guarantee-tab-collapse" aria-hidden={!isActive}>
+                      <span className="guarantee-tab-body-clip">
+                        <span className="guarantee-tab-body">{item.body}</span>
+                      </span>
+                    </span>
                   </button>
                 </li>
               )

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { CoinAmount } from '@/components/budget-card'
+import { LoadingScreen } from '@/components/loading-screen'
 import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
@@ -30,7 +31,7 @@ export function ProgramPage({ eyebrow, title, description, meta, actions, loadin
   const { failure, workspace } = useTreasury()
   return (
     <WorkspacePage eyebrow={eyebrow} title={title} description={description} meta={meta} actions={failure ? undefined : actions}>
-      {failure ? <ProgramUnavailable /> : workspace ? children(workspace) : <Skeleton label={loading} variant="ledger" />}
+      {failure ? <ProgramUnavailable /> : workspace ? children(workspace) : <LoadingScreen label={loading} inline />}
     </WorkspacePage>
   )
 }

@@ -646,7 +646,7 @@
   padding: 0 0.5rem;
   border: 1px solid transparent;
   border-radius: 0.65rem;
-  background: transparent;
+  background-color: transparent;
   color: inherit;
   font: inherit;
   text-overflow: ellipsis;
@@ -655,18 +655,20 @@
     border-color 150ms var(--ease);
 }
 .plan-input:not([readonly]):not(:disabled):hover {
-  background: var(--ws-tint);
+  background-color: var(--ws-tint);
 }
 .plan-input:focus {
   border-color: var(--ring);
   outline: none;
-  background: var(--card);
+  background-color: var(--card);
 }
 .plan-input::placeholder {
   color: var(--muted-foreground);
   opacity: 0.75;
 }
 select.plan-input {
+  padding-inline-end: 1.9rem;
+  background-position: right 0.45rem center;
   cursor: pointer;
 }
 select.plan-input:disabled {

@@ -4,6 +4,7 @@ import '@fontsource-variable/figtree/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './globals.css'
 import './dialog.css'
+import { AppLoader } from '@/components/app-loader'
 import { OverlayScrollbars } from '@/components/overlay-scrollbars'
 import { SITE_URL } from '@/lib/budget'
 
@@ -29,7 +30,7 @@ export const viewport: Viewport = {
   ],
 }
 
-const themeInit = `try { const theme = (localStorage.getItem('earmarked-theme') ?? localStorage.getItem('shared-budget-theme')); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {} try { if (!matchMedia('(forced-colors: active)').matches) document.documentElement.setAttribute('data-overlay-scrollbars', ''); } catch {}`
+const themeInit = `try { const theme = (localStorage.getItem('earmarked-theme') ?? localStorage.getItem('shared-budget-theme')); if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme; } catch {} try { if (!matchMedia('(forced-colors: active)').matches) document.documentElement.setAttribute('data-overlay-scrollbars', ''); } catch {} try { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.setAttribute('data-app-loading', ''); } catch {}`
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body>
+        <AppLoader />
         <a className="skip-link" href="#main">
           Skip to content
         </a>
