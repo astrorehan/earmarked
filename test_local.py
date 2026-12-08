@@ -1,4 +1,4 @@
-"""Exercise Earmarked v5 on Gno's in-memory integration node."""
+"""Exercise Earmarked v6 on Gno's in-memory integration node."""
 
 import argparse
 import hashlib
@@ -59,11 +59,13 @@ def run_integration(root, archive, prefix="shared_budget_"):
 
 ROOT = Path(__file__).resolve().parent
 CONTRACTS = ROOT / "contracts"
-MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation")
+MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation", "deposit", "open_grants")
 DEPENDENCIES = (
     "gno.land/p/nt/avl/v0", "gno.land/p/nt/ufmt/v0", "gno.land/p/nt/svg/v0",
     "gno.land/p/nt/mdalert/v0", "gno.land/p/moul/txlink/v0", "gno.land/p/nt/grc20/v0",
     "gno.land/r/sys/users", "gno.land/r/sys/users/init",
+    # Release 6 binds tokens listed in grc20reg; wugnot registers itself there at genesis.
+    "gno.land/r/nt/grc20reg/v0", "gno.land/r/gnoland/wugnot",
 )
 TX_FEE = 50_000
 ROOT_ARGS = f"-chainid tendermint_test -gas-wanted 50000000 -gas-fee {TX_FEE}ugnot"
@@ -483,7 +485,7 @@ def scenario():
         "DAO river works", paths["maintenance"], "$coordinator_user_addr",
         reviewers_csv("reviewer1", "reviewer2", "reviewer3"), 2, 50_000,
     )
-    tx("dao_sponsor", "observer", "CreateAndOpen", *dao_args, error="only the DAO executor")
+    tx("dao_sponsor", "observer", "CreateAndOpen", *dao_args, error="only the executor")
     tx("dao_sponsor", "test1", "CreateAndOpen", *dao_args, error="insufficient coins error")
     is_true("LatestProgramID() == 4")
     check(f"gnokey maketx send {ROOT_ARGS} -to {dao_address} -send 90000ugnot test1", "OK!")
@@ -694,6 +696,72 @@ def scenario():
     render("treasury", "page/2", "Page 2 of 2", "Village operations", "Road upkeep", ":page/1",
            absent=("Directory draft 22", "Micro-grants"))
     render("treasury", "page/3", "Directory page not found")
+
+    lines.append("# v6: donor pages render on a real node, where revive() is unavailable")
+    render("treasury", f"5/donor/{dao_address}", "Donor Receipt", "General")
+    render("treasury", "5/donor/g1bad", "Invalid Gno address.")
+    render("treasury", f"5/donor/{dao_address.upper()}", "Invalid Gno address.")
+
+    lines.append("# v6: a plain bank send to a deposit address becomes an earmarked contribution")
+    refund_to = dao_address
+    create("test1", "Deposit fund", 0, 100, 400, 60)
+    add_policy("test1", 23, "maintenance", "maintenance", 500_000, 500_000)
+    configure_maintenance("test1", 23)
+    deposit_address = realm_address(f'{paths["deposit"]}#23/maintenance.lane/{refund_to}')
+    general_deposit = realm_address(f'{paths["deposit"]}#23/general/{refund_to}')
+    qeval("deposit", f'DepositAddress(23, "maintenance", address("{refund_to}"))', re.escape(deposit_address))
+    qeval("deposit", f'DepositAddress(23, "", address("{refund_to}"))', re.escape(general_deposit))
+    tx("deposit", "observer", "Sweep", 23, "maintenance", refund_to, error="nothing to sweep")
+    check(f"gnokey maketx send {ROOT_ARGS} -send 40000ugnot -to {deposit_address} observer", "OK!")
+    tx("deposit", "observer", "Sweep", 23, "maintenance", refund_to,
+       error="the fund is still a draft; sweep after it opens")
+    tx("treasury", "test1", "Open", 23, send="100000ugnot")
+    tx("deposit", "observer", "Sweep", 23, "maintenance", refund_to, send="1ugnot",
+       error="send coins to the deposit address with a bank transfer, not attached to this call")
+    tx("deposit", "observer", "Sweep", 23, "maintenance", refund_to, expected=("(40000 int64)", "DepositSwept"))
+    is_true('GetBucket(23, "maintenance").Contributed == 40000')
+    is_true(f'GetDeposit(23, "maintenance", address("{refund_to}")).Contributed == 40000', module="deposit")
+    render("deposit", "", "Deposit addresses", "Deposit fund")
+    render("deposit", f"23/maintenance/{refund_to}", deposit_address, "In the fund", "40,000 ugnot")
+    render("deposit", "23/maintenance/g1bad", "Invalid refund address")
+    render("treasury", f"23/donor/{deposit_address}", "Donor Receipt", "maintenance")
+    tx("deposit", "observer", "Return", 23, "maintenance", refund_to, error="bucket is not redeemable")
+    tx("treasury", "test1", "CloseIssuance", 23)
+    tx("treasury", "observer", "FinalizeClose", 23)
+    tx("deposit", "observer", "Return", 23, "maintenance", refund_to, expected=("(40000 int64)", "DepositReturned"))
+    is_true(f'GetDeposit(23, "maintenance", address("{refund_to}")).Redeemed == 40000', module="deposit")
+    check(f"gnokey maketx send {ROOT_ARGS} -send 7000ugnot -to {deposit_address} observer", "OK!")
+    tx("deposit", "observer", "Sweep", 23, "maintenance", refund_to, expected=("(0 int64)", "DepositRefunded"))
+
+    lines.append("# v6: anyone applies for an open grant and a review committee decides")
+    create("test1", "Open micro-grants", 0, 100, 400, 60)
+    add_policy("test1", 24, "grants", "open_grants", 100_000, 40_000)
+    tx("open_grants", "test1", "Configure", 24, "grants", reviewers_csv("reviewer1", "reviewer2", "reviewer3"), 2, 3, 50,
+       expected=("OpenGrantsConfigured", "PolicyRegistered"))
+    tx("treasury", "test1", "Open", 24, send="200000ugnot")
+    tx("open_grants", "observer", "Apply", 24, "grants", 30_000, 51, proof_digest(24, "grants", 1), "Too long",
+       error="hold exceeds this lane")
+    tx("open_grants", "observer", "Apply", 24, "grants", 30_000, 40, proof_digest(24, "grants", 1), "Docs translation",
+       expected=("(1 int64)", "GrantApplied"))
+    tx("open_grants", "observer", "Apply", 24, "grants", 1_000, 40, proof_digest(24, "grants", 2), "Second",
+       error="you already have an open application in this lane")
+    tx("open_grants", "reviewer1", "ApprovePartial", 24, "grants", 1, evidence(24, "grants", 1), 25_000,
+       "Docs only this round", expected=("reserved",))
+    tx("open_grants", "reviewer2", "Approve", 24, "grants", 1, evidence(24, "grants", 1), expected=("approved", "GrantDecided"))
+    tx("treasury", "observer", "Withdraw", 24, "grants", 1, expected=("Withdrawn",))
+    render("open_grants", "24/grants/1", "Grant application 1", "approved", "25,000 ugnot", "Docs only this round")
+    render("open_grants", "24/grants", "Recent applications", "Reviewer 3")
+    tx("open_grants", "reviewer3", "Apply", 24, "grants", 10_000, 40, proof_digest(24, "grants", 2), "Reviewer tooling",
+       expected=("(2 int64)",))
+    tx("open_grants", "reviewer3", "Approve", 24, "grants", 2, evidence(24, "grants", 2),
+       error="reviewers cannot review their own application")
+    tx("open_grants", "reviewer1", "Reject", 24, "grants", 2, evidence(24, "grants", 2), "Out of scope", expected=("reserved",))
+    tx("open_grants", "reviewer2", "Reject", 24, "grants", 2, evidence(24, "grants", 2), "", expected=("rejected",))
+
+    lines.append("# v6: tokens listed in grc20reg bind under their canonical key")
+    tx("treasury", "observer", "RegisterFromRegistry", "gno.land/r/demo/missing/v1.NOPE", error="token is not listed in grc20reg")
+    tx("treasury", "observer", "RegisterFromRegistry", "gno.land/r/gnoland/wugnot.wugnot",
+       expected=("TokenRegistered", "gno.land/r/gnoland/wugnot.wugnot"))
 
     for name, directory in dirs.items():
         files = [directory / "gnomod.toml"]

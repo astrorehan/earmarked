@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v6"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6"
 )
 
 func TestDAOFundsManagesAndWithdraws(cur realm, t *testing.T) {
@@ -21,7 +21,7 @@ func TestDAOFundsManagesAndWithdraws(cur realm, t *testing.T) {
 	err := revive(func() {
 		CreateAndOpen(cross(cur), "Bridge DAO", maintenance.PolicyPath(), coordinator, reviewers, 2, 500)
 	})
-	if err != "only the DAO executor can authorize this action" {
+	if err != "only the executor can authorize this action" {
 		t.Fatalf("unauthorized opening: %v", err)
 	}
 	testing.SetOriginCaller(executor)

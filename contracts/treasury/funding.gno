@@ -12,6 +12,7 @@ import (
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 	"gno.land/p/nt/avl/v0"
 	"gno.land/p/nt/grc20/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 var (
@@ -59,6 +60,33 @@ func RegisterToken(cur realm, key string, token *grc20.Token) {
 	registeredTokens.Set(key, token)
 	registeredIDs.Set(id, key)
 	chain.Emit("TokenRegistered", "key", key, "token", id)
+}
+
+// RegisterFromRegistry binds a token listed in gno.land/r/nt/grc20reg/v0 (for example
+// "gno.land/r/gnoland/wugnot.wugnot") under its canonical TokenKey and returns that key.
+// Anyone may call it: the registry only accepts a token from the realm that created it,
+// and the key is derived from the token's unique ID, so it cannot be squatted. Calling it
+// again for a registered token returns the same key.
+func RegisterFromRegistry(cur realm, regKey string) string {
+	requireTreasury(cur)
+	requireNoSend()
+	token := grc20reg.Get(regKey)
+	if token == nil || token.ID() == "" {
+		panic("token is not listed in grc20reg")
+	}
+	key := TokenKey(token)
+	id := token.ID()
+	if existing, ok := registeredIDs.Get(id).(string); ok {
+		return existing
+	}
+	if registeredTokens.Has(key) {
+		panic("token key already registered")
+	}
+	budget.RequireAsset(budget.GRC20Prefix + key)
+	registeredTokens.Set(key, token)
+	registeredIDs.Set(id, key)
+	chain.Emit("TokenRegistered", "key", key, "token", id, "registry_key", regKey)
+	return key
 }
 
 // tokenOriginRealm extracts the host realm package path from token.ID(), which

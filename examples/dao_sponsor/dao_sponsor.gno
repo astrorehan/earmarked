@@ -1,19 +1,22 @@
-// Package dao_sponsor shows how an authorized DAO executor can sponsor a budget.
+// Package dao_sponsor is a realm sponsor example: a realm, rather than a person, creates,
+// funds and runs a fund, and collects its claims and refunds with its own address. Here
+// one executor address authorizes every call; a DAO would put these calls behind its
+// own proposal execution instead.
 package dao_sponsor
 
 import (
 	"chain/banker"
 	"chain/runtime/unsafe"
 
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v5"
-	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/maintenance/v6"
+	"gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6"
 )
 
 const lane = "maintenance"
 
 var (
 	realmPath = unsafe.CurrentRealm().PkgPath()
-	// The deployer acts as the governance executor in this example.
+	// The deployer is the executor in this example; a DAO would gate calls by proposal.
 	executor = unsafe.PreviousRealm().Address()
 )
 
@@ -65,9 +68,9 @@ func Redeem(cur realm, programID int64, earmark string) int64 {
 
 func requireExecutor(cur realm) {
 	if !cur.IsCurrent() || cur.PkgPath() != realmPath {
-		panic("invalid DAO sponsor context")
+		panic("invalid realm sponsor context")
 	}
 	if cur.Previous().Address() != executor {
-		panic("only the DAO executor can authorize this action")
+		panic("only the executor can authorize this action")
 	}
 }

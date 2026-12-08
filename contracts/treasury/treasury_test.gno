@@ -10,6 +10,7 @@ import (
 	"gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4"
 	"gno.land/p/nt/avl/v0"
 	"gno.land/p/nt/grc20/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 const (
@@ -129,7 +130,7 @@ func TestProgramLifecycle(cur realm, t *testing.T) {
 		t.Fatalf("unexpected closed view: %+v", view)
 	}
 	if GetClaim(id, budget.RefundLane, 0) != (ClaimView{}) {
-		t.Fatal("v5 must not create a refund/0 claim")
+		t.Fatal("v6 must not create a refund/0 claim")
 	}
 	assertAbort(t, revive(func() { Withdraw(cross(cur), id, budget.RefundLane, 0) }), "use Redeem for refunds")
 	assertAbort(t, revive(func() { Withdraw(cross(cur), id, "emergency", e) }), "claim is payable only to its recipient")
@@ -1623,5 +1624,69 @@ func TestBucketRedeemableMeansWindowOpen(cur realm, t *testing.T) {
 		}
 		testing.SetOriginCaller(d)
 		assertAbort(t, revive(func() { Redeem(cross(cur), id, "grants") }), "nothing to redeem right now")
+	}
+}
+
+func TestRegistryTokensAndDonorPageAddresses(cur realm, t *testing.T) {
+	sponsor, observer := chain.PackageAddress("sponsor"), chain.PackageAddress("observer")
+	testing.SetHeight(100)
+
+	// A token listed in grc20reg binds under its canonical key; anyone may bind it.
+	testing.SetRealm(testing.NewCodeRealm("gno.land/r/demo/registry_credits/v1"))
+	tok, _ := grc20.NewToken("Registry Credits", "RCRED", 2, 0, cur)
+	regKey := grc20reg.Register(cross(cur), tok, "")
+	if regKey != "gno.land/r/demo/registry_credits/v1.RCRED" {
+		t.Fatalf("unexpected registry key %q", regKey)
+	}
+	testing.SetOriginCaller(observer)
+	assertAbort(t, revive(func() { RegisterFromRegistry(cross(cur), "gno.land/r/demo/missing/v1.NOPE") }),
+		"token is not listed in grc20reg")
+	key := RegisterFromRegistry(cross(cur), regKey)
+	if key != TokenKey(tok) || GetRegisteredToken(key) != tok {
+		t.Fatalf("registry token bound under %q, want %q", key, TokenKey(tok))
+	}
+	if again := RegisterFromRegistry(cross(cur), regKey); again != key {
+		t.Fatalf("binding twice returned %q", again)
+	}
+
+	// A token its realm already registered directly resolves to the same key.
+	direct := testing.NewCodeRealm("gno.land/r/demo/direct_credits/v1")
+	testing.SetRealm(direct)
+	directTok, _ := grc20.NewToken("Direct Credits", "DCRED", 0, 0, cur)
+	directKey := TokenKey(directTok)
+	RegisterToken(cross(cur), directKey, directTok)
+	directReg := grc20reg.Register(cross(cur), directTok, "")
+	testing.SetOriginCaller(observer)
+	if got := RegisterFromRegistry(cross(cur), directReg); got != directKey {
+		t.Fatalf("directly registered token resolved to %q, want %q", got, directKey)
+	}
+
+	// The registry token works as a fund asset.
+	testing.SetOriginCaller(sponsor)
+	tokenFund := CreateProgram(cross(cur), "Registry fund", budget.GRC20Prefix+key, 0, 100, 200, 50, 0)
+	if view := GetProgram(tokenFund); view.Asset != budget.GRC20Prefix+key || view.AssetSymbol != "RCRED" || view.AssetDecimals != 2 {
+		t.Fatalf("unexpected registry token fund: %+v", view)
+	}
+
+	// Donor pages validate addresses without revive(), which gno.land only enables in tests.
+	id := CreateProgram(cross(cur), "Receipts", "", 0, 100, 200, 50, 0)
+	AddPolicy(cross(cur), id, "grants", grantsPath, 1000, 1000, false)
+	testing.SetRealm(testing.NewCodeRealm(grantsPath))
+	RegisterPolicy(cross(cur), id, "grants")
+	testing.SetOriginCaller(sponsor)
+	prepareCoins(budget.Denom, 1000)
+	Open(cross(cur), id)
+	testing.SetOriginSend(nil)
+	requireParts(t, Render(number(id)+"/donor/"+string(sponsor)), "Donor Receipt", "General")
+	requireParts(t, Render(number(id)+"/donor/"+string(observer)), "no recorded contributions")
+	for _, bad := range []string{"g1bad", strings.ToUpper(string(sponsor)), string(sponsor) + "q",
+		"g1" + strings.Repeat("q", 38)} {
+		requireParts(t, Render(number(id)+"/donor/"+bad), "Invalid Gno address.")
+		if isValidAddress(address(bad)) {
+			t.Errorf("%q must not be a valid address", bad)
+		}
+	}
+	if !isValidAddress(sponsor) || !isValidAddress(observer) {
+		t.Fatal("package addresses are valid")
 	}
 }

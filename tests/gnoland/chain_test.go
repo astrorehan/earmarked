@@ -65,6 +65,7 @@ func newLocalChain(t *testing.T, gnoRoot, repoRoot string) *localChain {
 	for _, dependency := range []string{
 		"gno.land/p/nt/svg/v0", "gno.land/p/nt/avl/v0", "gno.land/p/nt/grc20/v0",
 		"gno.land/p/nt/mdalert/v0", "gno.land/p/nt/ufmt/v0", "gno.land/p/moul/txlink/v0", "gno.land/r/sys/users",
+		"gno.land/r/nt/grc20reg/v0",
 	} {
 		dir := integration.ResolveExamplePath(examples, dependency)
 		require.NoError(t, loader.LoadPackage(examples, dir, ""))

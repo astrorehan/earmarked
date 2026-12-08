@@ -5,10 +5,8 @@ import test from 'node:test'
 
 // Onyx enables revive() and the testing package only inside tests. A call in shipped
 // contract code passes `gno test` but panics on chain, as the treasury/v5 donor page did.
-const KNOWN_DEPLOYED = new Set([
-  // treasury/v5 is immutable on Onyx; the fix ships with the next package version.
-  'contracts/treasury/render.gno:isValidAddress',
-])
+// treasury/v6 fixed it, so nothing in contracts/ or examples/ may call them.
+const KNOWN_DEPLOYED = new Set<string>([])
 
 function gnoFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
