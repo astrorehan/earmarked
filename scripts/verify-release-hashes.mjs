@@ -80,6 +80,7 @@ const v6Manifest = [
   ["contracts/escalation/escalation.gno", "67b66030f15e6b373f3e5edbc923fcd9eebf1cbc0914d496b05c2ebde7d889b0"],
   ["contracts/deposit/deposit.gno", "6fc622ed2ed74091a839cc41ce3756653dc599bd7dfd3789f2a2cb726e49823f"],
   ["contracts/open_grants/open_grants.gno", "5530117deb7ff9add00dda4a087fea4914a13986e700197d48879f8ade3fbaa1"],
+  ["contracts/stipends/stipends.gno", "5206975c1dfac5426791d7c1e4722cc4338b5fe7c372229dc7872c994c0984cf"],
   ["examples/custom_policy/custom_policy.gno", "3f78d3ea7143bf7e88402ed81fea4a3c8627bdd699284bdc5886f203a8f241be"],
   ["examples/dao_sponsor/dao_sponsor.gno", "caec4ad6948bdb5e2752ab363f92d55fb4e95f1c23d9c960f0ec2078a78ee563"],
 ];

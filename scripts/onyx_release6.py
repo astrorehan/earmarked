@@ -15,6 +15,15 @@ evidence and resume. This file points it at the v6 packages and adds what v6 bri
                  proposes once through a gnokey session key scoped to optimistic/v6.
   grants         Fund #4, the Gnome Tavern Open Micro-Grants Pool: open_grants/v6 teams and
                  a community earmark that arrives through a deposit address.
+  govdao-return  Fund #5, GovDAO Return Proof: funds a deposit address whose refund address is
+                 the live GovDAO treasury (gno.land/r/gov/dao/treasury/v0), spends part of it,
+                 closes the fund, returns the rest, and asserts the GovDAO treasury balance
+                 and Render output on Onyx.
+  stipends-showcase
+                 Fund #6, Contributor Stipends: plugs stipends/v6 into treasury/v6 without
+                 changing the treasury, proposes a recurring schedule, approves by quorum,
+                 simulates an early PayDue refusal, waits until due, runs permissionless PayDue
+                 from a third account, withdraws the claim, and leaves remaining payments active.
   verify         read-only checks of the v6 pages and refusals, recorded in the evidence file
   status         balances, package status and an evidence summary
 
@@ -51,6 +60,7 @@ PACKAGE_ORDER: tuple[r5.PackageSpec, ...] = (
     r5.PackageSpec("escalation", "contracts/escalation"),
     r5.PackageSpec("deposit", "contracts/deposit"),
     r5.PackageSpec("open_grants", "contracts/open_grants"),
+    r5.PackageSpec("stipends", "contracts/stipends"),
     r5.PackageSpec("custom_policy", "examples/custom_policy", is_example=True),
     r5.PackageSpec("dao_sponsor", "examples/dao_sponsor", is_example=True),
 )
@@ -78,6 +88,33 @@ GRANT_LANES = ("docs", "tooling")
 GRANT_PERIOD_CAP = "400000"
 GRANT_ITEM_CAP = "100000"
 GRANT_MAX_OPEN = "10"
+
+GOVDAO_TREASURY_PKG = "gno.land/r/gov/dao/treasury/v0"
+GOVDAO_TREASURY_ADDR = "g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t"
+GOVDAO_MAINNET_GNOWEB = "https://gno.land/r/gov/dao/treasury/v0"
+GOVDAO_RETURN_TITLE = "GovDAO Return Proof"
+GOVDAO_RETURN_LANE = "ops"
+GOVDAO_RETURN_OPEN_AMOUNT = 100_000
+GOVDAO_RETURN_DEPOSIT_AMOUNT = 200_000
+GOVDAO_RETURN_SPEND_AMOUNT = 50_000
+GOVDAO_RETURN_EXPECTED = GOVDAO_RETURN_DEPOSIT_AMOUNT - GOVDAO_RETURN_SPEND_AMOUNT
+
+STIPENDS_TITLE = "Contributor Stipends"
+STIPENDS_LANE = "stipends"
+STIPENDS_RESERVE_FLOOR = 20_000
+STIPENDS_OPEN_AMOUNT = 150_000
+STIPENDS_PERIOD_CAP = 100_000
+STIPENDS_ITEM_CAP = 50_000
+STIPENDS_PAYMENT_AMOUNT = 20_000
+STIPENDS_EVERY_BLOCKS = 30
+STIPENDS_PAYMENTS = 3
+STIPENDS_MEMO = "Monthly contributor stipend"
+# Schedule #2 on Fund #6 keeps a payment coming due every ~6 hours through judging (18-21 December 2026),
+# so each visitor can run one with any wallet. 60 x 500 ugnot stays inside the 100,000 period cap.
+STIPENDS_JUDGES_AMOUNT = 500
+STIPENDS_JUDGES_EVERY_BLOCKS = 5_838
+STIPENDS_JUDGES_PAYMENTS = 60
+STIPENDS_JUDGES_MEMO = "Community moderator stipend"
 
 # The release 5 functions look these names up in their own module at call time.
 r5.PACKAGE_ORDER = PACKAGE_ORDER
@@ -130,6 +167,29 @@ def decode_application_view(raw: list[Any]) -> dict[str, Any]:
     )
     view["Reservation"] = dict(zip(reservation_keys, view.get("Reservation") or []))
     return view
+
+
+def decode_schedule_view(raw: list[Any]) -> dict[str, Any]:
+    keys = (
+        "Pruned", "ID", "Proposer", "Recipient", "Amount", "EveryBlocks",
+        "TotalPayments", "PaidCount", "ApprovedHeight", "NextDueHeight", "DueNow",
+        "Status", "Memo", "Votes", "Voters", "StoppedBy", "StopReason",
+        "LastItemID", "PaidItems",
+    )
+    return dict(zip(keys, raw))
+
+
+def decode_stipends_config(raw: list[Any]) -> dict[str, Any]:
+    keys = ("Lane", "Approvers", "Quorum")
+    return dict(zip(keys, raw))
+
+
+def decode_reservation_view(raw: list[Any]) -> dict[str, Any]:
+    keys = (
+        "ID", "Lane", "Recipient", "Amount", "Status", "Period", "Deadline", "Memo",
+        "ExpiredAtHeight", "Paid", "Requested", "FromEarmark", "FromGeneral", "Note",
+    )
+    return dict(zip(keys, raw))
 
 
 def gnokey_keys_with_pubkeys(client: r5.OnyxClient) -> dict[str, tuple[str, str]]:
@@ -602,6 +662,509 @@ class Release6Runner(r5.ShowcaseRunner):
         urls["donor_receipt_invalid_address"] = r5.gnoweb_url(self.client.gnoweb, t, f"{id_b}/donor/g1notanaddress")
         return urls
 
+    # --- Fund #5: GovDAO treasury return proof -----------------------------------------
+
+    def run_govdao_return(self, *, tag: str, title: str, lane: str) -> int:
+        print("\n============================================================")
+        print(f"Fund #5: {title}")
+        print("============================================================")
+        derived_gov = package_address(GOVDAO_TREASURY_PKG)
+        if derived_gov != GOVDAO_TREASURY_ADDR:
+            raise OnyxError(f"GovDAO treasury address mismatch: derived {derived_gov}, expected {GOVDAO_TREASURY_ADDR}")
+        if not self.client.dry_run:
+            onchain_gov = self.client.query_eval(GOVDAO_TREASURY_PKG, 'Address("Coins")')[0]
+            if onchain_gov != GOVDAO_TREASURY_ADDR:
+                raise OnyxError(f"On-chain GovDAO treasury Coins address mismatch: {onchain_gov} != {GOVDAO_TREASURY_ADDR}")
+
+        proof_rec = self.evidence.data.setdefault("govdao_return", {})
+        if not self.client.dry_run and "govdao_balance_before_ugnot" not in proof_rec:
+            gov_before = self.client.query_balance(GOVDAO_TREASURY_ADDR)
+            gov_render_before = self.client.query_render(GOVDAO_TREASURY_PKG, "")
+            proof_rec["govdao_balance_before_ugnot"] = gov_before
+            proof_rec["govdao_render_before"] = gov_render_before
+            self.evidence.save()
+            print(f"[govdao] balance before: {gov_before:,} ugnot ({GOVDAO_TREASURY_ADDR})")
+        else:
+            gov_before = int(proof_rec.get("govdao_balance_before_ugnot", 0))
+
+        create = self.run_tx(
+            step_id=f"{tag}.create", program_tag=tag, module="treasury", func="CreateProgram",
+            role="sponsor", call_args=[title, "", "0", "1000", "5000", "500", "0"],
+        )
+        pid = self.resolve_program_id(tag, create, dry_default=5)
+        if not self.client.dry_run and pid <= 4:
+            raise OnyxError(f"Refusing to run GovDAO return proof on existing Fund #{pid}; expected a new fund (> 4)")
+        self.evidence.data["programs"][tag] = {
+            **self.evidence.data["programs"].get(tag, {}),
+            "id": pid,
+            "pkgpath": self.paths["treasury"],
+            "title": title,
+            "status_goal": "closed",
+        }
+        self.evidence.save()
+
+        sid = str(pid)
+        add_pol = self.run_tx(
+            step_id=f"{tag}.add_policy.{lane}", program_tag=tag, module="treasury", func="AddPolicy",
+            role="sponsor", call_args=[sid, lane, self.paths["reimbursements"], "500000", "500000", "false"],
+        )
+        cfg = self.run_tx(
+            step_id=f"{tag}.configure.{lane}", program_tag=tag, module="reimbursements", func="Configure",
+            role="sponsor", call_args=[sid, lane, self.addrs["clerk"], self.addrs["finance"]],
+        )
+        open_tx = self.run_tx(
+            step_id=f"{tag}.open", program_tag=tag, module="treasury", func="Open",
+            role="sponsor", call_args=[sid], send=f"{GOVDAO_RETURN_OPEN_AMOUNT}ugnot",
+        )
+
+        # Derive the deposit address whose refund address is the live GovDAO treasury realm.
+        dep_addr = derive_deposit_address(self.paths["deposit"], pid, lane, GOVDAO_TREASURY_ADDR)
+        dep_subpath = deposit_subpath(pid, lane, GOVDAO_TREASURY_ADDR)
+        if not self.client.dry_run:
+            onchain_dep = self.client.query_eval(
+                self.paths["deposit"], f'DepositAddress({pid}, "{lane}", address("{GOVDAO_TREASURY_ADDR}"))'
+            )[0]
+            if onchain_dep != dep_addr:
+                raise OnyxError(f"Deposit address mismatch: chain {onchain_dep}, local {dep_addr}")
+        self.evidence.data.setdefault("deposits", {})[f"{pid}/{lane}/govdao_treasury"] = {
+            "fund": pid,
+            "earmark": lane,
+            "refund_to": GOVDAO_TREASURY_ADDR,
+            "refund_role": "govdao_treasury",
+            "subpath": dep_subpath,
+            "address": dep_addr,
+            "gnoweb": r5.gnoweb_url(self.client.gnoweb, self.paths["deposit"], f"{pid}/{lane}/{GOVDAO_TREASURY_ADDR}"),
+        }
+        self.evidence.save()
+        print(f"[govdao] deposit address: {dep_addr} (refund -> {GOVDAO_TREASURY_ADDR})")
+
+        send_tx = self.run_send(
+            step_id=f"{tag}.deposit.bank_send", program_tag=tag, role="donor",
+            to_addr=dep_addr, amount=GOVDAO_RETURN_DEPOSIT_AMOUNT,
+        )
+        sweep_tx = self.run_tx(
+            step_id=f"{tag}.deposit.sweep", program_tag=tag, module="deposit", func="Sweep",
+            role="keeper", call_args=[sid, lane, GOVDAO_TREASURY_ADDR],
+        )
+        self.expect_return(sweep_tx, GOVDAO_RETURN_DEPOSIT_AMOUNT, "Fund #5 deposit sweep")
+
+        # Spend 50,000 ugnot under dual control (clerk submits, finance approves, payee1 collects).
+        proof = r5.proof_digest(tag, lane, 1)
+        ev = r5.evidence_commitment(pid, lane, 1, proof)
+        submit_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.submit_1", program_tag=tag, module="reimbursements", func="SubmitExpense",
+            role="clerk", call_args=[sid, lane, self.addrs["payee1"], str(GOVDAO_RETURN_SPEND_AMOUNT), "100", proof, "Onyx RPC node hosting"],
+        )
+        decide_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.decide_1", program_tag=tag, module="reimbursements", func="Decide",
+            role="finance", call_args=[sid, lane, "1", ev, "true"],
+        )
+        withdraw_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.withdraw_1", program_tag=tag, module="treasury", func="Withdraw",
+            role="payee1", call_args=[sid, lane, "1"],
+        )
+
+        # Close and finalize, then return the unused earmark directly to the GovDAO treasury.
+        close_tx = self.run_tx(
+            step_id=f"{tag}.close_issuance", program_tag=tag, module="treasury", func="CloseIssuance",
+            role="sponsor", call_args=[sid],
+        )
+        finalize_tx = self.run_tx(
+            step_id=f"{tag}.finalize_close", program_tag=tag, module="treasury", func="FinalizeClose",
+            role="keeper", call_args=[sid],
+        )
+        return_tx = self.run_tx(
+            step_id=f"{tag}.deposit.return", program_tag=tag, module="deposit", func="Return",
+            role="keeper", call_args=[sid, lane, GOVDAO_TREASURY_ADDR],
+        )
+        self.expect_return(return_tx, GOVDAO_RETURN_EXPECTED, "Fund #5 deposit return")
+        sponsor_redeem_tx = self.run_tx(
+            step_id=f"{tag}.sponsor.redeem", program_tag=tag, module="treasury", func="Redeem",
+            role="sponsor", call_args=[sid, ""],
+        )
+        self.expect_return(sponsor_redeem_tx, GOVDAO_RETURN_OPEN_AMOUNT, "Fund #5 sponsor redeem")
+
+        tx_entries = {
+            "create": create,
+            "add_policy": add_pol,
+            "configure": cfg,
+            "open": open_tx,
+            "deposit_bank_send": send_tx,
+            "deposit_sweep": sweep_tx,
+            "submit_expense": submit_tx,
+            "decide_expense": decide_tx,
+            "withdraw_expense": withdraw_tx,
+            "close_issuance": close_tx,
+            "finalize_close": finalize_tx,
+            "deposit_return": return_tx,
+            "sponsor_redeem": sponsor_redeem_tx,
+        }
+        self.verify_govdao_return(
+            pid=pid, tag=tag, title=title, lane=lane,
+            dep_addr=dep_addr, dep_subpath=dep_subpath,
+            gov_before=gov_before, tx_entries=tx_entries,
+        )
+        return pid
+
+    def verify_govdao_return(
+        self,
+        *,
+        pid: int,
+        tag: str,
+        title: str,
+        lane: str,
+        dep_addr: str,
+        dep_subpath: str,
+        gov_before: int,
+        tx_entries: dict[str, dict[str, Any]],
+    ) -> None:
+        if self.client.dry_run:
+            print(f"\n[verify] Fund #{pid} GovDAO return assertions (dry-run)")
+            return
+        gov_after = self.client.query_balance(GOVDAO_TREASURY_ADDR)
+        gov_delta = gov_after - gov_before
+        gov_render_after = self.client.query_render(GOVDAO_TREASURY_PKG, "")
+        prog = r5.decode_program_view(self.client.query_eval(self.paths["treasury"], f"GetProgram({pid})")[0])
+        dep_view = decode_deposit_view(self.client.query_eval(
+            self.paths["deposit"], f'GetDeposit({pid}, "{lane}", address("{GOVDAO_TREASURY_ADDR}"))'
+        )[0])
+        lanes = {p["Lane"]: p for p in prog["Policies"]}
+        earmark_bucket = lanes[lane]["Earmark"]
+        total_funded = GOVDAO_RETURN_OPEN_AMOUNT + GOVDAO_RETURN_DEPOSIT_AMOUNT
+        render_shows_balance = ("ugnot" in gov_render_after) and (str(gov_after) in gov_render_after)
+
+        tx_summary = {
+            name: {
+                "step_id": entry.get("id"),
+                "block_height": entry.get("block_height"),
+                "tx_hash": entry.get("tx_hash"),
+                "tx_url": entry.get("tx_url"),
+            }
+            for name, entry in tx_entries.items()
+        }
+        urls = self.govdao_return_urls(pid, lane)
+        proof_rec = self.evidence.data.setdefault("govdao_return", {})
+        proof_rec.update({
+            "fund_id": pid,
+            "title": title,
+            "lane": lane,
+            "govdao_treasury_pkg": GOVDAO_TREASURY_PKG,
+            "govdao_treasury_address": GOVDAO_TREASURY_ADDR,
+            "deposit_address": dep_addr,
+            "deposit_subpath": dep_subpath,
+            "open_general_ugnot": GOVDAO_RETURN_OPEN_AMOUNT,
+            "allocated_ugnot": GOVDAO_RETURN_DEPOSIT_AMOUNT,
+            "spent_ugnot": GOVDAO_RETURN_SPEND_AMOUNT,
+            "returned_ugnot": GOVDAO_RETURN_EXPECTED,
+            "govdao_balance_before_ugnot": gov_before,
+            "govdao_balance_after_ugnot": gov_after,
+            "govdao_balance_delta_ugnot": gov_delta,
+            "govdao_render_after": gov_render_after,
+            "transactions": tx_summary,
+            "urls": urls,
+            "verified_at_height": self.client.latest_block_height(),
+            "timestamp": r5.utc_now_iso(),
+        })
+        self.evidence.save()
+
+        checks: list[tuple[str, Any, Any]] = [
+            ("GovDAO treasury balance delta", gov_delta, GOVDAO_RETURN_EXPECTED),
+            ("GovDAO treasury Render shows ugnot balance", render_shows_balance, True),
+            ("Fund status", prog["Status"], "closed"),
+            ("Balance.Funded", prog["Balance"]["Funded"], total_funded),
+            ("Balance.Available", prog["Balance"]["Available"], 0),
+            ("Balance.Reserved", prog["Balance"]["Reserved"], 0),
+            ("Balance.Claimable", prog["Balance"]["Claimable"], 0),
+            ("Balance.Paid", prog["Balance"]["Paid"], total_funded),
+            ("Earmark.Funded", earmark_bucket["Balance"]["Funded"], GOVDAO_RETURN_DEPOSIT_AMOUNT),
+            ("Earmark.Refunded", earmark_bucket["Refunded"], GOVDAO_RETURN_EXPECTED),
+            ("Earmark.Contributed", earmark_bucket["Contributed"], 0),
+            ("General.Refunded", prog["General"]["Refunded"], GOVDAO_RETURN_OPEN_AMOUNT),
+            ("GetDeposit.Contributed", dep_view.get("Contributed"), 0),
+            ("GetDeposit.Redeemed", dep_view.get("Redeemed"), GOVDAO_RETURN_EXPECTED),
+            ("GetDeposit.Waiting", dep_view.get("Waiting"), 0),
+            ("GetDeposit.State", dep_view.get("State"), "refund"),
+        ]
+        self.record_assertions(tag, checks, {"get_program": prog, "get_deposit": dep_view})
+        print(f"[govdao] GovDAO treasury balance: {gov_before:,} -> {gov_after:,} ugnot (+{gov_delta:,} ugnot)")
+
+    def govdao_return_urls(self, pid: int, lane: str) -> dict[str, str]:
+        g = self.client.gnoweb
+        return {
+            "program": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}"),
+            "earmark": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}/earmark/{lane}"),
+            "expense_1": r5.gnoweb_url(g, self.paths["reimbursements"], f"{pid}/{lane}/1"),
+            "deposit_govdao": r5.gnoweb_url(g, self.paths["deposit"], f"{pid}/{lane}/{GOVDAO_TREASURY_ADDR}"),
+            "govdao_treasury_onyx": r5.gnoweb_url(g, GOVDAO_TREASURY_PKG, ""),
+            "govdao_treasury_mainnet": GOVDAO_MAINNET_GNOWEB,
+        }
+
+    # --- Fund #6: Contributor Stipends (recurring payments) ----------------------------
+
+    def run_stipends_judges(self, *, tag: str, lane: str, amount: int, every_blocks: int, payments: int) -> int:
+        """Add Schedule #2 to the existing Fund #6: reviewer2 proposes, reviewer2 and reviewer3 approve.
+
+        Nothing is paid here: every installment is left for visitors to run with PayDue.
+        """
+        pid = self.program_id("stipends_showcase", 6)
+        if pid != 6 and not self.client.dry_run:
+            raise OnyxError(f"Expected the stipends showcase to be Fund #6, found Fund #{pid}")
+        sid = str(pid)
+        propose_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.propose_2", program_tag="stipends_showcase", module="stipends", func="ProposeSchedule",
+            role="reviewer2",
+            call_args=[sid, lane, self.addrs["payee2"], str(amount), str(every_blocks), str(payments), STIPENDS_JUDGES_MEMO],
+        )
+        self.expect_return(propose_tx, 2, "Fund #6 propose schedule #2")
+        approve2 = self.run_tx(
+            step_id=f"{tag}.{lane}.approve_2_reviewer2", program_tag="stipends_showcase", module="stipends",
+            func="ApproveSchedule", role="reviewer2", call_args=[sid, lane, "2"],
+        )
+        approve3 = self.run_tx(
+            step_id=f"{tag}.{lane}.approve_2_reviewer3", program_tag="stipends_showcase", module="stipends",
+            func="ApproveSchedule", role="reviewer3", call_args=[sid, lane, "2"],
+        )
+        early_sim = self.run_expected_sim_error(
+            step_id=f"{tag}.{lane}.sim_early_pay_due_2", program_tag="stipends_showcase", module="stipends", func="PayDue",
+            role="keeper", call_args=[sid, lane, "2"], expected_error="payment is not due yet",
+        )
+        if not self.client.dry_run:
+            view = decode_schedule_view(self.client.query_eval(self.paths["stipends"], f'GetSchedule({pid}, "{lane}", 2)')[0])
+            checks = {
+                "status_active": view.get("Status") == "active",
+                "recipient_payee2": view.get("Recipient") == self.addrs["payee2"],
+                "amount": int(view.get("Amount", 0)) == amount,
+                "every_blocks": int(view.get("EveryBlocks", 0)) == every_blocks,
+                "total_payments": int(view.get("TotalPayments", 0)) == payments,
+                "paid_count_zero": int(view.get("PaidCount", -1)) == 0,
+                "first_due": int(view.get("NextDueHeight", 0)) == int(view.get("ApprovedHeight", 0)) + every_blocks,
+            }
+            failed = [name for name, ok in checks.items() if not ok]
+            if failed:
+                raise OnyxError(f"Schedule #2 checks failed: {failed} ({view})")
+            self.evidence.data[tag] = {
+                "fund_id": pid,
+                "lane": lane,
+                "schedule_id": 2,
+                "recipient": self.addrs["payee2"],
+                "amount_per_payment": amount,
+                "every_blocks": every_blocks,
+                "payments": payments,
+                "memo": STIPENDS_JUDGES_MEMO,
+                "approved_height": int(view["ApprovedHeight"]),
+                "first_due_height": int(view["NextDueHeight"]),
+                "transactions": {"propose": propose_tx, "approve_reviewer2": approve2, "approve_reviewer3": approve3,
+                                 "sim_early_pay_due": early_sim},
+                "assertions": checks,
+            }
+            self.evidence.save()
+            print(f"[stipends] schedule #2 active; first payment due at block {view['NextDueHeight']}")
+        return pid
+
+    def run_stipends_showcase(
+        self,
+        *,
+        tag: str,
+        title: str,
+        lane: str,
+        schedule: tuple[str, str, str],
+        every_blocks: int,
+        payments: int,
+        amount: int,
+    ) -> int:
+        print("\n============================================================")
+        print(f"Fund #6: {title}")
+        print("============================================================")
+        create = self.run_tx(
+            step_id=f"{tag}.create", program_tag=tag, module="treasury", func="CreateProgram",
+            role="sponsor", call_args=[title, "", str(STIPENDS_RESERVE_FLOOR), *schedule, "10"],
+        )
+        pid = self.resolve_program_id(tag, create, dry_default=6)
+        if not self.client.dry_run and pid <= 5:
+            raise OnyxError(f"Refusing to run stipends showcase on existing Fund #{pid}; expected a new fund (> 5)")
+        self.evidence.data["programs"][tag] = {
+            **self.evidence.data["programs"].get(tag, {}),
+            "id": pid,
+            "pkgpath": self.paths["treasury"],
+            "title": title,
+            "status_goal": "active",
+        }
+        self.evidence.save()
+
+        sid = str(pid)
+        approvers = ",".join(self.addrs[r] for r in ("reviewer1", "reviewer2", "reviewer3"))
+        add_pol = self.run_tx(
+            step_id=f"{tag}.add_policy.{lane}", program_tag=tag, module="treasury", func="AddPolicy",
+            role="sponsor",
+            call_args=[sid, lane, self.paths["stipends"], str(STIPENDS_PERIOD_CAP), str(STIPENDS_ITEM_CAP), "false"],
+        )
+        cfg = self.run_tx(
+            step_id=f"{tag}.configure.{lane}", program_tag=tag, module="stipends", func="Configure",
+            role="sponsor", call_args=[sid, lane, approvers, "2"],
+        )
+        open_tx = self.run_tx(
+            step_id=f"{tag}.open", program_tag=tag, module="treasury", func="Open",
+            role="sponsor", call_args=[sid], send=f"{STIPENDS_OPEN_AMOUNT}ugnot",
+        )
+
+        # Propose recurring stipend schedule for payee1 and approve by 2-of-3 quorum.
+        propose_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.propose_1", program_tag=tag, module="stipends", func="ProposeSchedule",
+            role="reviewer1",
+            call_args=[sid, lane, self.addrs["payee1"], str(amount), str(every_blocks), str(payments), STIPENDS_MEMO],
+        )
+        self.expect_return(propose_tx, 1, "Fund #6 propose schedule #1")
+
+        approve1_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.approve_1_reviewer1", program_tag=tag, module="stipends", func="ApproveSchedule",
+            role="reviewer1", call_args=[sid, lane, "1"],
+        )
+        approve2_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.approve_1_reviewer2", program_tag=tag, module="stipends", func="ApproveSchedule",
+            role="reviewer2", call_args=[sid, lane, "1"],
+        )
+
+        # Simulate an early PayDue refusal before the first due block arrives.
+        early_sim = self.run_expected_sim_error(
+            step_id=f"{tag}.{lane}.sim_early_pay_due", program_tag=tag, module="stipends", func="PayDue",
+            role="keeper", call_args=[sid, lane, "1"], expected_error="payment is not due yet",
+        )
+
+        # Wait until NextDueHeight on Onyx so keeper can trigger payment #1.
+        if not self.client.dry_run:
+            sched_before = decode_schedule_view(
+                self.client.query_eval(self.paths["stipends"], f'GetSchedule({pid}, "{lane}", 1)')[0]
+            )
+            if sched_before.get("PaidCount", 0) == 0:
+                next_due = int(sched_before["NextDueHeight"])
+                print(f"[stipends] schedule #1 first payment due at block {next_due}; waiting...")
+                self.client.wait_for_block(next_due, timeout_s=600)
+        else:
+            print(f"[dry-run] wait until schedule #1 NextDueHeight (+{every_blocks} blocks)")
+
+        # Third account (keeper) runs permissionless PayDue, creating claim #1.
+        pay_due_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.pay_due_1", program_tag=tag, module="stipends", func="PayDue",
+            role="keeper", call_args=[sid, lane, "1"],
+        )
+        self.expect_return(pay_due_tx, 1, "Fund #6 PayDue payment #1")
+
+        # Recipient (payee1) withdraws claim #1 from the treasury as usual.
+        withdraw_tx = self.run_tx(
+            step_id=f"{tag}.{lane}.withdraw_1", program_tag=tag, module="treasury", func="Withdraw",
+            role="payee1", call_args=[sid, lane, "1"],
+        )
+
+        tx_entries = {
+            "create": create,
+            "add_policy": add_pol,
+            "configure": cfg,
+            "open": open_tx,
+            "propose_schedule": propose_tx,
+            "approve_reviewer1": approve1_tx,
+            "approve_reviewer2": approve2_tx,
+            "sim_early_pay_due": early_sim,
+            "pay_due_1": pay_due_tx,
+            "withdraw_1": withdraw_tx,
+        }
+        self.verify_stipends_showcase(
+            pid=pid, tag=tag, title=title, lane=lane,
+            amount=amount, every_blocks=every_blocks, payments=payments,
+            tx_entries=tx_entries,
+        )
+        return pid
+
+    def verify_stipends_showcase(
+        self,
+        *,
+        pid: int,
+        tag: str,
+        title: str,
+        lane: str,
+        amount: int,
+        every_blocks: int,
+        payments: int,
+        tx_entries: dict[str, dict[str, Any]],
+    ) -> None:
+        if self.client.dry_run:
+            print(f"\n[verify] Fund #{pid} stipends showcase assertions (dry-run)")
+            return
+        treasury = self.paths["treasury"]
+        stipends = self.paths["stipends"]
+        prog = r5.decode_program_view(self.client.query_eval(treasury, f"GetProgram({pid})")[0])
+        cfg = decode_stipends_config(self.client.query_eval(stipends, f'GetConfig({pid}, "{lane}")')[0])
+        sched = decode_schedule_view(self.client.query_eval(stipends, f'GetSchedule({pid}, "{lane}", 1)')[0])
+        res = decode_reservation_view(self.client.query_eval(treasury, f'GetReservation({pid}, "{lane}", 1)')[0])
+        team_page = self.client.query_render(stipends, f"{pid}/{lane}")
+        sched_page = self.client.query_render(stipends, f"{pid}/{lane}/1")
+
+        tx_summary = {
+            name: {
+                "step_id": entry.get("id"),
+                "status": entry.get("status"),
+                "block_height": entry.get("block_height"),
+                "tx_hash": entry.get("tx_hash"),
+                "tx_url": entry.get("tx_url"),
+                "error": entry.get("error"),
+            }
+            for name, entry in tx_entries.items()
+        }
+        urls = self.stipends_urls(pid, lane)
+        rec = self.evidence.data.setdefault("stipends_showcase", {})
+        rec.update({
+            "fund_id": pid,
+            "title": title,
+            "lane": lane,
+            "stipends_pkg": stipends,
+            "reserve_floor_ugnot": STIPENDS_RESERVE_FLOOR,
+            "open_general_ugnot": STIPENDS_OPEN_AMOUNT,
+            "recipient": self.addrs["payee1"],
+            "amount_per_payment_ugnot": amount,
+            "every_blocks": every_blocks,
+            "total_payments": payments,
+            "paid_count": sched.get("PaidCount"),
+            "next_due_height": sched.get("NextDueHeight"),
+            "schedule_status": sched.get("Status"),
+            "transactions": tx_summary,
+            "urls": urls,
+            "verified_at_height": self.client.latest_block_height(),
+            "timestamp": r5.utc_now_iso(),
+        })
+        self.evidence.save()
+
+        checks: list[tuple[str, Any, Any]] = [
+            ("Fund status", prog["Status"], "active"),
+            ("Balance.Funded", prog["Balance"]["Funded"], STIPENDS_OPEN_AMOUNT),
+            ("Balance.Paid", prog["Balance"]["Paid"], amount),
+            ("Balance.Available", prog["Balance"]["Available"], STIPENDS_OPEN_AMOUNT - amount),
+            ("Balance.Reserved", prog["Balance"]["Reserved"], 0),
+            ("Balance.Claimable", prog["Balance"]["Claimable"], 0),
+            ("Config.Quorum", cfg.get("Quorum"), 2),
+            ("Schedule #1 Status", sched.get("Status"), "active"),
+            ("Schedule #1 Recipient", sched.get("Recipient"), self.addrs["payee1"]),
+            ("Schedule #1 Amount", sched.get("Amount"), amount),
+            ("Schedule #1 EveryBlocks", sched.get("EveryBlocks"), every_blocks),
+            ("Schedule #1 TotalPayments", sched.get("TotalPayments"), payments),
+            ("Schedule #1 PaidCount", sched.get("PaidCount"), 1),
+            ("Schedule #1 PaidItems", sched.get("PaidItems"), [1]),
+            ("Reservation #1 Status", res.get("Status"), "approved"),
+            ("Reservation #1 Paid", res.get("Paid"), True),
+            ("Reservation #1 Amount", res.get("Amount"), amount),
+            ("Team page renders", f"# Stipends · {title}" in team_page, True),
+            ("Schedule page renders", "# Schedule 1" in sched_page and "1 of 3" in sched_page and "withdrawn" in sched_page, True),
+        ]
+        self.record_assertions(tag, checks, {"get_program": prog, "get_config": cfg, "get_schedule": sched})
+
+    def stipends_urls(self, pid: int, lane: str) -> dict[str, str]:
+        g = self.client.gnoweb
+        return {
+            "program": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}"),
+            "stipends_team": r5.gnoweb_url(g, self.paths["stipends"], f"{pid}/{lane}"),
+            "stipends_schedule_1": r5.gnoweb_url(g, self.paths["stipends"], f"{pid}/{lane}/1"),
+            "stipends_source": r5.gnoweb_url(g, self.paths["stipends"], "") + "$source",
+            "treasury_item_1": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}/{lane}/1"),
+        }
+
 
 AGENT_LANE_NAME = r5.AGENT_LANE
 r5.ShowcaseRunner = Release6Runner
@@ -638,10 +1201,15 @@ def cmd_deploy(client: r5.OnyxClient, args: argparse.Namespace) -> int:
     print("=== Release 6: budget/v4 is reused; every other package is v6 ===")
     init_evidence(client, Path(args.evidence))
     skip = set(args.skip or ())
-    unknown = skip - {spec.name for spec in PACKAGE_ORDER}
+    only = set(getattr(args, "only", None) or ())
+    all_names = {spec.name for spec in PACKAGE_ORDER}
+    unknown = (skip | only) - all_names
     if unknown:
-        raise OnyxError(f"Unknown package(s) for --skip: {', '.join(sorted(unknown))}")
-    if skip:
+        raise OnyxError(f"Unknown package(s) for --skip/--only: {', '.join(sorted(unknown))}")
+    if only:
+        print(f"Only deploying: {', '.join(sorted(only))}")
+        r5.PACKAGE_ORDER = tuple(spec for spec in PACKAGE_ORDER if spec.name in only and spec.name not in skip)
+    elif skip:
         # A package waiting for a GPAS approver blocks the ones after it; --skip deploys the rest meanwhile.
         print(f"Skipping: {', '.join(sorted(skip))}")
         r5.PACKAGE_ORDER = tuple(spec for spec in PACKAGE_ORDER if spec.name not in skip)
@@ -664,8 +1232,9 @@ def cmd_deploy(client: r5.OnyxClient, args: argparse.Namespace) -> int:
             evidence.save()
 
 
-# Funds #1-#3 only use the release 5 policy set and the deposit realm; open_grants is Fund #4's.
-SHOWCASE_PACKAGES = tuple(name for name in CORE_PACKAGES if name != "open_grants")
+# Funds #1-#3 only use the release 5 policy set and the deposit realm; open_grants is Fund #4's, stipends is Fund #6's.
+SHOWCASE_PACKAGES = tuple(name for name in CORE_PACKAGES if name not in ("open_grants", "stipends"))
+GRANTS_PACKAGES = tuple(name for name in CORE_PACKAGES if name != "stipends")
 
 
 def cmd_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
@@ -685,7 +1254,7 @@ def cmd_live_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
 
 def cmd_grants(client: r5.OnyxClient, args: argparse.Namespace) -> int:
     paths = r5.load_package_paths(include_examples=False)
-    require_live(client, paths)
+    require_live(client, paths, GRANTS_PACKAGES)
     evidence = init_evidence(client, Path(args.evidence))
     if int(args.hold_blocks) > int(args.max_hold):
         raise OnyxError("--hold-blocks must not exceed --max-hold")
@@ -698,6 +1267,54 @@ def cmd_grants(client: r5.OnyxClient, args: argparse.Namespace) -> int:
     print(f"\n[{args.tag}] Fund #{pid}")
     for key, url in evidence.data["urls"][args.tag].items():
         print(f"  {key:<28} {url}")
+    return 0
+
+
+def cmd_govdao_return(client: r5.OnyxClient, args: argparse.Namespace) -> int:
+    paths = r5.load_package_paths(include_examples=False)
+    require_live(client, paths, ("treasury", "reimbursements", "deposit"))
+    evidence = init_evidence(client, Path(args.evidence))
+    runner = Release6Runner(client, evidence, paths, showcase_addresses(client))
+    pid = runner.run_govdao_return(tag=args.tag, title=args.title, lane=args.lane)
+    evidence.data.setdefault("urls", {})[args.tag] = runner.govdao_return_urls(pid, args.lane)
+    evidence.save()
+    print(f"\n[{args.tag}] Fund #{pid}")
+    for key, url in evidence.data["urls"][args.tag].items():
+        print(f"  {key:<28} {url}")
+    return 0
+
+
+def cmd_stipends_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
+    paths = r5.load_package_paths(include_examples=False)
+    require_live(client, paths, ("treasury", "stipends"))
+    evidence = init_evidence(client, Path(args.evidence))
+    runner = Release6Runner(client, evidence, paths, showcase_addresses(client))
+    pid = runner.run_stipends_showcase(
+        tag=args.tag,
+        title=args.title,
+        lane=args.lane,
+        schedule=(str(args.period_blocks), str(args.issue_blocks), str(args.max_hold)),
+        every_blocks=int(args.every_blocks),
+        payments=int(args.payments),
+        amount=int(args.amount),
+    )
+    evidence.data.setdefault("urls", {})[args.tag] = runner.stipends_urls(pid, args.lane)
+    evidence.save()
+    print(f"\n[{args.tag}] Fund #{pid}")
+    for key, url in evidence.data["urls"][args.tag].items():
+        print(f"  {key:<28} {url}")
+    return 0
+
+
+def cmd_stipends_judges(client: r5.OnyxClient, args: argparse.Namespace) -> int:
+    paths = r5.load_package_paths(include_examples=False)
+    require_live(client, paths, ("treasury", "stipends"))
+    evidence = init_evidence(client, Path(args.evidence))
+    runner = Release6Runner(client, evidence, paths, showcase_addresses(client))
+    pid = runner.run_stipends_judges(
+        tag=args.tag, lane=args.lane, amount=int(args.amount), every_blocks=int(args.every_blocks), payments=int(args.payments),
+    )
+    print(f"\n[{args.tag}] Fund #{pid} schedule #2 ready for visitors")
     return 0
 
 
@@ -769,8 +1386,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.add_argument("--skip-examples", action="store_true")
     p_dep.add_argument("--skip", action="append", metavar="NAME",
                        help="Leave this package out (repeatable), e.g. one still waiting for a GPAS approver")
+    p_dep.add_argument("--only", action="append", metavar="NAME",
+                       help="Deploy only this package (repeatable)")
     p_dep.add_argument("--deposit-multiplier", type=float, default=5.0)
-    p_dep.add_argument("--activation-timeout", type=int, default=1800)
+    p_dep.add_argument("--activation-timeout", type=int, default=2700)
 
     sub.add_parser("showcase", parents=[sub_common], help="Fund #1 (settled, with a deposit address) and Fund #2 (live)")
 
@@ -791,6 +1410,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_grants.add_argument("--max-hold", type=int, default=1_000_000)
     p_grants.add_argument("--hold-blocks", type=int, default=900_000)
 
+    p_gov = sub.add_parser("govdao-return", parents=[sub_common], help="Fund #5: prove deposit return into gno.land/r/gov/dao/treasury/v0")
+    p_gov.add_argument("--tag", default="govdao_return")
+    p_gov.add_argument("--title", default=GOVDAO_RETURN_TITLE)
+    p_gov.add_argument("--lane", default=GOVDAO_RETURN_LANE)
+
+    p_stip = sub.add_parser("stipends-showcase", parents=[sub_common], help="Fund #6: recurring payments showcase on stipends/v6")
+    p_stip.add_argument("--tag", default="stipends_showcase")
+    p_stip.add_argument("--title", default=STIPENDS_TITLE)
+    p_stip.add_argument("--lane", default=STIPENDS_LANE)
+    p_stip.add_argument("--period-blocks", type=int, default=1_000_000)
+    p_stip.add_argument("--issue-blocks", type=int, default=3_000_000)
+    p_stip.add_argument("--max-hold", type=int, default=1_000_000)
+    p_stip.add_argument("--amount", type=int, default=STIPENDS_PAYMENT_AMOUNT)
+    p_stip.add_argument("--every-blocks", type=int, default=STIPENDS_EVERY_BLOCKS)
+    p_stip.add_argument("--payments", type=int, default=STIPENDS_PAYMENTS)
+
+    p_stj = sub.add_parser("stipends-judges", parents=[sub_common], help="Fund #6: add Schedule #2, due every ~6 hours through judging")
+    p_stj.add_argument("--tag", default="stipends_judges")
+    p_stj.add_argument("--lane", default=STIPENDS_LANE)
+    p_stj.add_argument("--amount", type=int, default=STIPENDS_JUDGES_AMOUNT)
+    p_stj.add_argument("--every-blocks", type=int, default=STIPENDS_JUDGES_EVERY_BLOCKS)
+    p_stj.add_argument("--payments", type=int, default=STIPENDS_JUDGES_PAYMENTS)
+
     sub.add_parser("verify", parents=[sub_common], help="Read-only checks of the v6 pages and live refusals")
 
     p_stat = sub.add_parser("status", parents=[sub_common], help="Balances, package status and evidence summary")
@@ -810,6 +1452,9 @@ def main(argv: list[str] | None = None) -> int:
         "showcase": cmd_showcase,
         "live-showcase": cmd_live_showcase,
         "grants": cmd_grants,
+        "govdao-return": cmd_govdao_return,
+        "stipends-showcase": cmd_stipends_showcase,
+        "stipends-judges": cmd_stipends_judges,
         "verify": cmd_verify,
         "status": r5.cmd_status,
     }

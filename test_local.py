@@ -59,7 +59,7 @@ def run_integration(root, archive, prefix="shared_budget_"):
 
 ROOT = Path(__file__).resolve().parent
 CONTRACTS = ROOT / "contracts"
-MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation", "deposit", "open_grants")
+MODULES = ("budget", "treasury", "maintenance", "reimbursements", "optimistic", "escalation", "deposit", "open_grants", "stipends")
 DEPENDENCIES = (
     "gno.land/p/nt/avl/v0", "gno.land/p/nt/ufmt/v0", "gno.land/p/nt/svg/v0",
     "gno.land/p/nt/mdalert/v0", "gno.land/p/moul/txlink/v0", "gno.land/p/nt/grc20/v0",
@@ -762,6 +762,22 @@ def scenario():
     tx("treasury", "observer", "RegisterFromRegistry", "gno.land/r/demo/missing/v1.NOPE", error="token is not listed in grc20reg")
     tx("treasury", "observer", "RegisterFromRegistry", "gno.land/r/gnoland/wugnot.wugnot",
        expected=("TokenRegistered", "gno.land/r/gnoland/wugnot.wugnot"))
+
+    lines.append("# v6: recurring stipends plug into treasury/v6 without changing it")
+    create("test1", "Contributor Stipends", 20_000, 100, 400, 60)
+    add_policy("test1", 25, "stipends", "stipends", 100_000, 50_000)
+    tx("stipends", "test1", "Configure", 25, "stipends", reviewers_csv("reviewer1", "reviewer2", "reviewer3"), 2,
+       expected=("StipendsConfigured", "PolicyRegistered"))
+    tx("treasury", "test1", "Open", 25, send="150000ugnot")
+    tx("stipends", "reviewer1", "ProposeSchedule", 25, "stipends", "$maintpayee_user_addr", 20_000, 2, 3, "Monthly contributor stipend",
+       expected=("(1 int64)", "ScheduleProposed"))
+    tx("stipends", "reviewer1", "ApproveSchedule", 25, "stipends", 1, expected=("pending",))
+    tx("stipends", "reviewer2", "ApproveSchedule", 25, "stipends", 1, expected=("active", "ScheduleApproved"))
+    tx("stipends", "observer", "PayDue", 25, "stipends", 1, error="payment is not due yet")
+    advance(2)
+    tx("stipends", "observer", "PayDue", 25, "stipends", 1, expected=("(1 int64)", "SchedulePaid"))
+    tx("treasury", "maintpayee", "Withdraw", 25, "stipends", 1, expected=("Withdrawn",))
+    render("stipends", "25/stipends/1", "# Schedule 1", "1 of 3", "withdrawn")
 
     for name, directory in dirs.items():
         files = [directory / "gnomod.toml"]
