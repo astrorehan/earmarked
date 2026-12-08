@@ -214,7 +214,7 @@ test('a cold shared treasury link lands on the spending check page and preserves
   await expect(check.getByText(/Page loaded · Period 0 · Block 1,468,697/)).toBeVisible()
   expect(await page.evaluate(() => window.scrollY)).toBe(100)
 
-  await page.goto('/treasury')
+  await page.goto('/treasury?program=1&release=4')
   await expect(page.getByRole('heading', { name: 'Fund #1', level: 1 })).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
@@ -302,7 +302,7 @@ test('a program Onyx does not have offers another program instead of a retry', a
   await expect(problem).not.toContainText('Treasury v')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fund not found')
   await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
-  await expect(problem.getByRole('link', { name: 'Open the live fund' })).toHaveAttribute('href', '/treasury')
+  await expect(problem.getByRole('link', { name: 'Open the live fund' })).toHaveAttribute('href', LIVE_PROGRAM_URL)
   await expect(page.getByRole('complementary', { name: 'Primary sidebar' })).toContainText('No fund loaded')
   await problem.getByRole('button', { name: 'Pick a fund' }).click()
   await expect(page.getByRole('dialog', { name: 'Switch fund' })).toBeVisible()

@@ -6,6 +6,7 @@ import { PauseIcon, PlayIcon, RefreshIcon, ShieldAlertIcon } from '@hugeicons/co
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
+import { LIVE_PROGRAM_URL } from '@/components/landing/live-program'
 import { Icon, Status } from '@/components/ui'
 import { formatGnot, percentageOf } from '@/lib/budget'
 import {
@@ -591,7 +592,7 @@ export function TreasuryStory({
             <button type="button" className="button button-small" onClick={onTryYourself}>
               Try it yourself <Icon name="arrow" size={15} />
             </button>
-            <Link href="/treasury" className="button button-outline button-small">
+            <Link href={LIVE_PROGRAM_URL} className="button button-outline button-small">
               See a real fund on Onyx <Icon name="external" size={15} />
             </Link>
           </div>

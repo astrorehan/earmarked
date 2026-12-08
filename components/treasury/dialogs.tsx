@@ -114,7 +114,7 @@ export function SelectProgramDialog({
   }
 
   return (
-    <Dialog title="Switch fund" onClose={onClose}>
+    <Dialog title={current ? 'Switch fund' : 'Browse funds'} onClose={onClose}>
       <label className="form-field">
         <span>Which funds</span>
         <select
