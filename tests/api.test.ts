@@ -1290,7 +1290,7 @@ test('concurrent identical VM reads share fetches and a failed read can be retri
 test('API rejects malformed view parameters before querying Onyx', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected Onyx request'))
   for (const query of [
-    'release=6',
+    'release=7',
     'release=3&program=0',
     'view=transaction&hash=wrong',
     'view=balance&address=g1bad',

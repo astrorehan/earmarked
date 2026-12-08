@@ -667,7 +667,7 @@ export function StoryStage({
             </button>
             {onWatchRelease5 && (
               <button type="button" className="story-cta-secondary" onClick={onWatchRelease5}>
-                Watch Release 5: Earmarks <Icon name="arrow" size={15} />
+                Watch Releases 5–6: Earmarks <Icon name="arrow" size={15} />
               </button>
             )}
             <Link href="/treasury" className="story-cta-secondary">

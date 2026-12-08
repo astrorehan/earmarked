@@ -4,7 +4,9 @@ import {
   formatAmount,
   formatGnot,
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isExitWindowOpen,
   isNonNegativeInt64,
   isOfficialFund,
@@ -31,7 +33,8 @@ import {
   type Release,
   type Reservation,
 } from './budget'
-import { formatReadableAmount, isProgramAsset, isTokenAsset, programAssetUnit, programDenom } from './assets'
+import { formatReadableAmount, isBankDenom, isProgramAsset, isTokenAsset, programAssetUnit, programDenom } from './assets'
+import { packageAddress, validateRefundAddress } from './deposit'
 import { evaluatePolicySpend } from './spending'
 import { isAddress, type Call } from './wallet'
 
@@ -53,6 +56,16 @@ const escalationPreset = {
   canBreachFloor: false,
 } as const
 
+const openGrantsPreset = {
+  id: 'open_grants',
+  label: 'Open grants · Anyone applies, committee decides',
+  lane: 'open_grants',
+  kind: 'open_grants',
+  periodCap: '1000000',
+  itemCap: '250000',
+  canBreachFloor: false,
+} as const
+
 export function standardPolicyPresets(release: DynamicRelease) {
   const paths = realms(release)
   const base = policyPresets.map(({ kind, ...preset }) => ({
@@ -60,9 +73,15 @@ export function standardPolicyPresets(release: DynamicRelease) {
     label: hasMultiAsset(release) && kind === 'maintenance' ? 'Maintenance · Quorum' : preset.label,
     path: paths[kind],
   }))
-  if (release === '5') {
+  if (hasOpenFunding(release)) {
+    const { kind: _escKind, ...esc } = escalationPreset
+    const { kind: _ogKind, ...og } = openGrantsPreset
+    const v6Paths = realms(release)
+    return [...base, { ...esc, path: v6Paths.escalation }, { ...og, path: v6Paths.openGrants }]
+  }
+  if (hasEarmarks(release)) {
     const { kind: _, ...esc } = escalationPreset
-    return [...base, { ...esc, path: realms('5').escalation }]
+    return [...base, { ...esc, path: realms(release).escalation }]
   }
   return base
 }
@@ -78,6 +97,7 @@ export type Field = {
   optional?: boolean
   min?: string
   max?: string
+  maxBytes?: number
   example?: string
   defaultValue?: string
   hint?: string
@@ -102,7 +122,7 @@ export function hasOpenEarmarkHolds(
   program: Pick<Program, 'release'>,
   policy: Pick<Policy, 'earmark'> | undefined,
 ): boolean {
-  return program.release === '5' && BigInt(policy?.earmark?.balance.reserved ?? '0') > 0n
+  return hasEarmarks(program.release) && BigInt(policy?.earmark?.balance.reserved ?? '0') > 0n
 }
 
 export function canTeamAcceptRequests(
@@ -115,7 +135,7 @@ export function canTeamAcceptRequests(
     policy?.registered &&
     !policy.frozen &&
     !policy.retired &&
-    !(program.release === '5' && isExitWindowOpen(policy, program.status)) &&
+    !(hasEarmarks(program.release) && isExitWindowOpen(policy, program.status)) &&
     kind !== 'custom',
   )
 }
@@ -159,7 +179,7 @@ export function planFundFit(
   program: Program,
   matches: { line: { team: PolicyLane; amount: string }; status: string }[],
 ) {
-  const v5 = program.release === '5'
+  const v5 = hasEarmarks(program.release)
   const floor = BigInt(program.reserveFloor ?? '0')
   const generalAvailable = v5
     ? BigInt(program.general?.balance.available ?? program.balance.available)
@@ -202,8 +222,9 @@ export function isRequestDeadlocked(
     ...(details.voters ?? []),
     ...(kind === 'escalation' && details.financeVoter ? [details.financeVoter] : []),
   ].filter(Boolean))
-  if (kind === 'maintenance') {
-    const quorum = roles.quorum ?? 2
+  if (kind === 'maintenance' || kind === 'open_grants') {
+    const quorum = roles.quorum ?? (kind === 'open_grants' ? 1 : 2)
+    const applicant = kind === 'open_grants' ? (details.applicant || recipient) : recipient
     let approvals = 0
     let rejections = 0
     let remaining = 0
@@ -211,7 +232,7 @@ export function isRequestDeadlocked(
       const vote = details.votes[i] ?? ''
       if (vote === 'approved') approvals++
       else if (vote === 'rejected') rejections++
-      else if (roles.reviewers[i] !== recipient && !voters.has(roles.reviewers[i])) {
+      else if (roles.reviewers[i] !== applicant && !voters.has(roles.reviewers[i])) {
         remaining++
       }
     }
@@ -254,11 +275,12 @@ export function readFields(form: FormData, fields: Field[]) {
   const selectedAsset = assetField
     ? String(form.get(assetField.name) ?? assetField.defaultValue ?? '').trim()
     : undefined
-  return fields.map(({ name, label, kind, unit, optional, allowZero, min, max, options }) => {
+  return fields.map(({ name, label, kind, unit, optional, allowZero, min, max, maxBytes, options }) => {
     const raw = String(form.get(name) ?? '')
     if (kind === 'text') {
-      if (new TextEncoder().encode(raw).length > MAX_MEMO_BYTES)
-        throw new Error(`${label} can be at most ${MAX_MEMO_BYTES} UTF-8 bytes.`)
+      const limit = maxBytes ?? MAX_MEMO_BYTES
+      if (new TextEncoder().encode(raw).length > limit)
+        throw new Error(`${label} can be at most ${limit} UTF-8 bytes.`)
       if (/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[|\[\]<>]/u.test(raw))
         throw new Error(`${label} must be a single line of printable text without |, [, ], <, or >.`)
       return raw
@@ -274,9 +296,11 @@ export function readFields(form: FormData, fields: Field[]) {
     }
     if (optional && !value) return ''
     if (kind === 'addresses') {
+      const minCount = min ? Number(min) : 2
+      const maxCount = max ? Number(max) : 7
       const addresses = value.split(',').map((address) => address.trim())
-      if (addresses.length < 2 || addresses.length > 7 || !addresses.every(isAddress))
-        throw new Error('Enter 2 to 7 reviewer addresses separated by commas.')
+      if (addresses.length < minCount || addresses.length > maxCount || !addresses.every(isAddress))
+        throw new Error(`Enter ${minCount} to ${maxCount} reviewer addresses separated by commas.`)
       return addresses.join(',')
     }
     const validate = {
@@ -436,13 +460,13 @@ export function addPolicy(program: Program): Action {
 }
 
 export function queueAddPolicy(program: Program): Action {
-  if (program.release !== '5') throw new Error('Adding a team after opening requires a v5 fund.')
-  const paths = realms('5')
+  if (!hasEarmarks(program.release)) throw new Error('Adding a team after opening requires a v5 or newer fund.')
+  const paths = realms(program.release)
   const unit = programDenom(program) ?? 'asset units'
   const policies = programPolicies(program)
   const pending = program.pendingPolicies ?? []
   const canConfigureOptimistic = BigInt(program.maxHoldBlocks) >= 4n
-  const presets = standardPolicyPresets('5').filter(({ id }) => canConfigureOptimistic || id !== 'emergency')
+  const presets = standardPolicyPresets(program.release).filter(({ id }) => canConfigureOptimistic || id !== 'emergency')
   const usedNames = new Set([...policies.map((p) => p.lane), ...pending.map((p) => p.lane)])
   const available = presets.find(({ lane }) => !usedNames.has(lane))
   const immediate = program.govDelay === '0'
@@ -460,7 +484,7 @@ export function queueAddPolicy(program: Program): Action {
       { name: 'canBreachFloor', label: 'May use the emergency reserve', kind: 'boolean' },
     ],
     prepare: ([lane, path, periodCap, itemCap, canBreachFloor]) => {
-      if (!isPolicyLane(lane, '5')) throw new Error('Pick a team name that is not reserved.')
+      if (!isPolicyLane(lane, program.release)) throw new Error('Pick a team name that is not reserved.')
       if (usedNames.has(lane)) throw new Error('Pick a team name that is not used or queued yet.')
       if (policies.length + pending.length >= MAX_POLICIES) throw new Error(`A fund can have at most ${MAX_POLICIES} teams.`)
       if (path === paths.treasury) throw new Error('Pick a rules realm other than the treasury.')
@@ -473,7 +497,7 @@ export function queueAddPolicy(program: Program): Action {
 }
 
 export function executeAddPolicy(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('This needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('This needs a v5 or newer fund.')
   return treasuryAction(
     program,
     `Add ${policyInfo(lane).title} now`,
@@ -484,7 +508,7 @@ export function executeAddPolicy(program: Program, lane: PolicyLane): Action {
 }
 
 export function cancelPendingPolicy(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('This needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('This needs a v5 or newer fund.')
   return treasuryAction(
     program,
     `Cancel adding ${policyInfo(lane).title}`,
@@ -495,7 +519,7 @@ export function cancelPendingPolicy(program: Program, lane: PolicyLane): Action 
 }
 
 export function freezeLane(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Freezing a team needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Freezing a team needs a v5 or newer fund.')
   if (!findPolicy(program, lane)) throw new Error('This team does not exist.')
   return treasuryAction(
     program,
@@ -507,7 +531,7 @@ export function freezeLane(program: Program, lane: PolicyLane): Action {
 }
 
 export function queueUnfreezeLane(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Unfreezing a team needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Unfreezing a team needs a v5 or newer fund.')
   if (!findPolicy(program, lane)) throw new Error('This team does not exist.')
   const immediate = program.govDelay === '0'
   return treasuryAction(
@@ -522,7 +546,7 @@ export function queueUnfreezeLane(program: Program, lane: PolicyLane): Action {
 }
 
 export function executeUnfreezeLane(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Unfreezing a team needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Unfreezing a team needs a v5 or newer fund.')
   if (!findPolicy(program, lane)) throw new Error('This team does not exist.')
   return treasuryAction(
     program,
@@ -534,7 +558,7 @@ export function executeUnfreezeLane(program: Program, lane: PolicyLane): Action 
 }
 
 export function retirePolicy(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Retiring a team needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Retiring a team needs a v5 or newer fund.')
   if (!findPolicy(program, lane)) throw new Error('This team does not exist.')
   return treasuryAction(
     program,
@@ -546,7 +570,7 @@ export function retirePolicy(program: Program, lane: PolicyLane): Action {
 }
 
 export function redeemStake(program: Program, earmark: string, estimate?: string): Action {
-  if (program.release !== '5') throw new Error('Redeeming contributions needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Redeeming contributions needs a v5 or newer fund.')
   const target = earmark ? policyInfo(earmark).title : 'the general fund'
   const expected = estimate ? ` Estimated payout: ${formatReadableAmount(estimate, programAssetUnit(program))}.` : ''
   return treasuryAction(
@@ -624,7 +648,7 @@ export function queuePolicyCaps(program: Program, lane: PolicyLane): Action {
     title: program.govDelay === '0' ? 'Change team budget' : 'Queue team budget change',
     description: program.govDelay === '0'
       ? 'Change this team’s budget per period and limit per request.'
-      : program.release === '5'
+      : hasEarmarks(program.release)
         ? 'Queue this only when nothing on this team’s earmark is on hold. Until the change is applied or canceled, the team takes no new requests or earmarked deposits, and its earmark donors can redeem. Anyone can apply it after the safety delay.'
         : 'Anyone can apply the new budget after the safety delay.',
     fields: [
@@ -668,7 +692,9 @@ export function cancelPendingPolicyCaps(program: Program, lane: PolicyLane): Act
 export const V5_TREASURY_ADDRESS = 'g1ekfepkg284sjp00deqej92uvqzgmj50u5s27dx'
 
 export function proposeSponsorTransfer(program: Program): Action {
-  if (program.release !== '5') throw new Error('Transferring the treasurer role needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Transferring the treasurer role needs a v5 or newer fund.')
+  const treasuryPath = realms(program.release).treasury
+  const treasuryAddr = packageAddress(treasuryPath)
   return {
     title: 'Transfer treasurer role',
     description: `Propose a new treasurer for Fund #${program.id}. They must accept before the role moves, and accepting clears any queued changes.`,
@@ -685,16 +711,16 @@ export function proposeSponsorTransfer(program: Program): Action {
       if (nextSponsor === program.sponsor) {
         throw new Error('Choose a different address than the current treasurer.')
       }
-      if (nextSponsor === V5_TREASURY_ADDRESS) {
+      if (nextSponsor === treasuryAddr) {
         throw new Error('Choose a different treasurer outside the treasury.')
       }
-      return programCall(program, realms('5').treasury, 'ProposeSponsorTransfer', [nextSponsor])
+      return programCall(program, treasuryPath, 'ProposeSponsorTransfer', [nextSponsor])
     },
   }
 }
 
 export function acceptSponsorTransfer(program: Program): Action {
-  if (program.release !== '5') throw new Error('Accepting the treasurer role needs a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Accepting the treasurer role needs a v5 or newer fund.')
   if (!program.pendingSponsor) throw new Error('No treasurer transfer is pending.')
   return treasuryAction(
     program,
@@ -703,6 +729,103 @@ export function acceptSponsorTransfer(program: Program): Action {
     'AcceptSponsorTransfer',
     [program.id],
   )
+}
+
+/** Release 6 only: bind a token listed in gno.land/r/nt/grc20reg/v0 under its canonical TokenKey. */
+export function registerFromRegistry(release: Release): Action {
+  if (!hasOpenFunding(release)) throw new Error('Registering a grc20reg token requires release 6.')
+  const treasuryPath = realms(release).treasury
+  return {
+    title: 'Register a grc20reg token',
+    description: 'Bind a token listed in gno.land/r/nt/grc20reg/v0 (such as gno.land/r/gnoland/wugnot.wugnot) under its canonical key so funds can hold it as grc20:<key>. Anyone may call; calling again returns the same key.',
+    fields: [
+      {
+        name: 'regKey',
+        label: 'grc20reg token key',
+        kind: 'text',
+        maxBytes: 256,
+        example: 'gno.land/r/gnoland/wugnot.wugnot',
+        hint: 'Exact registry key in gno.land/r/nt/grc20reg/v0',
+      },
+    ],
+    prepare: ([rawKey]) => {
+      const regKey = rawKey.trim()
+      if (!regKey || regKey.length > 256 || !/^[a-zA-Z0-9_./:-]+$/.test(regKey) || !regKey.includes('.')) {
+        throw new Error('Enter a valid grc20reg token key, like gno.land/r/gnoland/wugnot.wugnot.')
+      }
+      return { realm: treasuryPath, method: 'RegisterFromRegistry', args: [regKey], release }
+    },
+  }
+}
+
+/** Release 6 only: sweep coins waiting at a plain-transfer deposit address into the treasury (or refund them if closed). */
+export function sweepDeposit(program: Program, earmark: string, refundTo: string): Action {
+  const release = program.release
+  if (!hasOpenFunding(release)) throw new Error('Deposit addresses require a release 6 fund.')
+  const asset = programDenom(program)
+  if (asset && isTokenAsset(asset)) {
+    throw new Error('this fund holds a GRC20 token; deposit addresses accept native coins only')
+  }
+  const err = validateRefundAddress(refundTo, release)
+  if (err) throw new Error(err)
+  const depositRealm = realms(release).deposit
+  const target = earmark ? policyInfo(earmark).title : 'the general fund'
+  return {
+    title: 'Sweep deposit into fund',
+    description: `Move coins waiting at the deposit address into ${target} of Fund #${program.id}. If the fund or team no longer takes deposits, the coins go back to ${refundTo} instead.`,
+    prepare: () => programCall(program, depositRealm, 'Sweep', [earmark, refundTo]),
+  }
+}
+
+/** Release 6 only: redeem a deposit address's pro-rata share and forward it to the refund address. */
+export function returnDeposit(program: Program, earmark: string, refundTo: string): Action {
+  const release = program.release
+  if (!hasOpenFunding(release)) throw new Error('Deposit addresses require a release 6 fund.')
+  const asset = programDenom(program)
+  if (asset && isTokenAsset(asset)) {
+    throw new Error('this fund holds a GRC20 token; deposit addresses accept native coins only')
+  }
+  const err = validateRefundAddress(refundTo, release)
+  if (err) throw new Error(err)
+  const depositRealm = realms(release).deposit
+  const target = earmark ? policyInfo(earmark).title : 'the general fund'
+  return {
+    title: 'Return deposit share',
+    description: `Redeem the deposit address's pro-rata share from ${target} of Fund #${program.id} and forward it to ${refundTo}.`,
+    prepare: () => programCall(program, depositRealm, 'Return', [earmark, refundTo]),
+  }
+}
+
+/** Release 6 only: forward a wrong native coin denomination sent to a deposit address back to the refund address. */
+export function rescueDeposit(program: Program, earmark: string, refundTo: string): Action {
+  const release = program.release
+  if (!hasOpenFunding(release)) throw new Error('Deposit addresses require a release 6 fund.')
+  const err = validateRefundAddress(refundTo, release)
+  if (err) throw new Error(err)
+  const depositRealm = realms(release).deposit
+  const programAsset = programDenom(program)
+  return {
+    title: 'Rescue wrong coin',
+    description: `Forward a different native coin denomination sent to this deposit address by mistake back to ${refundTo}.`,
+    fields: [
+      {
+        name: 'denom',
+        label: 'Coin denomination to rescue',
+        kind: 'asset',
+        example: 'uother',
+        hint: 'Must be a native coin other than the fund’s own asset',
+      },
+    ],
+    prepare: ([denom]) => {
+      if (denom === programAsset) {
+        throw new Error("use Sweep or Return for the fund's own asset")
+      }
+      if (!isBankDenom(denom) || isTokenAsset(denom)) {
+        throw new Error('Only native coins can be rescued.')
+      }
+      return programCall(program, depositRealm, 'Rescue', [earmark, refundTo, denom])
+    },
+  }
 }
 
 export function pruneClosed(program: Program): Action {
@@ -778,28 +901,54 @@ export function configurePolicy(lane: PolicyLane, program: Program, kindOverride
     { name: 'pettyLimit', label: `Tier 1 limit (${unit})`, kind: 'amount', unit, example: '100000' },
     { name: 'standardLimit', label: `Tier 2 limit (${unit})`, kind: 'amount', unit, example: '400000' },
   ]
+  const openGrantsFields: Field[] = [
+    { name: 'reviewers', label: 'Reviewer addresses (1–7, comma-separated)', kind: 'addresses', min: '1', max: '7' },
+    { name: 'quorum', label: 'Approvals needed (quorum)', kind: 'id', min: '1', max: '7', defaultValue: '1' },
+    { name: 'maxOpen', label: 'Maximum open applications', kind: 'id', min: '1', max: '50', defaultValue: '10' },
+    { name: 'maxHoldBlocks', label: 'Maximum review window (blocks)', kind: 'blocks', min: '1', max: program.maxHoldBlocks, defaultValue: program.maxHoldBlocks },
+  ]
   const fields: Field[] = kind === 'maintenance'
     ? multiAsset ? quorumFields : maintenanceRoles
     : kind === 'reimbursements'
       ? reimbursementRoles
       : kind === 'escalation'
         ? escalationFields
-        : [
-            { name: 'proposer', label: 'Requester address', kind: 'address' },
-            { name: 'guardian1', label: 'First guardian address', kind: 'address' },
-            { name: 'guardian2', label: 'Second guardian address', kind: 'address' },
-            { name: 'challengeBlocks', label: 'Review window (blocks)', kind: 'blocks', min: multiAsset ? '2' : undefined, max: (BigInt(program.maxHoldBlocks) - (multiAsset ? 2n : 1n)).toString() },
-          ]
+        : kind === 'open_grants'
+          ? openGrantsFields
+          : [
+              { name: 'proposer', label: 'Requester address', kind: 'address' },
+              { name: 'guardian1', label: 'First guardian address', kind: 'address' },
+              { name: 'guardian2', label: 'Second guardian address', kind: 'address' },
+              { name: 'challengeBlocks', label: 'Review window (blocks)', kind: 'blocks', min: multiAsset ? '2' : undefined, max: (BigInt(program.maxHoldBlocks) - (multiAsset ? 2n : 1n)).toString() },
+            ]
   return {
     title: `Set up ${policyInfo(lane, kind).title}`,
     description: kind === 'escalation'
       ? `Choose the roles and tier limits for ${policyInfo(lane, kind).title} in Fund #${id}. Requests to the same payee in one period add together to set the tier.`
-      : hasDynamicLanes(release)
-        ? `Choose who asks and who approves for this team in Fund #${id}.`
-        : `Choose the people for Fund #${id}. These choices are permanent once the transaction succeeds.`,
+      : kind === 'open_grants'
+        ? `Choose the review committee, quorum, open-application cap, and review window for ${policyInfo(lane, kind).title} in Fund #${id}. Anyone on Gno.land can apply; nobody reviews their own application.`
+        : hasDynamicLanes(release)
+          ? `Choose who asks and who approves for this team in Fund #${id}.`
+          : `Choose the people for Fund #${id}. These choices are permanent once the transaction succeeds.`,
     fields,
     prepare: (values) => {
-      if (kind === 'escalation') {
+      if (kind === 'open_grants') {
+        if (!hasOpenFunding(release)) throw new Error('Open grants teams require a release 6 fund.')
+        const [reviewers, quorum, maxOpen, maxHoldBlocks] = values
+        const addresses = reviewers.split(',')
+        if (new Set(addresses).size !== addresses.length) {
+          throw new Error('reviewers must be distinct')
+        }
+        if (addresses.length < 1 || addresses.length > 7 || Number(quorum) < 1 || Number(quorum) > addresses.length) {
+          throw new Error('open grants needs 1 to 7 reviewers and a quorum of 1 to the reviewer count')
+        }
+        if (Number(maxOpen) < 1 || Number(maxOpen) > 50) {
+          throw new Error('max open applications must be 1 to 50')
+        }
+        if (BigInt(maxHoldBlocks) < 1n || BigInt(maxHoldBlocks) > BigInt(program.maxHoldBlocks)) {
+          throw new Error('Review window must be between 1 and the fund’s longest hold.')
+        }
+      } else if (kind === 'escalation') {
         const [requester, pettyApprover, financeOfficer, reviewers, quorum, pettyLimit, standardLimit] = values
         validateEscalationRoles(requester, pettyApprover, financeOfficer, reviewers, quorum)
         if (BigInt(pettyLimit) >= BigInt(standardLimit)) {
@@ -830,17 +979,17 @@ export function fundProgram(program: Program, defaultEarmark = ''): Action {
   const unit = asset ?? 'asset units'
   const token = asset && isTokenAsset(asset) ? asset : undefined
   const activeV4 = !opening && program.release === '4'
-  const activeV5 = !opening && program.release === '5'
-  const liveLanes = activeV5
+  const activeEarmarks = !opening && hasEarmarks(program.release)
+  const liveLanes = activeEarmarks
     ? programPolicies(program)
         .filter((policy) => !policy.retired)
         .map((policy) => ({
           value: policy.lane,
-          label: `${policyInfo(policy.lane, knownPolicyKind('5', policy.lane, policy.path)).title} (earmarked)`,
+          label: `${policyInfo(policy.lane, knownPolicyKind(program.release, policy.lane, policy.path)).title} (earmarked)`,
         }))
     : []
   const initialEarmark = liveLanes.some((option) => option.value === defaultEarmark) ? defaultEarmark : ''
-  const fields: Field[] = activeV5
+  const fields: Field[] = activeEarmarks
     ? [
         {
           name: 'earmark',
@@ -857,18 +1006,18 @@ export function fundProgram(program: Program, defaultEarmark = ''): Action {
     title: opening ? 'Add money and open' : 'Add money',
     description: opening
       ? `Add money to Fund #${program.id} and start taking requests.`
-      : activeV5
+      : activeEarmarks
         ? `Add ${unit === 'ugnot' ? 'GNOT' : unit} to Fund #${program.id}. Money earmarked for a team can only be spent by that team, and whatever is left is returned pro rata to the people who gave it.`
         : activeV4
           ? `Add ${unit === 'ugnot' ? 'GNOT' : unit} to Fund #${program.id}. It joins the shared pot and cannot be taken back. Whatever is left when the fund closes goes to the treasurer, ${program.sponsor}. Team budgets still apply.`
           : `Add ${unit === 'ugnot' ? 'GNOT' : unit} to Fund #${program.id}. Team budgets still apply.`,
     fields,
     ...(token && hasMultiAsset(program.release) && { tokenFunding: { asset: token, program: program.id, release: program.release } }),
-    ...(activeV5 && { fundContext: { program, unit } }),
+    ...(activeEarmarks && { fundContext: { program, unit } }),
     ...(!isOfficialFund(program.release, program.id) && { communityTreasurer: program.sponsor }),
     prepare: (values) => {
       if (!asset || !isProgramAsset(asset)) throw new Error('Refresh the fund to read its currency.')
-      if (activeV5) {
+      if (activeEarmarks) {
         const [earmark, amount] = values
         if (earmark && !liveLanes.some((option) => option.value === earmark)) {
           throw new Error('Choose the general fund or an active, non-retired team.')
@@ -882,11 +1031,11 @@ export function fundProgram(program: Program, defaultEarmark = ''): Action {
           }
         }
         return {
-          realm: realms('5').treasury,
+          realm: realms(program.release).treasury,
           method: token ? 'FundToken' : 'Fund',
           args: token ? [program.id, earmark, amount] : [program.id, earmark],
           ...(!token && { amount, denom: asset }),
-          release: '5',
+          release: program.release,
           program: program.id,
         }
       }
@@ -903,13 +1052,45 @@ export function fundProgram(program: Program, defaultEarmark = ''): Action {
   }
 }
 
-const submitMethods = { maintenance: 'SubmitMilestone', reimbursements: 'SubmitExpense', optimistic: 'Propose', escalation: 'Submit' }
+const submitMethods = {
+  maintenance: 'SubmitMilestone',
+  reimbursements: 'SubmitExpense',
+  optimistic: 'Propose',
+  escalation: 'Submit',
+  open_grants: 'Apply',
+} as const
 
 const onyxV4Reimbursements = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/reimbursements/v4'
 
 export function submitItem(program: Program, lane: PolicyLane, role?: string | PolicyDetails): Action {
   const details = typeof role === 'object' ? role : undefined
   const { policy, kind } = actionPolicy(program, lane, details?.kind)
+  if (kind === 'open_grants') {
+    if (!hasOpenFunding(program.release)) throw new Error('Open grants require a release 6 fund.')
+    const unit = programDenom(program) ?? 'asset units'
+    const { maxAllowed } = evaluatePolicySpend(program, policy, 0n)
+    const maxHold = details?.maxHoldBlocks && BigInt(details.maxHoldBlocks) < BigInt(program.maxHoldBlocks)
+      ? details.maxHoldBlocks
+      : program.maxHoldBlocks
+    return {
+      title: 'Apply for a grant',
+      description: `Apply to ${policyInfo(lane, kind).title} in Fund #${program.id}. Your connected wallet is the applicant and payee. One open application per applicant at a time.`,
+      evidence: { program: program.id, lane },
+      fields: [
+        { name: 'amount', label: `Amount (${unit})`, kind: 'amount', unit, max: maxAllowed.toString() },
+        { name: 'hold', label: 'Review window (blocks)', kind: 'blocks', min: '1', max: maxHold, defaultValue: maxHold },
+        { name: 'digest', label: 'Receipt fingerprint', kind: 'digest' },
+        { name: 'memo', label: 'What it is for (public memo)', kind: 'text', optional: true },
+      ],
+      prepare: (values) => {
+        const [, holdBlocks] = values
+        if (BigInt(holdBlocks) > BigInt(maxHold)) {
+          throw new Error("hold exceeds this lane's review window")
+        }
+        return policyCall(program, policy.path, 'Apply', lane, values)
+      },
+    }
+  }
   const legacy = !hasDynamicLanes(program.release)
   const multiAsset = hasMultiAsset(program.release)
   const unit = programDenom(program) ?? 'asset units'
@@ -964,6 +1145,10 @@ export function submitItem(program: Program, lane: PolicyLane, role?: string | P
   }
 }
 
+export function applyOpenGrant(program: Program, lane: PolicyLane, details?: PolicyDetails): Action {
+  return submitItem(program, lane, details ?? { kind: 'open_grants', submitter: '', reviewers: [] })
+}
+
 export function decideItem(
   program: Program,
   item: Reservation,
@@ -973,6 +1158,27 @@ export function decideItem(
 ): Action {
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
   if (kind === 'optimistic') throw new Error('Block or finalize this proposal instead.')
+  if (kind === 'open_grants') {
+    if (!hasOpenFunding(program.release)) throw new Error('Open grants require a release 6 fund.')
+    return {
+      title: approve ? 'Vote to approve' : 'Vote to reject',
+      description: `Check the evidence for application #${item.id} before signing your committee vote.`,
+      evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence },
+      fields: approve
+        ? [{ name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' }]
+        : [
+            { name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' },
+            { name: 'reason', label: 'Reason for rejection (public)', kind: 'text', optional: true },
+          ],
+      prepare: (values) => {
+        const [value, reason = ''] = values
+        if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
+        return approve
+          ? policyCall(program, policy.path, 'Approve', item.lane, [item.id, value])
+          : policyCall(program, policy.path, 'Reject', item.lane, [item.id, value, reason])
+      },
+    }
+  }
   const vote = kind === 'maintenance'
   const escalate = kind === 'escalation'
   const { id } = program
@@ -1005,16 +1211,21 @@ export function decidePartialItem(
   evidence: string,
   kindOverride?: PolicyKind,
 ): Action {
-  if (program.release !== '5') throw new Error('Partial approval requires a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Partial approval requires a v5 or newer fund.')
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
-  if (kind !== 'reimbursements' && kind !== 'escalation') {
-    throw new Error('Partial approval is available for reimbursements and escalation teams.')
+  if (kind === 'open_grants' && !hasOpenFunding(program.release)) {
+    throw new Error('Open grants partial approval requires a release 6 fund.')
+  }
+  if (kind !== 'reimbursements' && kind !== 'escalation' && kind !== 'open_grants') {
+    throw new Error('Partial approval is available for reimbursements, escalation, and open grants teams.')
   }
   const unit = programDenom(program) ?? 'asset units'
   const name = policyInfo(item.lane, kind).item.toLowerCase()
   return {
     title: 'Approve partial amount',
-    description: `Approve less than the requested ${formatReadableAmount(item.amount, programAssetUnit(program))} for ${name} #${item.id}. The remainder returns to the fund immediately${kind === 'escalation' ? ' (or once Tier 3 quorum completes)' : ''}.`,
+    description: kind === 'open_grants'
+      ? `Vote to approve less than the requested ${formatReadableAmount(item.amount, programAssetUnit(program))} for ${name} #${item.id}. When approvals reach quorum, the grant pays the smallest amount any approving reviewer agreed to.`
+      : `Approve less than the requested ${formatReadableAmount(item.amount, programAssetUnit(program))} for ${name} #${item.id}. The remainder returns to the fund immediately${kind === 'escalation' ? ' (or once Tier 3 quorum completes)' : ''}.`,
     evidence: { program: program.id, lane: item.lane, item: item.id, commitment: evidence },
     fields: [
       { name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' },
@@ -1027,7 +1238,7 @@ export function decidePartialItem(
       if (BigInt(amount) < BigInt(item.amount) && !reason.trim()) {
         throw new Error('Explain why the approved amount is smaller than requested.')
       }
-      const method = kind === 'escalation' ? 'ReviewPartial' : 'DecidePartial'
+      const method = kind === 'open_grants' ? 'ApprovePartial' : kind === 'escalation' ? 'ReviewPartial' : 'DecidePartial'
       return policyCall(program, policy.path, method, item.lane, [item.id, value, amount, reason])
     },
   }
@@ -1037,7 +1248,13 @@ export function cancelItem(program: Program, item: Reservation, kindOverride?: P
   requireLaneRelease(program.release)
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
   const name = policyInfo(item.lane, kind).item.toLowerCase()
-  const methods = { maintenance: 'CancelMilestone', reimbursements: 'CancelExpense', optimistic: 'CancelProposal', escalation: 'Cancel' }
+  const methods = {
+    maintenance: 'CancelMilestone',
+    reimbursements: 'CancelExpense',
+    optimistic: 'CancelProposal',
+    escalation: 'Cancel',
+    open_grants: 'CancelApplication',
+  } as const
   return {
     title: `Cancel ${name}`,
     description: `Return ${formatReadableAmount(item.amount, programAssetUnit(program))} from ${name} #${item.id} to the fund.`,
@@ -1048,7 +1265,7 @@ export function cancelItem(program: Program, item: Reservation, kindOverride?: P
 export function resolveDeadlock(program: Program, item: Reservation, kindOverride?: PolicyKind): Action {
   requireLaneRelease(program.release)
   const { policy, kind } = actionPolicy(program, item.lane, kindOverride)
-  if (kind !== 'escalation' && kind !== 'maintenance') {
+  if (kind !== 'escalation' && kind !== 'maintenance' && kind !== 'open_grants') {
     throw new Error('Deadlock resolution only applies to quorum teams.')
   }
   const name = policyInfo(item.lane, kind).item.toLowerCase()
@@ -1059,8 +1276,18 @@ export function resolveDeadlock(program: Program, item: Reservation, kindOverrid
   }
 }
 
+export function pruneOpenGrantsClosed(program: Program, lane: PolicyLane): Action {
+  if (!hasOpenFunding(program.release)) throw new Error('Pruning open grants records requires a release 6 fund.')
+  const { policy } = actionPolicy(program, lane, 'open_grants')
+  return {
+    title: `Clear ${policyInfo(lane, 'open_grants').title} records`,
+    description: `Permanently clear settled application records for ${policyInfo(lane, 'open_grants').title} once Fund #${program.id} is closed.`,
+    prepare: () => policyCall(program, policy.path, 'PruneClosed', lane, []),
+  }
+}
+
 export function rotateEscalationRoles(program: Program, lane: PolicyLane, current?: PolicyDetails): Action {
-  if (program.release !== '5') throw new Error('Escalation roles need a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Escalation roles need a v5 or newer fund.')
   const { policy } = actionPolicy(program, lane, 'escalation')
   return {
     title: 'Replace people',
@@ -1085,7 +1312,7 @@ export function rotateEscalationRoles(program: Program, lane: PolicyLane, curren
 }
 
 export function queueEscalationLimits(program: Program, lane: PolicyLane, limits?: EscalationLimits): Action {
-  if (program.release !== '5') throw new Error('Escalation limits need a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Escalation limits need a v5 or newer fund.')
   const { policy } = actionPolicy(program, lane, 'escalation')
   const unit = programDenom(program) ?? 'asset units'
   const immediate = program.govDelay === '0'
@@ -1108,7 +1335,7 @@ export function queueEscalationLimits(program: Program, lane: PolicyLane, limits
 }
 
 export function executeEscalationLimits(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Escalation limits need a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Escalation limits need a v5 or newer fund.')
   const { policy } = actionPolicy(program, lane, 'escalation')
   return {
     title: 'Apply tier limits',
@@ -1118,7 +1345,7 @@ export function executeEscalationLimits(program: Program, lane: PolicyLane): Act
 }
 
 export function cancelPendingEscalationLimits(program: Program, lane: PolicyLane): Action {
-  if (program.release !== '5') throw new Error('Escalation limits need a v5 fund.')
+  if (!hasEarmarks(program.release)) throw new Error('Escalation limits need a v5 or newer fund.')
   const { policy } = actionPolicy(program, lane, 'escalation')
   return {
     title: 'Cancel tier limits change',
@@ -1150,16 +1377,20 @@ export function settleProposal(program: Program, item: Reservation): Action {
   }
 }
 
-export function rotateReviewer(program: Program, lane: PolicyLane, reviewerCount = 3): Action {
+export function rotateReviewer(program: Program, lane: PolicyLane, reviewerCount = 3, kindOverride?: PolicyKind): Action {
   requireLaneRelease(program.release)
-  const { policy } = actionPolicy(program, lane, 'maintenance')
-  const lastSeat = String(reviewerCount - 1)
+  const { policy, kind } = actionPolicy(program, lane, kindOverride)
+  if (kind !== 'maintenance' && kind !== 'open_grants') {
+    throw new Error('Replacing a reviewer only applies to maintenance or open grants teams.')
+  }
+  const lastSeat = String(Math.max(0, reviewerCount - 1))
+  const label = kind === 'open_grants' ? 'reviewer' : 'approver'
   return {
-    title: 'Replace an approver',
-    description: 'Give an approver seat to someone else. Votes already cast for that seat still count.',
+    title: kind === 'open_grants' ? 'Replace a reviewer' : 'Replace an approver',
+    description: `Give a ${label} seat to someone else. Votes already cast for that seat still count.`,
     fields: [
-      { name: 'index', label: `Approver seat (0–${lastSeat})`, kind: 'id', allowZero: true, max: lastSeat },
-      { name: 'reviewer', label: 'New approver address', kind: 'address' },
+      { name: 'index', label: `${kind === 'open_grants' ? 'Reviewer' : 'Approver'} seat (0–${lastSeat})`, kind: 'id', allowZero: true, max: lastSeat },
+      { name: 'reviewer', label: `New ${label} address`, kind: 'address' },
     ],
     prepare: (values) => policyCall(program, policy.path, 'RotateReviewer', lane, values),
   }

@@ -242,7 +242,7 @@ export function Release5Stage({
     <section
       className="story-stage"
       data-tone={tone}
-      aria-label="Release 5 earmarks simulation stage"
+      aria-label="Releases 5–6 earmarks simulation stage"
     >
       {/* Top Caption Bar */}
       <div className="story-caption-bar">
@@ -277,7 +277,7 @@ export function Release5Stage({
             <div className="story-treasurer">
               <Avatar address={RELEASE5_CAST.sponsor.name} size={34} label="Claire, Treasurer" />
               <div className="story-treasurer-meta">
-                <strong>Release 5 shared fund</strong>
+                <strong>Releases 5–6 shared fund</strong>
                 <small>
                   Claire (Treasurer) · {noraStake ? 'Nora (Earmark donor)' : 'General bucket'}
                 </small>
@@ -1021,7 +1021,7 @@ export function Release5Stage({
 
       {/* Beat 8 Wrap-Up Summary */}
       {step.kind === 'summary' && (
-        <div className="story-summary" role="region" aria-label="Release 5 run summary">
+        <div className="story-summary" role="region" aria-label="Releases 5–6 run summary">
           <div className="story-summary-stats">
             <div className="story-summary-stat">
               <small>Paid to payees</small>

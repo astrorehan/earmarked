@@ -147,6 +147,20 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
     assert.equal(signGroupNote(keeper.request).text, "Anyone can do this once it's due.")
   }
 
+  // deposit.Return is refundTo-only while the team's exit window is open, so the note must not say "anyone".
+  const depositReturn = parseSignRecord({
+    release: '6',
+    realm: 'deposit',
+    func: 'Return',
+    programID: '3',
+    earmark: 'reimbursements',
+    refundTo: 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6',
+  })
+  assert.equal(depositReturn.ok, true)
+  if (depositReturn.ok) {
+    assert.match(signGroupNote(depositReturn.request).text, /only the refund address/)
+  }
+
   const governance = parseSignRecord({
     release: '5',
     realm: 'treasury',

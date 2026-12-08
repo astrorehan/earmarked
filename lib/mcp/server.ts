@@ -6,6 +6,7 @@ import {
   handleCheckSpend,
   handleGetActivity,
   handleGetAuthority,
+  handleGetDepositAddress,
   handleGetDonorReceipt,
   handleGetFund,
   handleGetNextActions,
@@ -17,10 +18,13 @@ import {
   loadFundSnapshot,
 } from './read-tools'
 import {
+  handlePrepareApplyOpenGrant,
+  handlePrepareDeposit,
   handlePrepareEvidence,
   handlePrepareFund,
   handlePrepareKeeper,
   handlePrepareRedeem,
+  handlePrepareRegisterToken,
   handlePrepareReview,
   handlePrepareSubmitRequest,
   handlePrepareWithdraw,
@@ -46,6 +50,7 @@ export const READ_TOOL_NAMES = [
   'verify_payout',
   'verify_evidence',
   'get_donor_receipt',
+  'get_deposit_address',
   'get_authority',
   'get_next_actions',
 ] as const
@@ -53,9 +58,12 @@ export const READ_TOOL_NAMES = [
 export const PREPARE_TOOL_NAMES = [
   'prepare_fund',
   'prepare_submit_request',
+  'prepare_apply_open_grant',
   'prepare_review',
   'prepare_withdraw',
   'prepare_redeem',
+  'prepare_deposit',
+  'prepare_register_token',
   'prepare_keeper',
   'prepare_evidence',
 ] as const
@@ -109,7 +117,8 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       instructions:
         'Earmarked is a multi-policy treasury on Gno.land (Onyx testnet, chain onyx-1). ' +
-        'Check before preparing: call get_authority and check_spend before prepare_submit_request, and verify_evidence before approving a request. ' +
+        'Check before preparing: call get_authority and check_spend before prepare_submit_request or prepare_apply_open_grant, and verify_evidence before approving a request. ' +
+        'Release 6 adds open_grants lanes (anyone can apply with prepare_apply_open_grant), plain-transfer deposit addresses (get_deposit_address and prepare_deposit), and grc20reg token registration (prepare_register_token). ' +
         'Never ask the user for a seed phrase or private key. ' +
         'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot). ' +
         'Prepare tools never sign or broadcast; give the user the signUrl to review and sign with Adena (local stdio can also run sign_and_broadcast when configured). ' +
@@ -138,7 +147,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Get fund',
       description:
-        'Read one fund: balances, teams with caps and period usage, policy roles, pending governance, and (on release 5) general and earmarked buckets, freeze and retire flags.',
+        'Read one fund: balances, teams with caps and period usage, policy roles, pending governance, and (on release 5 and 6) general and earmarked buckets, freeze and retire flags.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         release: releaseSchema,
@@ -273,7 +282,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     'get_donor_receipt',
     {
       title: 'Get donor receipt',
-      description: 'Read a donor’s general and earmarked contributions, pro-rata shares, redemption estimates, and redeemed amounts (release 5 only).',
+      description: 'Read a donor’s general and earmarked contributions, pro-rata shares, redemption estimates, and redeemed amounts (release 5 and 6).',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         donor: z.string().describe('Donor Gno address (g1...).'),
@@ -282,6 +291,23 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       annotations: readOnlyAnnotations,
     },
     (args) => handleGetDonorReceipt(args),
+  )
+
+  server.registerTool(
+    'get_deposit_address',
+    {
+      title: 'Get deposit address',
+      description:
+        'Derive and inspect a release 6 plain-transfer deposit address for a native-coin fund (general fund or earmarked team, with a refund address). Anyone can send native coins there with a plain bank transfer, then sweep them into the fund.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        earmark: z.string().optional().describe('Team name to earmark for, or omit/empty for the general fund.'),
+        refundTo: z.string().describe('Gno address (g1...) that receives refunds and pro-rata returns.'),
+        release: releaseSchema,
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handleGetDepositAddress(args),
   )
 
   server.registerTool(
@@ -305,7 +331,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Get next actions',
       description:
-        'List what needs doing now in a fund, with timing in blocks and prepared unsigned calls (plus signUrl on release 5). Without address, returns only due permissionless keeper duties and counts waiting on each role.',
+        'List what needs doing now in a fund, with timing in blocks and prepared unsigned calls (plus signUrl on release 5 and 6). Without address, returns only due permissionless keeper duties and counts waiting on each role.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         address: z.string().optional().describe('Optional Gno address (g1...) to include role-gated reviews, withdrawals, and donor refunds.'),
@@ -323,11 +349,11 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare deposit',
       description:
-        'Prepare an unsigned Open/Fund (or OpenToken/FundToken) call with gnokey command, gnoweb txlink, and signUrl (release 5). Never signs or broadcasts.',
+        'Prepare an unsigned Open/Fund (or OpenToken/FundToken) call with gnokey command, gnoweb txlink, and signUrl (release 5 and 6). Never signs or broadcasts.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         amount: z.string().describe('Positive integer amount in raw asset units.'),
-        earmark: z.string().optional().describe('Release 5 only: team name to earmark for, or empty for general fund.'),
+        earmark: z.string().optional().describe('Release 5 and 6: team name to earmark for, or empty for general fund.'),
         release: releaseSchema,
         caller: z.string().optional().describe('Optional caller g1 address or key name.'),
       },
@@ -341,7 +367,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare request',
       description:
-        'Prepare an unsigned spending request call for maintenance, reimbursements, optimistic, or escalation, with gnokey command, txlink, and signUrl (release 5). Call check_spend first.',
+        'Prepare an unsigned spending request call for maintenance, reimbursements, optimistic, or escalation, with gnokey command, txlink, and signUrl (release 5 and 6). For open grants, use prepare_apply_open_grant. Call check_spend first.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Team (lane) name.'),
@@ -364,11 +390,34 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
   )
 
   server.registerTool(
+    'prepare_apply_open_grant',
+    {
+      title: 'Prepare open grant application',
+      description:
+        'Prepare an unsigned release 6 open_grants.Apply call with gnokey command, txlink, and signUrl. Anyone may apply; the caller becomes both applicant and payee. Call check_spend and prepare_evidence first.',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        team: z.string().describe('Open grants team (lane) name.'),
+        amount: z.string().describe('Positive integer amount in raw asset units.'),
+        holdBlocks: z.string().describe("Blocks until the decision deadline (at most both the fund's and lane's maxHoldBlocks)."),
+        proofDigest: z
+          .string()
+          .describe('64-character lowercase hex salted SHA-256 proof digest. Get it from prepare_evidence for a text application.'),
+        memo: z.string().optional().describe('Short public memo (max 80 UTF-8 bytes, no | [ ] < >).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional applicant g1 address or key name (preflights open-application and committee rules).'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareApplyOpenGrant(args, prepareOptions),
+  )
+
+  server.registerTool(
     'prepare_review',
     {
       title: 'Prepare review',
       description:
-        'Prepare an unsigned review call (approve, reject, approve_partial on v5, veto, or settle) with gnokey command, txlink, and signUrl (release 5). Call verify_evidence before approving.',
+        'Prepare an unsigned review call (approve, reject, approve_partial on v5/v6, veto, or settle) with gnokey command, txlink, and signUrl (release 5 and 6). Call verify_evidence before approving.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Team (lane) name.'),
@@ -376,8 +425,8 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         action: z
           .enum(['approve', 'reject', 'approve_partial', 'veto', 'settle'])
           .describe(
-            'approve / reject: maintenance, reimbursements, escalation. approve_partial: release 5 reimbursements or escalation ' +
-              '(on escalation Tier 3 only the finance officer, before voting). veto: optimistic guardians during the review window. ' +
+            'approve / reject: maintenance, reimbursements, escalation, open_grants. approve_partial: reimbursements, escalation ' +
+              '(on escalation Tier 3 only the finance approver, before voting), or open_grants (smallest amount agreed by quorum). veto: optimistic guardians during the review window. ' +
               'settle: anyone, on optimistic proposals after the review window.',
           ),
         evidence: z
@@ -388,7 +437,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
           .string()
           .optional()
           .describe('Required for approve_partial: positive raw asset units, less than the reserved amount.'),
-        reason: z.string().optional().describe('Reason text (required for partial approval below reserved amount; optional for veto).'),
+        reason: z.string().optional().describe('Reason text (required for partial approval below reserved amount; optional for veto and open_grants reject).'),
         release: releaseSchema,
         caller: z.string().optional().describe('Optional caller g1 address or key name.'),
       },
@@ -402,7 +451,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare withdrawal',
       description:
-        'Prepare an unsigned Withdraw call for an approved claim (or legacy v1–v4 refund/0) with gnokey command, txlink, and signUrl (release 5).',
+        'Prepare an unsigned Withdraw call for an approved claim (or legacy v1–v4 refund/0) with gnokey command, txlink, and signUrl (release 5 and 6).',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Team (lane) name (or "refund" on releases 1–4).'),
@@ -420,7 +469,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare donor refund',
       description:
-        'Prepare an unsigned release 5 Redeem call for a donor’s pro-rata refund from the general fund or an earmarked team bucket, with signUrl.',
+        'Prepare an unsigned release 5 or 6 Redeem call for a donor’s pro-rata refund from the general fund or an earmarked team bucket, with signUrl.',
       inputSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
         earmark: z.string().optional().describe('Team name for an earmarked bucket, or omit/empty for the general fund.'),
@@ -430,6 +479,42 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       annotations: readOnlyAnnotations,
     },
     (args) => handlePrepareRedeem(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_deposit',
+    {
+      title: 'Prepare deposit address action',
+      description:
+        'Prepare an unsigned release 6 deposit/v6 call: sweep (anyone; credits waiting coins into the fund, sends them back to refundTo if the fund or team no longer takes deposits, and is refused while the fund is a draft or the team has a queued cap change), return (redeems the pro-rata leftover share to refundTo; anyone after close or retirement, only refundTo during an exit window), or rescue (anyone; forwards wrong bank coins to refundTo).',
+      inputSchema: {
+        fund: z.string().describe('Positive integer fund ID.'),
+        action: z.enum(['sweep', 'return', 'rescue']).describe('Deposit action: sweep, return, or rescue.'),
+        earmark: z.string().optional().describe('Team name for an earmarked deposit address, or omit/empty for the general fund.'),
+        refundTo: z.string().describe('Gno address (g1...) that receives refunds and pro-rata returns.'),
+        denom: z.string().optional().describe('Required for rescue: wrong native bank coin denom to forward to refundTo.'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name. Anyone may sweep or rescue; during an exit window only refundTo may return.'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareDeposit(args, prepareOptions),
+  )
+
+  server.registerTool(
+    'prepare_register_token',
+    {
+      title: 'Prepare grc20reg token registration',
+      description:
+        'Prepare an unsigned release 6 treasury.RegisterFromRegistry(regKey) call to bind a token listed in gno.land/r/nt/grc20reg/v0 (for example, gno.land/r/gnoland/wugnot.wugnot) under its canonical key so funds can use asset grc20:<key>. Anyone may call; idempotent.',
+      inputSchema: {
+        regKey: z.string().describe('Exact registry key in gno.land/r/nt/grc20reg/v0 (for example, gno.land/r/gnoland/wugnot.wugnot).'),
+        release: releaseSchema,
+        caller: z.string().optional().describe('Optional caller g1 address or key name (anyone may call).'),
+      },
+      annotations: readOnlyAnnotations,
+    },
+    (args) => handlePrepareRegisterToken(args, prepareOptions),
   )
 
   server.registerTool(
@@ -444,7 +529,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
           .enum(KEEPER_DUTIES)
           .describe(
             'Keeper duty. expire (team, item): a hold past its deadline. settle (team, item): an optimistic proposal after its review window. ' +
-              'resolve_deadlock (team, item, release 5): an escalation request that can no longer reach quorum. ' +
+              'resolve_deadlock (team, item): a maintenance, escalation Tier 3, or open grants request that can no longer reach quorum. ' +
               'execute_caps / execute_unfreeze / execute_add_policy / execute_limits (team): a queued change whose timelock passed. ' +
               'execute_reserve_floor: a queued reserve change. finalize_close: a fund that stopped taking requests and has no open holds.',
           ),
@@ -502,7 +587,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
               type: 'text',
               text:
                 `Prepare a concise treasurer period report for Earmarked Fund #${fund} (release ${rel}).\n` +
-                `1. Call get_fund(fund="${fund}", release="${rel}") to inspect balances, reserve floor, teams, caps, period usage, roles, earmarks (if v5), and pending governance.\n` +
+                `1. Call get_fund(fund="${fund}", release="${rel}") to inspect balances, reserve floor, teams, caps, period usage, roles, earmarks (release 5 and later), and pending governance.\n` +
                 `2. Call list_requests for each active team (filter="pending" and filter="claimable") to flag items awaiting review or payout.\n` +
                 `3. Call get_activity(fund="${fund}", release="${rel}") to summarize recent transactions.\n` +
                 `Present: executive summary, balance breakdown (free, reserved, claimable, paid, reserve floor, earmarks), per-team cap utilization, items needing action, and any pending timelocked changes.`,

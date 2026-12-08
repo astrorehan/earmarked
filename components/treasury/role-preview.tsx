@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Icon } from '@/components/ui'
 import { canTeamAcceptRequests } from '@/lib/actions'
-import { canOpenProgram, explorerPath, hasDynamicLanes, hasMultiAsset, isExitWindowOpen, knownPolicyKind, policyInfo, programPolicies, programURL, shortenAddress, type PolicyKind, type ProgramRoles, type Reservation, type Workspace } from '@/lib/budget'
+import { canOpenProgram, explorerPath, hasDynamicLanes, hasEarmarks, hasMultiAsset, isExitWindowOpen, knownPolicyKind, policyInfo, programPolicies, programURL, shortenAddress, type PolicyKind, type ProgramRoles, type Reservation, type Workspace } from '@/lib/budget'
 import { isAddress } from '@/lib/wallet'
 
 const labels = {
@@ -90,10 +90,12 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const reimbursementLane = policyLane('reimbursements')
   const optimisticLane = policyLane('optimistic')
   const escalationLane = policyLane('escalation')
+  const openGrantsLane = policyLane('open_grants')
   const maintenanceRoles = maintenanceLane ? roles[maintenanceLane] : undefined
   const reimbursementRoles = reimbursementLane ? roles[reimbursementLane] : undefined
   const optimisticRoles = optimisticLane ? roles[optimisticLane] : undefined
   const escalationRoles = escalationLane ? roles[escalationLane] : undefined
+  const openGrantsRoles = openGrantsLane ? roles[openGrantsLane] : undefined
   const reservations = (lane: string | undefined) => lane ? activity[lane]?.items ?? [] : []
   const items = policies.flatMap(({ lane }) => reservations(lane))
   const recipients = [...new Set(items.map((item) => item.recipient))]
@@ -134,7 +136,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
     if (!policy?.registered) return 'This team needs setting up first.'
     if (policy.retired) return 'This team is retired.'
     if (policy.frozen) return 'This team is frozen.'
-    if (program.release === '5' && isExitWindowOpen(policy, program.status)) return 'This team is paused while a limit change is queued.'
+    if (hasEarmarks(program.release) && isExitWindowOpen(policy, program.status)) return 'This team is paused while a limit change is queued.'
     return readyReason
   }
   const sponsor = hasSigner && address === program.sponsor
@@ -148,6 +150,10 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   const escalationPetty = Boolean(address && address === addresses.pettyApprover)
   const escalationFinance = Boolean(address && address === addresses.escalationFinance)
   const escalationReviewer = Boolean(address && escalationRoles?.reviewers.includes(address))
+  const openGrantsReviewer = Boolean(address && openGrantsRoles?.reviewers.includes(address))
+  const openGrantsItems = reservations(openGrantsLane).filter((item) => item.status === 'reserved' && !item.canExpire)
+  const openGrantsReviewItem = openGrantsItems.find((item) => item.recipient !== address)
+  const openGrantsReviewReady = Boolean(openGrantsReviewItem)
   const maintenance = reservations(maintenanceLane)
   const pendingMilestones = maintenance.filter((item) => item.status === 'reserved' && !item.canExpire)
   const ownMilestone = maintenance.some((item) => item.recipient === address)
@@ -304,6 +310,24 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
         : escalationReviewReady ? 'Votes alongside the finance approver to reach Tier 3 quorum; cannot review their own.' : 'No tiered requests are waiting.',
     },
     {
+      title: 'Apply for an open grant',
+      visible: Boolean(openGrantsLane),
+      assigned: hasSigner,
+      ready: hasSigner && laneCanSubmit(openGrantsLane, 'open_grants'),
+      destination: laneDestination(openGrantsLane, openTeam(openGrantsLane, 'open_grants')),
+      reason: !hasSigner ? 'Any wallet on Gno.land can apply for an open grant.'
+        : submitReason(openGrantsLane, 'One open application per wallet at a time; nobody reviews their own.'),
+    },
+    {
+      title: 'Review an open grant application',
+      visible: Boolean(openGrantsLane),
+      assigned: openGrantsReviewer,
+      ready: openGrantsReviewer && openGrantsReviewReady,
+      destination: itemDestination(openGrantsReviewItem, openGrantsLane, openGrantsReviewItem ? `Open Application #${openGrantsReviewItem.id}` : openTeam(openGrantsLane, 'open_grants')),
+      reason: !openGrantsReviewer ? 'Only committee reviewers can vote on open grant applications.'
+        : openGrantsReviewReady ? 'Committee approves in full or part, or rejects; nobody reviews their own.' : 'No open grant applications are waiting.',
+    },
+    {
       title: 'Collect payment',
       assigned: claim || sponsorRefund || role === 'recipient',
       ready: claim || sponsorRefund,
@@ -335,8 +359,8 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
   // Once issuance ends most of these rules can no longer be used. Say what can still move before listing them.
   const stage = program.status === 'closed'
     ? program.pruned
-      ? 'This fund is closed and its old records were cleared. Everything is paid, so the rules below are kept for the record.'
-      : program.release === '5'
+      ? 'This fund is closed and its old records were cleared. Every approved payment was collected, so the rules below are kept for the record.'
+      : hasEarmarks(program.release)
         ? 'This fund is closed. No new requests or decisions; approved payments can still be collected and funders can redeem unspent shares.'
         : 'This fund is closed. No new requests or decisions; approved payments and the treasurer’s leftover can still be collected.'
     : program.status === 'issuance_closed'

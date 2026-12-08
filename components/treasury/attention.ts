@@ -34,6 +34,7 @@ const waitingOn: Record<PolicyKind, string> = {
   reimbursements: 'needs the finance approver',
   optimistic: 'pays out unless a guardian blocks it',
   escalation: 'needs tier approval',
+  open_grants: 'needs committee review',
   custom: 'needs a decision',
 }
 
@@ -76,7 +77,7 @@ export function programAttention(workspace: Workspace, teams: Team[], roles: Pro
     }
     if (program.status === 'active' && !policy?.retired && policy?.pendingCapsETA && policy.pendingCapsETA !== '0') {
       const ready = workspace.height !== '0' && BigInt(workspace.height) >= BigInt(policy.pendingCapsETA)
-      if (program.release === '5') {
+      if (hasEarmarks(program.release)) {
         list.push({
           key: `caps:${team.lane}`,
           tone: 'amber',
@@ -313,6 +314,10 @@ export function rolesOf(address: string, workspace: Workspace, teams: Team[], ro
     } else if (details.guardians) {
       details.guardians.forEach((guardian, index) => {
         if (guardian === address) held.push({ role: `Guardian ${index + 1}`, team })
+      })
+    } else if (team.kind === 'open_grants') {
+      details.reviewers.forEach((reviewer, index) => {
+        if (reviewer === address) held.push({ role: `Reviewer ${index + 1}`, team })
       })
     } else {
       details.reviewers.forEach((reviewer, index) => {

@@ -1,27 +1,40 @@
-import { programDenom } from '../assets'
+import { isTokenAsset, programDenom } from '../assets'
 import {
   findPolicy,
   hasDynamicLanes,
   hasEarmarks,
+  hasOpenFunding,
   isExitWindowOpen,
   isItemFilter,
+  isSettleReady,
   knownPolicyKind,
   normalizeHash,
   programPolicies,
+  realms,
   type HistoryEvent,
   type ItemFilter,
   type PolicyDetails,
   type Release,
+  type Reservation,
   type SpendConstraint,
 } from '../budget'
+import {
+  depositAddress,
+  depositExplorerPath,
+  depositSubpath,
+  gnokeyDepositSendCommand,
+  validateRefundAddress,
+} from '../deposit'
 import { evidenceCommitment, MAX_PROOF_BYTES, proofDigest } from '../evidence'
 import {
   getActivity,
+  getDeposit,
   getDirectory,
   getDonor,
   getItemDetails,
   getPolicyDetails,
   getProgram,
+  getProgramAtHeight,
   getProof,
   getSpendCheck,
   getWorkspace,
@@ -142,6 +155,9 @@ export async function loadFundSnapshot(release: Release, id: string) {
     pruned: Boolean(program.pruned),
     balance: program.balance,
     ...(program.general && { general: program.general }),
+    ...(hasOpenFunding(release) && !isTokenAsset(programDenom(program) ?? 'ugnot') && {
+      depositRealm: realms(release).deposit,
+    }),
     ...(refund && { refund }),
     teams,
     pendingGovernance,
@@ -328,17 +344,19 @@ export async function handleListRequests(args: {
     if ((filter === 'mine' || filter === 'review') && (!address || !isAddress(address))) {
       return toolError(`Filter "${filter}" requires a valid Gno address (g1...).`)
     }
-    const [page, program] = await Promise.all([
+    const [page, read] = await Promise.all([
       getActivity(release, id, team, offset, filter, address),
-      getProgram(release, id).catch(() => undefined),
+      getProgramAtHeight(release, id).catch(() => undefined),
     ])
+    const program = read?.program
     const unit = program ? programUnit(program) : undefined
+    const reviewWindow = (item: (typeof page.items)[number]) => reviewWindowNote(item, read?.height ?? '0')
     const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
     const count = page.items.length
     const summary = count === 0
       ? `No "${filter}" requests found for team "${team}" in Fund #${id} (release ${release}).`
       : `Found ${count} "${filter}" request${count === 1 ? '' : 's'} for team "${team}" in Fund #${id}: ${page.items
-          .map((item) => `#${item.id} (${item.status}${item.paid ? ', paid' : ''}, ${shown(item.amount)}${item.challengeEnd && item.status === 'reserved' ? `, review window ends at block ${item.challengeEnd}` : ''})`)
+          .map((item) => `#${item.id} (${item.status}${item.paid ? ', paid' : ''}, ${shown(item.amount)}${reviewWindow(item)})`)
           .join(', ')}.${page.next !== null ? ` Next offset: ${page.next}.` : ''}`
     return toolSuccess(summary, {
       release,
@@ -385,11 +403,24 @@ export async function handleGetRequest(args: {
           : `approved amount: ${shown(policyDetails.approvedAmount)}`,
       )
     }
+    if (policyDetails.applicant) {
+      extra.push(`applicant: ${policyDetails.applicant}`)
+    }
     if (policyDetails.tier !== undefined && policyDetails.tier >= 2) {
-      extra.push(`finance officer: ${policyDetails.financeVote || 'not voted yet'}`)
+      extra.push(`finance approver: ${policyDetails.financeVote || 'not voted yet'}`)
     }
     if (policyDetails.votes.length > 0) {
-      const cast = policyDetails.votes.filter(Boolean)
+      const cast = policyDetails.votes
+        .map((vote, i) => {
+          if (!vote) return ''
+          const amt = policyDetails.amounts?.[i]
+          const reason = policyDetails.reasons?.[i]
+          const parts = [vote]
+          if (amt && amt !== '0') parts.push(shown(amt))
+          if (reason) parts.push(`"${reason}"`)
+          return parts.join(' ')
+        })
+        .filter(Boolean)
       extra.push(`${policyDetails.tier !== undefined ? 'reviewer votes' : 'votes'}: ${cast.length ? cast.join(', ') : 'none yet'}`)
     }
     if (policyDetails.vetoedBy) extra.push(`vetoed by ${policyDetails.vetoedBy}`)
@@ -589,6 +620,33 @@ export async function handleVerifyEvidence(args: {
   }
 }
 
+/**
+ * The chain's stake estimate is what Redeem would pay right now, so it reads 0 for every bucket of an active fund
+ * that is not open for early exits. Say when the payout is set instead of reporting a refund of 0.
+ */
+export function donorPayoutText(
+  stake: { earmark: string; estimate: string; redeemable: boolean },
+  programStatus: string | undefined,
+  shown: (value: string) => string,
+): string {
+  if (stake.redeemable || stake.estimate !== '0') return `refund estimate ${shown(stake.estimate)}`
+  if (programStatus === 'closed') return 'nothing left to redeem'
+  return stake.earmark
+    ? 'payout is set when the fund closes, or earlier if this team is retired or has a queued limit change'
+    : 'payout is set when the fund closes'
+}
+
+/** An open optimistic item's review window: still running, or over with no veto so anyone can settle it. */
+export function reviewWindowNote(
+  item: Pick<Reservation, 'status' | 'canExpire' | 'challengeEnd'>,
+  height: string,
+): string {
+  if (!item.challengeEnd || item.status !== 'reserved') return ''
+  return isSettleReady(item, height)
+    ? `, review window ended at block ${item.challengeEnd} with no veto, anyone can settle`
+    : `, review window ends at block ${item.challengeEnd}`
+}
+
 export async function handleGetDonorReceipt(args: {
   fund: string
   donor: string
@@ -598,7 +656,7 @@ export async function handleGetDonorReceipt(args: {
     const release = resolveRelease(args.release)
     if (!hasEarmarks(release)) {
       return toolError(
-        `Donor receipts need release 5 (requested release "${release}"). Earmarked contributions and pro-rata refunds were added in release 5.`,
+        `Donor receipts need release 5 or 6 (requested release "${release}"). Earmarked contributions and pro-rata refunds were added in release 5.`,
       )
     }
     const id = requireProgramId(args.fund)
@@ -607,20 +665,20 @@ export async function handleGetDonorReceipt(args: {
       return toolError('Enter a valid Gno donor address (g1...).')
     }
     const [receipt, program] = await Promise.all([
-      getDonor(id, donor),
+      getDonor(id, donor, release),
       getProgram(release, id).catch(() => undefined),
     ])
     const unit = program ? programUnit(program) : undefined
     const shown = (value: string) => (unit ? readableAmount(value, unit) : value)
     // `contributed` is the live stake still in the bucket: Redeem removes it, so it reads 0 after a full redemption.
     const summary = receipt.stakes.length === 0
-      ? `Donor ${receipt.donor} has no contributions or redemptions in Fund #${id} (release 5).`
-      : `Donor ${receipt.donor} has ${receipt.stakes.length} bucket stake(s) in Fund #${id} (release 5): ${receipt.stakes
+      ? `Donor ${receipt.donor} has no contributions or redemptions in Fund #${id} (release ${release}).`
+      : `Donor ${receipt.donor} has ${receipt.stakes.length} bucket stake(s) in Fund #${id} (release ${release}): ${receipt.stakes
           .map((s) =>
             s.contributed === '0' && s.redeemed !== '0'
               ? `${s.earmark || 'general'}: already redeemed ${shown(s.redeemed)}; no live stake left`
               : `${s.earmark || 'general'}: live stake ${shown(s.contributed)} (${(s.shareBps / 100).toFixed(2)}% of the bucket), ` +
-                `refund estimate ${shown(s.estimate)}, redeemed so far ${shown(s.redeemed)}${s.redeemable ? ' [redeemable now]' : ''}`,
+                `${donorPayoutText(s, program?.status, shown)}, redeemed so far ${shown(s.redeemed)}${s.redeemable ? ' [redeemable now]' : ''}`,
           )
           .join('; ')}.`
     return toolSuccess(summary, {
@@ -628,6 +686,75 @@ export async function handleGetDonorReceipt(args: {
       fund: id,
       donor: receipt.donor,
       stakes: receipt.stakes,
+    })
+  } catch (error) {
+    return toolError(formatError(error))
+  }
+}
+
+export async function handleGetDepositAddress(args: {
+  fund: string
+  earmark?: string
+  refundTo: string
+  release?: string
+}): Promise<ToolResult> {
+  try {
+    const release = resolveRelease(args.release)
+    if (!hasOpenFunding(release)) {
+      return toolError(
+        `Plain-transfer deposit addresses require release 6 (requested release "${release}"). Pass release "6" for a release 6 fund, or use prepare_fund on earlier releases.`,
+      )
+    }
+    const id = requireProgramId(args.fund)
+    const rawEarmark = args.earmark?.trim() ?? ''
+    const earmark = rawEarmark ? requireTeam(rawEarmark, release) : ''
+    const refundTo = args.refundTo.trim()
+    const refundError = validateRefundAddress(refundTo, release)
+    if (refundError) return toolError(refundError)
+
+    const [program, deposit] = await Promise.all([
+      getProgram(release, id).catch(() => undefined),
+      getDeposit(id, earmark, refundTo, release).catch(() => undefined),
+    ])
+
+    const asset = program ? (programDenom(program) ?? 'ugnot') : 'ugnot'
+    if (program && isTokenAsset(asset)) {
+      return toolError(
+        `Fund #${id} uses a GRC20 token (${asset}). Plain-transfer deposit addresses only support native bank coins; use prepare_fund (FundToken) instead.`,
+      )
+    }
+    if (program && earmark && !findPolicy(program, earmark)) {
+      return toolError(`Team "${earmark}" does not exist in Fund #${id}. Call get_fund to list its teams.`)
+    }
+
+    const address = deposit?.address || depositAddress(id, earmark, refundTo, release)
+    const subpath = depositSubpath(id, earmark, refundTo)
+    const explorerUrl = depositExplorerPath(id, earmark, refundTo, release)
+    const gnokeySendCommand = gnokeyDepositSendCommand({ to: address, amount: '1000000', denom: asset })
+    const bucketLabel = earmark ? `earmark "${earmark}"` : 'the general fund'
+    const unit = program ? programUnit(program) : asset
+    const shown = (value: string) => readableAmount(value, unit)
+
+    const statusPart = deposit
+      ? ` Status: ${deposit.state} (waiting: ${shown(deposit.waiting)}, contributed: ${shown(deposit.contributed)}, redeemed: ${shown(deposit.redeemed)}${deposit.reason ? ` — ${deposit.reason}` : ''}).`
+      : ''
+
+    const summary =
+      `Deposit address for Fund #${id} (${bucketLabel}, refunds to ${refundTo}, release ${release}): ${address}. ` +
+      `Send native ${asset} with a plain bank transfer, then call prepare_deposit(action="sweep") to credit the fund.${statusPart}`
+
+    return toolSuccess(summary, {
+      release,
+      fund: id,
+      earmark: earmark || 'general',
+      refundTo,
+      asset,
+      depositAddress: address,
+      subpath,
+      depositRealm: realms(release).deposit,
+      explorerUrl,
+      gnokeySendCommand,
+      ...(deposit && { deposit }),
     })
   } catch (error) {
     return toolError(formatError(error))

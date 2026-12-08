@@ -6,6 +6,7 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
 import {
   hasDynamicLanes,
+  hasEarmarks,
   isExitWindowOpen,
   isItemFilter,
   knownPolicyKind,
@@ -50,7 +51,7 @@ export function canSubmitShortcut(
     !policy.frozen &&
     !policy.retired &&
     kind !== 'custom' &&
-    !(program.release === '5' && isExitWindowOpen(policy, program.status))
+    !(hasEarmarks(program.release) && isExitWindowOpen(policy, program.status))
   )
 }
 
@@ -111,11 +112,14 @@ export function Activity({
   const availableRoles = lanes.flatMap((entry) => {
     if (!address || (lockLane && entry.lane !== lane)) return []
     const roles = policy[entry.lane]
-    if (address === roles?.submitter && canSubmitShortcut(program, entry.policy, entry.kind))
-      return lockLane ? [] : [{ ...entry, review: false }]
-    if (policyApprovers(roles).includes(address) && program.activeReservations !== '0')
-      return [{ ...entry, review: true }]
-    return []
+    const actions: ((typeof entry) & { review: boolean })[] = []
+    if ((entry.kind === 'open_grants' || address === roles?.submitter) && canSubmitShortcut(program, entry.policy, entry.kind)) {
+      if (!lockLane) actions.push({ ...entry, review: false })
+    }
+    if (policyApprovers(roles).includes(address) && program.activeReservations !== '0') {
+      actions.push({ ...entry, review: true })
+    }
+    return actions
   })
 
   useEffect(() => {
@@ -183,14 +187,16 @@ export function Activity({
             <span className="label-mono">Your actions</span>
             {availableRoles.map(({ lane: key, kind, info, review }) => (
               <button
-                key={key}
+                key={`${key}:${review ? 'review' : 'submit'}`}
                 className="button button-small button-outline"
                 type="button"
                 onClick={() => (review ? select(key, 'review') : onPolicy(key))}
               >
                 {kind === 'optimistic'
                   ? review ? `Review ${info.title.toLowerCase()} proposals` : 'Propose spending'
-                  : review ? `Review ${info.title.toLowerCase()}` : `Submit ${info.item.toLowerCase()}`}
+                  : kind === 'open_grants'
+                    ? review ? `Review ${info.title.toLowerCase()}` : `Apply to ${info.title.toLowerCase()}`
+                    : review ? `Review ${info.title.toLowerCase()}` : `Submit ${info.item.toLowerCase()}`}
               </button>
             ))}
             {!lockLane && address === refund?.recipient && !refund.paid && (

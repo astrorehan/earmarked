@@ -22,6 +22,7 @@ import {
   DOCS_URL,
   formatAmount,
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
   isLane,
   isOfficialFund,
@@ -282,7 +283,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const canFund = program && canFundProgram(program, sponsorRealm && program.sponsor === address ? undefined : address)
   const canAdd = sponsor && program && hasDynamicLanes(program.release) &&
     program.status === 'draft' && policies.length < MAX_POLICIES
-  const canQueueAdd = sponsor && program && program.release === '5' &&
+  const canQueueAdd = sponsor && program && hasEarmarks(program.release) &&
     program.status === 'active' && (policies.length + (program.pendingPolicies?.length ?? 0)) < MAX_POLICIES
   const standardCalls = canAdd ? standardPoliciesBatch(program) : []
   const canQuickAdd = standardCalls.length > 0
@@ -302,7 +303,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     completeAction(await signBatch(standardCalls, account.address))
   }
 
-  const policyToConfigure = sponsor && (program?.status === 'draft' || (program?.release === '5' && program.status === 'active'))
+  const policyToConfigure = sponsor && (program?.status === 'draft' || (program && hasEarmarks(program.release) && program.status === 'active'))
     ? policies.find((policy) => !policy.registered && !policy.retired)?.lane
     : undefined
   const openWallet = () => setOverlay({ type: 'wallet' })
@@ -378,7 +379,9 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const teamLane = page === 'teams' && section[1] ? decodeURIComponent(section[1]) : undefined
   const team = teamLane ? teams.find((entry) => entry.lane === teamLane) : undefined
   const current = (path: string) => (path === '/treasury' ? pathname === '/treasury' : pathname === path)
-  const programName = program?.title || (validId ? `Fund #${id}` : 'Treasury')
+  // Matches the overview heading, so a missing fund does not show "Fund #99" in the tab.
+  const programName =
+    program?.title || (program ? `Fund #${program.id}` : failure && failure !== 'unavailable' ? 'Fund not found' : validId ? `Fund #${id}` : 'Treasury')
   const pageName = team?.title ?? (teamLane ? policyInfo(teamLane).title : PAGES[page] ?? 'Overview')
 
   useEffect(() => {

@@ -201,7 +201,7 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
   await expect(check.getByText('No amount can be reserved now. The meters show where each limit stands.')).toBeVisible()
   await expect(check.getByText(/Largest amount within the limits/)).toHaveCount(0)
-  await expect(check.locator('.spend-limits dd')).toHaveText(['0.0003 GNOT', '0.0004 GNOT', '0.00 GNOT'])
+  await expect(check.locator('.spend-limits dd:not(.spend-meter)')).toHaveText(['0.0003 GNOT', '0.0004 GNOT', '0.00 GNOT'])
   await expect(check.locator('.spend-result')).toHaveCount(1)
   await expect(check.getByText('Short by 0.19992 GNOT')).toHaveCount(0)
   await page.evaluate((address) => {
@@ -255,7 +255,7 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
       reserveFloor: undefined, activeReservations: '0', asset: 'ugnot', assetSymbol: 'ugnot',
       balance: { funded: '1000000', available: '0', reserved: '0', claimable: '0', paid: '1000000' },
       ...(() => {
-        const settledPolicies = policies.slice(0, 2).map((entry) => ({ ...entry, path: realms('5')[entry.lane as 'maintenance' | 'reimbursements'] }))
+        const settledPolicies = policies.slice(0, 2).map((entry) => ({ ...entry, path: realms(SHOWCASES.settled.release)[entry.lane as 'maintenance' | 'reimbursements'] }))
         return { policies: Object.fromEntries(settledPolicies.map((entry) => [entry.lane, entry])), policyList: settledPolicies }
       })(),
     },
@@ -340,7 +340,7 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   await expect(check.getByText('Short by 0.10 GNOT')).toBeVisible()
   const meters = check.locator('.spend-limits dt .spend-limit-label')
   await expect(meters).toHaveText(['Limit per request', 'Budget per period', 'Shared fund left', 'After emergency reserve'])
-  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.20 GNOT', '0.10 GNOT'])
+  await expect(check.locator('.spend-limits dd:not(.spend-meter)')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.20 GNOT', '0.10 GNOT'])
   const gnot = (ugnot: string) => (Number(ugnot) / 1_000_000).toString()
   try {
     await amount.fill('')
@@ -400,15 +400,16 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
   await expect(picker.getByRole('button', { name: 'Settled showcase', exact: true })).toHaveAccessibleDescription('Closed · Fund #1')
   await picker.getByRole('button', { name: 'Settled showcase', exact: true }).click()
-  await expect(page).toHaveURL('/treasury/check?program=1&release=5')
+  await expect(page).toHaveURL(`/treasury/check?program=${SHOWCASES.settled.program}&release=${SHOWCASES.settled.release}`)
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
-  // A release 5 fund adds its earmark and general-fund rooms after the three shared limits.
-  await expect(check.locator('.spend-limits dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT', '0.00 GNOT', '0.00 GNOT'])
+  // An earmark fund (release 5 or 6) adds its earmark and general-fund rooms after the three shared limits.
+  await expect(check.locator('.spend-limits dd:not(.spend-meter), .spend-earmark-split dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT', '0.00 GNOT', '0.00 GNOT'])
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Fund #1' }).click()
-  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription('Active · Fund #3')
+  await expect(picker.getByRole('button', { name: 'Open grants', exact: true })).toHaveAccessibleDescription(`Active · Fund #${SHOWCASES.grants.program}`)
+  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription(`Active · Fund #${SHOWCASES.live.program}`)
   await picker.getByRole('button', { name: 'Live showcase', exact: true }).click()
-  await expect(page).toHaveURL('/treasury/check?program=3&release=5')
+  await expect(page).toHaveURL(`/treasury/check?program=${SHOWCASES.live.program}&release=${SHOWCASES.live.release}`)
 })
 
 test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {
@@ -454,7 +455,7 @@ test('a v3 sponsor can preview units, fill a policy preset and batch the three s
   const create = page.getByRole('dialog', { name: 'Create a fund' })
   await create.getByLabel('Emergency reserve (GNOT)', { exact: true }).fill('0.5')
   await create.getByLabel('Takes requests for (blocks)', { exact: true }).fill('300000')
-  await expect(create.getByText('~8.7 days at ~2.5s/block', { exact: true })).toBeVisible()
+  await expect(create.getByText('~12.8 days at ~3.7s/block', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Add a team', exact: true }).click()

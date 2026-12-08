@@ -7,6 +7,7 @@ import { canSubmitShortcut } from '../components/treasury/activity'
 import { stakeStatus } from '../components/treasury/earmarks'
 import { actorRole, eventLabel, periodRemaining } from '../components/treasury/history'
 import { realms, type Bucket, type LanePolicy, type Program, type ProgramRoles, type Stake } from '../lib/budget'
+import { historyAmount } from '../lib/onyx-indexer'
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const requester = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -248,4 +249,55 @@ test('stakeStatus distinguishes active, redeemable, redeemed, waiting on holds, 
     stakeStatus(baseStake, { status: 'active' }, { ...grantsPolicy, pendingCapsETA: '500', earmark: emptyBucket('grants', '0', '0') }),
     { label: 'Nothing left', tone: 'muted' },
   )
+})
+
+test('open_grants event labels, committee reviewer actor roles, and deposit indexer amounts map real contract attributes', () => {
+  assert.equal(eventLabel({ type: 'GrantApplied', lane: 'grants' }), 'Grant application filed')
+  assert.equal(eventLabel({ type: 'GrantVote', lane: 'grants', decision: 'approved' }), 'Committee vote recorded')
+  assert.equal(eventLabel({ type: 'GrantDecided', lane: 'grants', decision: 'approved' }), 'Grant decided')
+  assert.equal(eventLabel({ type: 'GrantDeadlocked', lane: 'grants' }), 'Grant vote is stuck')
+  assert.equal(eventLabel({ type: 'GrantCanceled', lane: 'grants' }), 'Grant application canceled')
+
+  const v6 = realms('6')
+  const openGrantsPolicy: LanePolicy = {
+    lane: 'open',
+    path: v6.openGrants,
+    registered: true,
+    periodCap: '1000000',
+    itemCap: '250000',
+    used: '0',
+    earmark: emptyBucket('open', '400000'),
+  }
+  const v6Program: Program = {
+    ...program,
+    release: '6',
+    policies: { open: openGrantsPolicy },
+    policyList: [openGrantsPolicy],
+  }
+  const openRoles: ProgramRoles = {
+    open: {
+      kind: 'open_grants',
+      submitter: '',
+      reviewers: [reviewer1, reviewer2, sponsor],
+      quorum: 2,
+    },
+  }
+
+  assert.equal(actorRole({ type: 'GrantVote', lane: 'open', actor: reviewer1 }, v6Program, openRoles), 'Reviewer 1')
+  assert.equal(actorRole({ type: 'GrantVote', lane: 'open', actor: reviewer2 }, v6Program, openRoles), 'Reviewer 2')
+  // When the treasurer is also a committee reviewer, GrantVote still attributes their reviewer seat
+  assert.equal(actorRole({ type: 'GrantVote', lane: 'open', actor: sponsor }, v6Program, openRoles), 'Reviewer 3')
+  // Rotated-out reviewer who previously voted still gets a reviewer role label
+  assert.equal(actorRole({ type: 'GrantVote', lane: 'open', actor: petty }, v6Program, openRoles), 'Reviewer')
+  assert.equal(actorRole({ type: 'GrantApplied', lane: 'open', actor: requester }, v6Program, openRoles), 'Applicant')
+  assert.equal(actorRole({ type: 'ReviewerRotated', lane: 'open', actor: reviewer2 }, v6Program, openRoles), 'Reviewer 2')
+  assert.equal(actorRole({ type: 'GrantDecided', lane: 'open', actor: reviewer1 }, v6Program, openRoles), 'Reviewer 1')
+
+  // Indexer amount extraction covers DepositReturned's forwarded/redeemed attributes
+  assert.equal(historyAmount({ forwarded: '125000', redeemed: '100000' }), '125000')
+  assert.equal(historyAmount({ redeemed: '100000' }), '100000')
+  assert.equal(historyAmount({ amount: '50000', forwarded: '125000' }), '50000')
+  assert.equal(historyAmount({ refund: '75000' }), '75000')
+  assert.equal(historyAmount({ reserve_floor: '200000' }), '200000')
+  assert.equal(historyAmount({}), undefined)
 })

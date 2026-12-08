@@ -1067,6 +1067,10 @@ select.plan-input:disabled {
   color: var(--muted-foreground);
   font-size: 0.75rem;
 }
+.dash-team-note svg,
+.dash-team-setup svg {
+  flex: none;
+}
 .dash-team-setup {
   color: var(--warning);
 }
@@ -1615,9 +1619,14 @@ select.plan-input:disabled {
 }
 .earmark-donor-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
   margin-bottom: 0.75rem;
+}
+.earmark-donor-head .quiet-link {
+  white-space: nowrap;
 }
 .stake-row {
   display: grid;
@@ -1703,12 +1712,16 @@ select.plan-input:disabled {
   }
 }
 .spend-earmark-split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.65rem 1rem;
-  margin-top: 0.35rem;
-  padding-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin: 0.35rem 0 0;
+  padding: 0.75rem 0.6rem 0;
   border-top: 1px dashed var(--border);
+  font-size: 0.875rem;
+}
+.spend-earmark-split dt {
+  font-weight: 600;
 }
 .spend-earmark-split > div {
   display: grid;
@@ -1716,7 +1729,7 @@ select.plan-input:disabled {
 }
 .spend-earmark-split dd {
   margin: 0;
-  font-weight: 600;
+  font: 600 0.75rem/1.5 var(--font-mono);
 }
 @media (max-width: 760px) {
   .earmark-row {

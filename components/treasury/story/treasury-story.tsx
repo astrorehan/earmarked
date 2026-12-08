@@ -191,11 +191,12 @@ export function TreasuryStory({
             <h2 id="story-log-heading">Event log</h2>
             <small>
               {isRelease5
-                ? 'Every step runs on the Release 5 earmark & escalation rules in your browser.'
+                ? 'Every step runs on the releases 5–6 earmark & escalation rules in your browser.'
                 : 'Every step runs on the real fund rules in your browser.'}
             </small>
           </div>
-          <ol className="story-log-list" reversed>
+          {/* The log scrolls, so it takes focus: keyboard users can scroll it with the arrow keys. */}
+          <ol className="story-log-list" reversed tabIndex={0} aria-labelledby="story-log-heading">
             {visibleLog.map((entry) => {
               const isCurrent = entry.index === clampedStepIndex
               const isBlocked = Boolean(entry.refused || entry.kind === 'veto' || entry.kind === 'freeze')
@@ -250,10 +251,7 @@ export function TreasuryStory({
               aria-pressed={isRelease5}
               onClick={() => switchEdition('release5')}
             >
-              <span>
-                Release 5 · Earmarks
-                <em className="story-edition-badge">New</em>
-              </span>
+              <span>Releases 5–6 · Earmarks</span>
               <small>{release5Story.scenes.length} beats · 2 min</small>
             </button>
           </div>
@@ -327,7 +325,7 @@ export function TreasuryStory({
           </div>
 
           <div className="story-dots-row">
-            <span className="label-mono">{isRelease5 ? 'Release 5 beats' : 'Scenes'}</span>
+            <span className="label-mono">{isRelease5 ? 'R5–6 beats' : 'Scenes'}</span>
             <div className="story-dots" role="group" aria-label="Jump to scene">
               {scenes.map((scene) => (
                 <button
@@ -336,7 +334,7 @@ export function TreasuryStory({
                   className="story-dot"
                   aria-label={
                     isRelease5
-                      ? `Release 5 beat ${scene.index + 1}: ${scene.title}`
+                      ? `Releases 5–6 beat ${scene.index + 1}: ${scene.title}`
                       : `Scene ${scene.index + 1}: ${scene.title}`
                   }
                   aria-current={currentSceneIndex === scene.index ? 'step' : undefined}
@@ -357,9 +355,9 @@ export function TreasuryStory({
                   onClick={() => switchEdition('release5')}
                 >
                   <span className="story-chapter-main">
-                    <span className="story-chapter-num r5-chapter-pill">R5</span>
+                    <span className="story-chapter-num r5-chapter-pill">R5–6</span>
                     <span>
-                      <strong>Release 5 · Earmarks &amp; escalation</strong>
+                      <strong>Releases 5–6 · Earmarks &amp; escalation</strong>
                       <small className="r5-chapter-sub">
                         Donor earmarks, partial approval, anti-splitting, freeze &amp; AI agent
                       </small>

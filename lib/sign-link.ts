@@ -1,5 +1,6 @@
 import { isBankDenom } from './assets'
-import { isPolicyLane, isPositiveInt64, realms, SITE_URL, type Release } from './budget'
+import { hasOpenFunding, isNonNegativeInt64, isPolicyLane, isPositiveInt64, realms, SITE_URL, type Release } from './budget'
+import { validateRefundAddress } from './deposit'
 import { isAddress, type Call } from './wallet'
 
 export { SITE_URL }
@@ -16,10 +17,10 @@ export { SITE_URL }
 export const SIGN_PATH = '/sign'
 
 /** Only releases whose signatures match the table below. */
-export const SIGN_RELEASES = ['5'] as const satisfies readonly Release[]
+export const SIGN_RELEASES = ['5', '6'] as const satisfies readonly Release[]
 export type SignRelease = (typeof SIGN_RELEASES)[number]
 
-export const SIGN_REALMS = ['treasury', 'maintenance', 'reimbursements', 'optimistic', 'escalation'] as const
+export const SIGN_REALMS = ['treasury', 'maintenance', 'reimbursements', 'optimistic', 'escalation', 'deposit', 'openGrants'] as const
 export type SignRealm = (typeof SIGN_REALMS)[number]
 
 /**
@@ -35,12 +36,15 @@ export type SignMethod = {
   group: SignGroup
   /** The call attaches coins (a bank deposit). */
   send?: true
+  /** Earliest release that exposes this method. */
+  minRelease?: '6'
 }
 
 const submit = ['programID', 'lane', 'recipient', 'amount', 'holdBlocks', 'proofDigest', 'memo'] as const
 const item = ['programID', 'lane', 'itemID'] as const
 const vote = ['programID', 'lane', 'itemID', 'evidence', 'approve'] as const
 const partial = ['programID', 'lane', 'itemID', 'evidence', 'amount', 'reason'] as const
+const depositParams = ['programID', 'earmark', 'refundTo'] as const
 
 export const SIGNABLE_METHODS: Record<SignRealm, Record<string, SignMethod>> = {
   treasury: {
@@ -55,6 +59,7 @@ export const SIGNABLE_METHODS: Record<SignRealm, Record<string, SignMethod>> = {
     ExecuteUnfreezeLane: { params: ['programID', 'lane'], group: 'governance' },
     ExecuteAddPolicy: { params: ['programID', 'lane'], group: 'governance' },
     FreezeLane: { params: ['programID', 'lane'], group: 'governance' },
+    RegisterFromRegistry: { params: ['regKey'], group: 'governance', minRelease: '6' },
   },
   maintenance: {
     SubmitMilestone: { params: submit, group: 'request' },
@@ -81,6 +86,21 @@ export const SIGNABLE_METHODS: Record<SignRealm, Record<string, SignMethod>> = {
     Cancel: { params: item, group: 'request' },
     ResolveDeadlock: { params: item, group: 'keeper' },
     ExecuteLimits: { params: ['programID', 'lane'], group: 'governance' },
+  },
+  deposit: {
+    Sweep: { params: depositParams, group: 'keeper', minRelease: '6' },
+    Return: { params: depositParams, group: 'keeper', minRelease: '6' },
+    Rescue: { params: [...depositParams, 'denom'], group: 'keeper', minRelease: '6' },
+  },
+  openGrants: {
+    Configure: { params: ['programID', 'lane', 'reviewersCSV', 'quorum', 'maxOpen', 'maxHoldBlocks'], group: 'governance', minRelease: '6' },
+    Apply: { params: ['programID', 'lane', 'amount', 'holdBlocks', 'proofDigest', 'memo'], group: 'request', minRelease: '6' },
+    Approve: { params: ['programID', 'lane', 'itemID', 'evidence'], group: 'review', minRelease: '6' },
+    ApprovePartial: { params: partial, group: 'review', minRelease: '6' },
+    Reject: { params: ['programID', 'lane', 'itemID', 'evidence', 'reason'], group: 'review', minRelease: '6' },
+    ResolveDeadlock: { params: item, group: 'keeper', minRelease: '6' },
+    CancelApplication: { params: item, group: 'request', minRelease: '6' },
+    RotateReviewer: { params: ['programID', 'lane', 'index', 'newReviewer'], group: 'governance', minRelease: '6' },
   },
 }
 
@@ -109,7 +129,7 @@ function isSignRealm(value: string | null): value is SignRealm {
   return (SIGN_REALMS as readonly string[]).includes(value ?? '')
 }
 
-function realmPath(release: SignRelease, realm: SignRealm): string {
+function realmPath(release: SignRelease, realm: SignRealm): string | undefined {
   return realms(release)[realm]
 }
 
@@ -135,7 +155,17 @@ function checkValue(name: string, value: string, release: SignRelease, method: s
     case 'itemID':
     case 'amount':
     case 'holdBlocks':
+    case 'maxHoldBlocks':
       if (!isPositiveInt64(value)) throw new Error(`${name} must be a positive whole number.`)
+      return
+    case 'quorum':
+      if (!isPositiveInt64(value) || BigInt(value) > 7n) throw new Error('quorum must be a whole number from 1 to 7.')
+      return
+    case 'maxOpen':
+      if (!isPositiveInt64(value) || BigInt(value) > 50n) throw new Error('maxOpen must be a whole number from 1 to 50.')
+      return
+    case 'index':
+      if (!isNonNegativeInt64(value) || BigInt(value) > 6n) throw new Error('index must be a reviewer seat from 0 to 6.')
       return
     case 'lane':
       if (!isPolicyLane(value, release)) throw new Error('lane must be a team name.')
@@ -144,7 +174,30 @@ function checkValue(name: string, value: string, release: SignRelease, method: s
       if (value !== '' && !isPolicyLane(value, release)) throw new Error('earmark must be a team name, or empty for the general fund.')
       return
     case 'recipient':
-      if (!isAddress(value)) throw new Error('recipient must be a g1 address.')
+    case 'newReviewer':
+      if (!isAddress(value)) throw new Error(`${name} must be a g1 address.`)
+      return
+    case 'refundTo': {
+      const err = hasOpenFunding(release) ? validateRefundAddress(value, release) : (!isAddress(value) ? 'refundTo must be a g1 address.' : undefined)
+      if (err) throw new Error(err)
+      return
+    }
+    case 'reviewersCSV': {
+      const list = value.split(',').map((entry) => entry.trim())
+      if (list.length < 1 || list.length > 7 || !list.every(isAddress) || new Set(list).size !== list.length) {
+        throw new Error('reviewersCSV must be 1 to 7 distinct g1 addresses separated by commas.')
+      }
+      return
+    }
+    case 'denom':
+      if (!isBankDenom(value) || value.startsWith('grc20:')) {
+        throw new Error('denom must be a native bank coin denomination.')
+      }
+      return
+    case 'regKey':
+      if (!value || value.length > 256 || !/^[a-zA-Z0-9_./:-]+$/.test(value) || !value.includes('.')) {
+        throw new Error('regKey must be a grc20reg token key, like gno.land/r/gnoland/wugnot.wugnot.')
+      }
       return
     case 'proofDigest':
     case 'evidence':
@@ -181,6 +234,7 @@ export function buildSignUrl(call: Call, options: { signer?: string; base?: stri
   if (!realm) return undefined
   const method = Object.hasOwn(SIGNABLE_METHODS[realm], call.method) ? SIGNABLE_METHODS[realm][call.method] : undefined
   if (!method || method.params.length !== call.args.length) return undefined
+  if (method.minRelease === '6' && !hasOpenFunding(release)) return undefined
   if (Boolean(method.send) !== (call.amount !== undefined)) return undefined
 
   const params = new URLSearchParams({ release, realm, func: call.method })
@@ -203,9 +257,13 @@ export function parseSignParams(params: URLSearchParams): SignRequest {
   }
   const realm = params.get('realm')
   if (!isSignRealm(realm)) throw new Error('This link does not name an Earmarked realm.')
+  const resolvedRealm = realmPath(release, realm)
+  if (!resolvedRealm) throw new Error(`Realm ${realm} is not available on release ${release}.`)
   const func = params.get('func') ?? ''
   const method = Object.hasOwn(SIGNABLE_METHODS[realm], func) ? SIGNABLE_METHODS[realm][func] : undefined
-  if (!method) throw new Error(`${func || 'This action'} cannot be signed from a link. Open the fund in Earmarked instead.`)
+  if (!method || (method.minRelease === '6' && !hasOpenFunding(release))) {
+    throw new Error(`${func || 'This action'} cannot be signed from a link. Open the fund in Earmarked instead.`)
+  }
 
   for (const key of new Set(params.keys())) {
     if (params.getAll(key).length > 1) throw new Error(`The link repeats ${key}.`)
@@ -219,6 +277,13 @@ export function parseSignParams(params: URLSearchParams): SignRequest {
     checkValue(name, value, release, func)
     values[name] = value
   }
+  if (realm === 'openGrants' && func === 'Configure') {
+    const reviewerCount = values.reviewersCSV.split(',').length
+    const quorum = Number(values.quorum)
+    if (quorum < 1 || quorum > reviewerCount) {
+      throw new Error(`quorum must be between 1 and the reviewer count (${reviewerCount}).`)
+    }
+  }
 
   const sendValue = params.get('send')
   if (method.send && sendValue === null) throw new Error(`${func} needs a deposit amount (send).`)
@@ -229,12 +294,12 @@ export function parseSignParams(params: URLSearchParams): SignRequest {
   if (signerValue !== null && !isAddress(signerValue)) throw new Error('signer must be a g1 address.')
 
   const call: Call = {
-    realm: realmPath(release, realm),
+    realm: resolvedRealm,
     method: func,
     args: method.params.map((name) => values[name]),
     ...(send && { amount: send.amount, denom: send.denom }),
     release,
-    program: values.programID,
+    ...(values.programID !== undefined && { program: values.programID }),
   }
   return { call, realm, method, values, ...(signerValue !== null && { signer: signerValue }) }
 }
@@ -302,6 +367,28 @@ export function describeSignRequest(
       return `Cancel ${request}.`
     case 'ExecuteLimits':
       return `Apply the queued approval limits for ${team} in ${fund}.`
+    case 'RegisterFromRegistry':
+      return `Register grc20reg token “${values.regKey}” in the release ${call.release} treasury.`
+    case 'Sweep':
+      return `Sweep waiting coins into ${bucket(values.earmark)} of ${fund}, or back to ${values.refundTo} if it no longer takes deposits.`
+    case 'Return':
+      return `Return the deposit address's pro-rata share from ${bucket(values.earmark)} of ${fund} to ${values.refundTo}.`
+    case 'Rescue':
+      return `Rescue ${values.denom} from the deposit address for ${bucket(values.earmark)} of ${fund} to ${values.refundTo}.`
+    case 'Configure':
+      return `Configure open grants committee for ${team} in ${fund} (quorum ${values.quorum}, max ${values.maxOpen} open).`
+    case 'Apply':
+      return `Apply to ${team} of ${fund} for ${amount(values.amount)} with a ${values.holdBlocks}-block review window.${note('Memo', values.memo)}`
+    case 'Approve':
+      return `Approve grant application #${values.itemID} in ${team} of ${fund}.`
+    case 'ApprovePartial':
+      return `Approve ${amount(values.amount)} of grant application #${values.itemID} in ${team} of ${fund}.${note('Reason', values.reason)}`
+    case 'Reject':
+      return `Reject grant application #${values.itemID} in ${team} of ${fund}.${note('Reason', values.reason)}`
+    case 'CancelApplication':
+      return `Cancel grant application #${values.itemID} in ${team} of ${fund}.`
+    case 'RotateReviewer':
+      return `Replace reviewer ${Number(values.index) + 1} (seat index ${values.index}) in ${team} of ${fund} with ${values.newReviewer}.`
     default:
       return `Call ${call.method} on ${call.realm}.`
   }

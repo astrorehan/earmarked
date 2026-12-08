@@ -346,6 +346,10 @@
   justify-content: space-between;
   text-align: left;
 }
+/* The picker fits two shortcuts a row, so an odd one out takes the whole last row. */
+.showcase-shortcuts .button:last-child:nth-child(odd):not(:first-child) {
+  grid-column: 1 / -1;
+}
 .showcase-shortcuts .button > span {
   display: grid;
   gap: 0.15rem;
@@ -527,7 +531,8 @@
 .setup-step[aria-current='step'] .setup-marker,
 .setup-step[data-complete] .setup-marker {
   border-color: color-mix(in srgb, var(--success) 40%, var(--border));
-  background: color-mix(in srgb, var(--success) 15%, var(--card));
+  /* A light tint keeps the success-colored number at 4.5:1 or better. */
+  background: color-mix(in srgb, var(--success) 8%, var(--card));
   color: var(--success);
 }
 .advanced-settings summary,
@@ -1079,6 +1084,10 @@
   font-weight: 650;
   line-height: 1.25;
 }
+/* Warning text sits just under 4.5:1 on muted panels; a touch of ink fixes that in both themes. */
+.quorum-steps [data-vote='blocked'] .quorum-decision {
+  color: color-mix(in srgb, var(--warning) 80%, var(--foreground));
+}
 
 .sandbox {
   --emergency-ink: light-dark(#155981, #8fcee6);
@@ -1307,7 +1316,8 @@
 }
 .sandbox-handoff-roles button[aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--success) 45%, var(--border));
-  background: color-mix(in srgb, var(--success) 12%, var(--card));
+  /* A light tint keeps the success-colored label at 4.5:1 or better. */
+  background: color-mix(in srgb, var(--success) 8%, var(--card));
   color: var(--success);
 }
 .sandbox-work {

@@ -52,7 +52,7 @@ export function ProgramMeta() {
         {STATUS_LABELS[program.status]}
       </Status>
       {isOfficialFund(program.release, program.id)
-        ? <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Official showcase</span>
+        ? <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Earmarked showcase</span>
         : <Status tone="amber">Community fund</Status>}
       {program.pruned && <Status>Records cleared</Status>}
       {sponsorRealm && <Status>DAO treasurer</Status>}
@@ -163,6 +163,7 @@ export function closedBudgetNote(program: Program) {
 }
 
 export function TeamCard({ team, workspace, href }: { team: Team; workspace: Workspace; href: string }) {
+  const { roles } = useTreasury()
   const { program, activity, height } = workspace
   const unit = programAssetUnit(program)
   const { policy, open, cap, used, share } = teamBudget(program, team)
@@ -170,6 +171,8 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
   const page = activity[team.lane]
   const pending = page?.items.filter((item) => item.status === 'reserved').length ?? 0
   const capLabel = `${formatReadableNumber(cap, unit)} ${readableUnit(unit)}`
+  const committee = team.kind === 'open_grants' ? roles[team.lane] : undefined
+  const openAppsCount = committee?.openApplications?.length ?? pending
   return (
     <Link href={href} className="dash-team-card" data-lane={team.kind} data-tile={policyTile(team.lane, team.kind).color}>
       <span className="dash-team-head">
@@ -197,10 +200,20 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
                 : <span className="muted">Nothing pending</span>}
             </span>
           </span>
+          {committee && (
+            <span className="dash-team-note">
+              <Icon name="users" size={14} /> {committee.quorum ?? 1} of {committee.reviewers.length} reviewers
+              {committee.maxOpen !== undefined && ` · ${openAppsCount}/${committee.maxOpen} open`}
+              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks)} window`}
+            </span>
+          )}
           {policy.earmark && (
             <span className="dash-team-note">
-              <Icon name="wallet" size={14} /> Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
-              {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+              <Icon name="wallet" size={14} />
+              <span>
+                Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
+                {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+              </span>
             </span>
           )}
           {policy.canBreachFloor && <span className="dash-team-note"><Icon name="shield" size={14} /> May use the emergency reserve</span>}
@@ -215,10 +228,20 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
             <span className="dash-team-note"><Icon name="lock" size={14} /> {closedBudgetNote(program)}</span>
             {pending > 0 && <Status tone="violet">{pending}{page?.next != null ? '+' : ''} pending</Status>}
           </span>
+          {committee && (
+            <span className="dash-team-note">
+              <Icon name="users" size={14} /> {committee.quorum ?? 1} of {committee.reviewers.length} reviewers
+              {committee.maxOpen !== undefined && ` · ${openAppsCount}/${committee.maxOpen} open`}
+              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks)} window`}
+            </span>
+          )}
           {policy.earmark && (
             <span className="dash-team-note">
-              <Icon name="wallet" size={14} /> Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
-              {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+              <Icon name="wallet" size={14} />
+              <span>
+                Earmarked free: <span className="mono">{formatReadableAmount(policy.earmark.balance.available, unit)}</span>
+                {' · '}{policy.earmark.donors} {policy.earmark.donors === 1 ? 'donor' : 'donors'}
+              </span>
             </span>
           )}
         </>

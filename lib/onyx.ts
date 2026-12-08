@@ -2,6 +2,7 @@ import { isTokenAsset } from './assets'
 import {
   findPolicy,
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
   isNonNegativeInt64,
   isLane,
@@ -15,11 +16,14 @@ import {
   type ActivityPage,
   type Bucket,
   type Claim,
+  type DepositState,
+  type DepositView,
   type Directory,
   type DonorEntry,
   type DonorListPage,
   type DonorReceipt,
   type DynamicRelease,
+  type EarmarkRelease,
   type ItemDetails,
   type ItemFilter,
   type ItemStatus,
@@ -27,6 +31,7 @@ import {
   type LanePolicy,
   type Ledger,
   type MultiAssetRelease,
+  type OpenRelease,
   type CapBasis,
   type PendingPolicy,
   type PeriodReport,
@@ -193,10 +198,10 @@ function bucket(value: Value): Bucket {
   }
 }
 
-function pendingPolicy(value: Value): PendingPolicy {
+function pendingPolicy(value: Value, release: EarmarkRelease = '5'): PendingPolicy {
   const [lane, path, periodCap, itemCap, canBreachFloor, eta] = fields(value, 6)
   return {
-    lane: policyLane(lane, '5'),
+    lane: policyLane(lane, release),
     path: string(path),
     periodCap: number(periodCap),
     itemCap: number(itemCap),
@@ -237,11 +242,11 @@ function v4Policy(value: Value): LanePolicy {
   }
 }
 
-function v5Policy(value: Value): LanePolicy {
+function v5Policy(value: Value, release: EarmarkRelease = '5'): LanePolicy {
   const [lane, path, address, periodCap, itemCap, canBreachFloor, registered, used,
     pendingPeriodCap, pendingItemCap, pendingCapsETA, frozen, pendingUnfreezeETA, retired, earmark] = fields(value, 15)
   return {
-    lane: policyLane(lane, '5'),
+    lane: policyLane(lane, release),
     path: string(path),
     address: string(address),
     periodCap: number(periodCap),
@@ -339,17 +344,17 @@ function v4Program(value: Value): Program & { policyList: LanePolicy[]; currentH
   }
 }
 
-function v5Program(value: Value): Program & { policyList: LanePolicy[]; currentHeight: string } {
+function v5Program(value: Value, release: EarmarkRelease = '5'): Program & { policyList: LanePolicy[]; currentHeight: string } {
   const [id, title, sponsor, pendingSponsor, status, asset, assetSymbol, assetDecimals,
     reserveFloor, govDelay, pendingFloor, pendingFloorETA, currentHeight, startHeight,
     issueEndHeight, issueClosedHeight, issueBlocks, periodBlocks, maxHoldBlocks,
     currentPeriod, closedHeight, closedPeriod, pruned, activeReservations, balance, policies,
     general, pendingPolicies, unpaidClaims] = fields(value, 29)
-  const policyList = sliceValues(policies).map(v5Policy)
+  const policyList = sliceValues(policies).map((entry) => v5Policy(entry, release))
   const nextSponsor = string(pendingSponsor)
   return {
     id: number(id),
-    release: '5',
+    release,
     title: string(title),
     sponsor: string(sponsor),
     ...(nextSponsor && { pendingSponsor: nextSponsor }),
@@ -377,7 +382,7 @@ function v5Program(value: Value): Program & { policyList: LanePolicy[]; currentH
     policies: Object.fromEntries(policyList.map((rule) => [rule.lane, rule])),
     policyList,
     general: bucket(general),
-    pendingPolicies: sliceValues(pendingPolicies).map(pendingPolicy),
+    pendingPolicies: sliceValues(pendingPolicies).map((entry) => pendingPolicy(entry, release)),
     unpaidClaims: number(unpaidClaims),
   }
 }
@@ -388,8 +393,8 @@ function program(value: Value, release: Release): Program {
     const { currentHeight: _, ...summary } = v4Program(value)
     return summary
   }
-  if (release === '5') {
-    const { currentHeight: _, ...summary } = v5Program(value)
+  if (hasEarmarks(release)) {
+    const { currentHeight: _, ...summary } = v5Program(value, release)
     return summary
   }
   const [
@@ -423,7 +428,7 @@ function program(value: Value, release: Release): Program {
 }
 
 function reservation(value: Value, release: Release): Reservation {
-  if (release === '5') {
+  if (hasEarmarks(release)) {
     const [
       id, lane, recipient, amount, status, period, deadline, memo, canExpire, paid,
       requested, fromEarmark, fromGeneral, note,
@@ -520,7 +525,7 @@ function activityPage(value: Value, offset: number, release: Release): ActivityP
 
 export async function getWorkspace(release: Release, id: string): Promise<Workspace> {
   const treasury = realms(release).treasury
-  if (release === '5') {
+  if (hasEarmarks(release)) {
     const [summary, reservations] = await evaluate(
       treasury,
       `func() (ProgramView, [][]ReservationView) {
@@ -532,13 +537,13 @@ export async function getWorkspace(release: Release, id: string): Promise<Worksp
         return program, pages
       }()`,
     )
-    const { currentHeight, ...decoded } = v5Program(summary)
+    const { currentHeight, ...decoded } = v5Program(summary, release)
     const pages = sliceValues(reservations)
     const activity: Record<PolicyLane, ActivityPage> = Object.fromEntries(decoded.policyList.map(({ lane }, index) => [
       lane, activityPage(pages[index], 0, release),
     ]))
-    const optimisticLanes = decoded.policyList.filter((policy) => policy.path === realms('5').optimistic)
-    await addChallengeEnds(id, optimisticLanes.flatMap(({ lane }) => activity[lane]?.items ?? []))
+    const optimisticLanes = decoded.policyList.filter((policy) => policy.path === realms(release).optimistic)
+    await addChallengeEnds(release, id, optimisticLanes.flatMap(({ lane }) => activity[lane]?.items ?? []))
     return {
       height: isPositiveInt64(currentHeight) ? currentHeight : '0',
       program: decoded,
@@ -678,9 +683,9 @@ const filters = {
  * optimistic realm. Reads it for every open item in one query that cannot panic: items on lanes of another
  * kind, or unknown items, read 0 and stay unmarked. A failed read leaves every item unmarked.
  */
-async function addChallengeEnds(id: string, items: Reservation[]) {
+async function addChallengeEnds(release: EarmarkRelease, id: string, items: Reservation[]) {
   const open = items.filter((item) => item.status === 'reserved' && !item.canExpire)
-  const optimistic = realms('5').optimistic
+  const optimistic = realms(release).optimistic
   if (open.length === 0 || !optimistic) return
   try {
     const keys = open.map((item) => JSON.stringify(`${id}/${item.lane}`)).join(', ')
@@ -715,7 +720,7 @@ export async function getActivity(
   address?: string,
 ): Promise<ActivityPage> {
   const page = await readActivity(release, id, lane, offset, filter, address)
-  if (release === '5') await addChallengeEnds(id, page.items)
+  if (hasEarmarks(release)) await addChallengeEnds(release, id, page.items)
   return page
 }
 
@@ -825,6 +830,16 @@ async function collectReviewPage(
 export async function getProgram(release: Release, id: string) {
   const [summary] = await evaluate(realms(release).treasury, `GetProgram(${id})`)
   return program(summary, release)
+}
+
+/** GetProgram plus the block height the read ran at, or '0' when the release does not report one. */
+export async function getProgramAtHeight(release: Release, id: string): Promise<{ program: Program; height: string }> {
+  const [summary] = await evaluate(realms(release).treasury, `GetProgram(${id})`)
+  if (release === '4' || hasEarmarks(release)) {
+    const { currentHeight, ...decoded } = release === '4' ? v4Program(summary) : v5Program(summary, release)
+    return { program: decoded, height: isPositiveInt64(currentHeight) ? currentHeight : '0' }
+  }
+  return { program: program(summary, release), height: '0' }
 }
 
 export async function getLatestProgram(release: Release) {
@@ -938,7 +953,7 @@ export async function getSpendCheck(
   // One evaluation returns the verdict with the balance and period it used, so a top-up or
   // period rollover between separate reads cannot pair a verdict with different state.
   // v3's SpendCheck has no Available field, so it reads the same ledger from GetProgram.
-  if (release === '5') {
+  if (hasEarmarks(release)) {
     const { values, height } = await evaluateWithHeight(realms(release).treasury, 13, (source) =>
       `func() (bool, int64, int64, int64, int64, string, int64, int64, int64, int64, int64, int64, int64, int64) {
         c := CheckSpend(${id}, "${lane}", ${amount})
@@ -1004,8 +1019,8 @@ export async function getSpendCheck(
 
 export const DONOR_PAGE_SIZE = 10
 
-export async function getDonor(id: string, donor: string): Promise<DonorReceipt> {
-  const [result] = await evaluate(realms('5').treasury, `GetDonor(${id}, address(${JSON.stringify(donor)}))`)
+export async function getDonor(id: string, donor: string, release: EarmarkRelease = '5'): Promise<DonorReceipt> {
+  const [result] = await evaluate(realms(release).treasury, `GetDonor(${id}, address(${JSON.stringify(donor)}))`)
   const [address, stakes] = fields(result, 2)
   return {
     donor: string(address),
@@ -1013,9 +1028,9 @@ export async function getDonor(id: string, donor: string): Promise<DonorReceipt>
   }
 }
 
-export async function getDonors(id: string, earmark: string, offset: number): Promise<DonorListPage> {
+export async function getDonors(id: string, earmark: string, offset: number, release: EarmarkRelease = '5'): Promise<DonorListPage> {
   const [result] = await evaluate(
-    realms('5').treasury,
+    realms(release).treasury,
     `ListDonors(${id}, ${JSON.stringify(earmark)}, ${offset}, ${DONOR_PAGE_SIZE + 1})`,
   )
   const rows = sliceValues(result)
@@ -1026,17 +1041,94 @@ export async function getDonors(id: string, earmark: string, offset: number): Pr
   }
 }
 
-export async function getExposure(id: string, lane: PolicyLane, recipient: string): Promise<{ exposure: string }> {
-  const policy = findPolicy(await getProgram('5', id), lane)
+export async function getExposure(id: string, lane: PolicyLane, recipient: string, release: EarmarkRelease = '5'): Promise<{ exposure: string }> {
+  const policy = findPolicy(await getProgram(release, id), lane)
   if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
   if (!policy.registered) throw new OnyxError('This policy is still awaiting setup.', 404)
-  const kind = await dynamicPolicyKind('5', policy.path, lane)
+  const kind = await dynamicPolicyKind(release, policy.path, lane)
   if (kind !== 'escalation') throw new OnyxError('Exposure only applies to escalation policies.', 400)
   const [value] = await evaluate(
     policy.path,
     `GetExposure(${id}, ${JSON.stringify(lane)}, address(${JSON.stringify(recipient)}))`,
   )
   return { exposure: number(value) }
+}
+
+const DEPOSIT_STATES = new Set<DepositState>(['fund', 'wait', 'refund'])
+
+function depositView(value: Value): DepositView {
+  const [address, subpath, asset, waiting, stateValue, reason, contributed, redeemed, redeemable] = fields(value, 9)
+  const state = string(stateValue) as DepositState
+  if (!DEPOSIT_STATES.has(state)) throw new OnyxError('Onyx returned an unexpected deposit state.')
+  return {
+    address: string(address),
+    subpath: string(subpath),
+    asset: string(asset),
+    waiting: number(waiting),
+    state,
+    reason: string(reason),
+    contributed: number(contributed),
+    redeemed: number(redeemed),
+    redeemable: boolean(redeemable),
+  }
+}
+
+export async function getDeposit(
+  id: string,
+  earmark: string,
+  refundTo: string,
+  release: OpenRelease = '6',
+): Promise<DepositView> {
+  const [result] = await evaluate(
+    realms(release).deposit,
+    `GetDeposit(${id}, ${JSON.stringify(earmark)}, address(${JSON.stringify(refundTo)}))`,
+  )
+  return depositView(result)
+}
+
+export async function getDepositAddressOnChain(
+  id: string,
+  earmark: string,
+  refundTo: string,
+  release: OpenRelease = '6',
+): Promise<string> {
+  const [result] = await evaluate(
+    realms(release).deposit,
+    `DepositAddress(${id}, ${JSON.stringify(earmark)}, address(${JSON.stringify(refundTo)}))`,
+  )
+  return string(result)
+}
+
+export async function getOpenApplications(
+  id: string,
+  lane: PolicyLane,
+  release: OpenRelease = '6',
+): Promise<string[]> {
+  const policy = findPolicy(await getProgram(release, id), lane)
+  if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
+  if (!policy.registered) throw new OnyxError('This policy is still awaiting setup.', 404)
+  const kind = await dynamicPolicyKind(release, policy.path, lane)
+  if (kind !== 'open_grants') throw new OnyxError('Open applications only apply to open grants teams.', 400)
+  const [result] = await evaluate(policy.path, `OpenApplications(${id}, ${JSON.stringify(lane)})`)
+  return sliceValues(result).map((value) => number(value))
+}
+
+export async function getOpenApplicationOf(
+  id: string,
+  lane: PolicyLane,
+  applicant: string,
+  release: OpenRelease = '6',
+): Promise<string> {
+  const policy = findPolicy(await getProgram(release, id), lane)
+  if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
+  if (!policy.registered) throw new OnyxError('This policy is still awaiting setup.', 404)
+  const kind = await dynamicPolicyKind(release, policy.path, lane)
+  if (kind !== 'open_grants') throw new OnyxError('Open applications only apply to open grants teams.', 400)
+  const [result] = await evaluate(
+    policy.path,
+    `OpenApplicationOf(${id}, ${JSON.stringify(lane)}, address(${JSON.stringify(applicant)}))`,
+  )
+  return number(result)
 }
 
 export async function getWalletBalance(address: string) {
@@ -1272,7 +1364,7 @@ async function readLegacyPolicyRoles(path: string, id: string, lane: Lane): Prom
 }
 
 type ManagedPolicyKind = Exclude<PolicyKind, 'custom'>
-const dynamicPolicyFunctions: Record<DynamicRelease, Partial<Record<ManagedPolicyKind, [string, number][]>>> = {
+export const dynamicPolicyFunctions = {
   '3': {
     maintenance: [
       ['Configure', 7], ['SubmitMilestone', 7], ['Vote', 5], ['CancelMilestone', 3],
@@ -1320,6 +1412,15 @@ const dynamicPolicyFunctions: Record<DynamicRelease, Partial<Record<ManagedPolic
       ['GetRoles', 2], ['GetLimits', 2], ['GetRequest', 3], ['GetExposure', 3],
     ],
   },
+} as Record<DynamicRelease, Partial<Record<ManagedPolicyKind, [string, number][]>>>
+// Release 6 keeps every release 5 policy interface and adds open_grants/v6.
+dynamicPolicyFunctions['6'] = {
+  ...dynamicPolicyFunctions['5'],
+  open_grants: [
+    ['Configure', 7], ['Apply', 7], ['Approve', 5], ['ApprovePartial', 7], ['Reject', 6],
+    ['ResolveDeadlock', 4], ['CancelApplication', 4], ['RotateReviewer', 5], ['PruneClosed', 3],
+    ['GetCommittee', 2], ['GetApplication', 3], ['OpenApplications', 2], ['OpenApplicationOf', 3],
+  ],
 }
 
 async function dynamicPolicyKind(release: DynamicRelease, path: string, lane: PolicyLane): Promise<PolicyKind> {
@@ -1334,7 +1435,7 @@ async function dynamicPolicyKind(release: DynamicRelease, path: string, lane: Po
   }) ?? 'custom'
 }
 
-function roleViewSpec(release: DynamicRelease, kind: Exclude<ManagedPolicyKind, 'escalation'>) {
+function roleViewSpec(release: DynamicRelease, kind: Exclude<ManagedPolicyKind, 'escalation' | 'open_grants'>) {
   if (kind === 'maintenance' && hasMultiAsset(release)) {
     return {
       method: 'GetRoles',
@@ -1376,6 +1477,25 @@ function arrayStrings(value: Value, length: number) {
 async function readDynamicPolicyRoles(
   release: DynamicRelease, path: string, id: string, lane: PolicyLane, kind: ManagedPolicyKind,
 ): Promise<PolicyDetails> {
+  if (kind === 'open_grants') {
+    const committeeShape = 'struct { Lane string; Reviewers []address; Quorum int; MaxOpen int; MaxHoldBlocks int64 }'
+    const callArgs = `${id}, ${JSON.stringify(lane)}`
+    const [committeeData, openAppsData] = await evaluate(path, `func() (${committeeShape}, []int64) {
+      c := GetCommittee(${callArgs})
+      return ${committeeShape}{c.Lane, c.Reviewers, c.Quorum, c.MaxOpen, c.MaxHoldBlocks}, OpenApplications(${callArgs})
+    }()`)
+    const [configuredLane, reviewers, quorum, maxOpen, maxHoldBlocks] = fields(committeeData, 5)
+    if (policyLane(configuredLane, release) !== lane) throw new OnyxError('Onyx returned an unexpected policy lane.')
+    return {
+      kind,
+      submitter: '',
+      reviewers: sliceValues(reviewers).map(string),
+      quorum: Number(number(quorum, '32')),
+      maxOpen: Number(number(maxOpen, '32')),
+      maxHoldBlocks: number(maxHoldBlocks),
+      openApplications: openAppsData !== undefined ? sliceValues(openAppsData).map((value) => number(value)) : [],
+    }
+  }
   if (kind === 'escalation') {
     const rolesShape = 'struct { Lane string; Requester address; PettyApprover address; FinanceOfficer address; Reviewers []address; Quorum int }'
     const limitsShape = 'struct { PettyLimit int64; StandardLimit int64; PendingPetty int64; PendingStandard int64; PendingETA int64 }'
@@ -1460,6 +1580,7 @@ const dynamicItemViews: Record<ManagedPolicyKind, string> = {
   reimbursements: 'GetExpense',
   optimistic: 'GetProposal',
   escalation: 'GetRequest',
+  open_grants: 'GetApplication',
 }
 
 async function readDynamicItemDetails(
@@ -1522,6 +1643,21 @@ async function readDynamicItemDetails(
   }
   const [result] = await evaluate(path, `${method}(${callArgs})`)
   if (hasMultiAsset(release)) {
+    if (kind === 'open_grants') {
+      const [pruned, evidence, applicant, votes, voters, amounts, reasons, entry] = fields(result, 8)
+      if (boolean(pruned)) throw new OnyxError('This application was pruned after the program closed.', 404)
+      const applicantAddress = string(applicant)
+      return {
+        evidence: string(evidence),
+        applicant: applicantAddress,
+        ...(applicantAddress && { submittedBy: applicantAddress }),
+        votes: sliceValues(votes).map(string),
+        voters: sliceValues(voters).map(string),
+        amounts: sliceValues(amounts).map((value) => number(value)),
+        reasons: sliceValues(reasons).map(string),
+        reservation: reservation(entry, release),
+      }
+    }
     if (kind === 'optimistic') {
       const [pruned, evidence, challengeEnd, vetoedBy, vetoReason, settled, entry] = fields(result, 7)
       if (boolean(pruned)) throw new OnyxError('This proposal was pruned after the program closed.', 404)
@@ -1546,7 +1682,7 @@ async function readDynamicItemDetails(
       }
     }
     const entries = result?.V?.Fields
-    if (!entries || (release === '5' ? entries.length !== 7 : (entries.length !== 4 && entries.length !== 5))) {
+    if (!entries || (hasEarmarks(release) ? entries.length !== 7 : (entries.length !== 4 && entries.length !== 5))) {
       throw new OnyxError('Onyx returned an unexpected record.')
     }
     const [pruned, evidence, decision, entry, submittedBy, approvedAmount, reason] = entries
@@ -1618,7 +1754,7 @@ async function getDynamicReviewQueue(
   }
   const index = (roles.guardians ?? roles.reviewers).indexOf(address)
   if (index < 0) return { items: [], next: null }
-  const checksSubmitter = (release === '5' && kind === 'reimbursements') ||
+  const checksSubmitter = (hasEarmarks(release) && kind === 'reimbursements') ||
     (release === '4' && kind === 'reimbursements' && path === realms('4').reimbursements.replace('/v4', '/v5'))
 
   return collectReviewPage(release, id, lane, offset, kind === 'optimistic' ? undefined : address, async (items) => {

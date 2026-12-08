@@ -7,10 +7,14 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { fundProgram, redeemStake, type Action } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
+  explorerPath,
   formatAmount,
+  hasEarmarks,
+  hasOpenFunding,
   isExitWindowOpen,
   policyInfo,
   programPolicies,
+  realms,
   shortenAddress,
   type Bucket,
   type DonorListPage,
@@ -23,6 +27,7 @@ import {
   type Workspace,
 } from '@/lib/budget'
 import { isAddress } from '@/lib/wallet'
+import { DepositAddressesPanel } from './deposit-addresses'
 import { Address } from './dialog'
 import { useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
@@ -48,7 +53,7 @@ export function PolicyTags({
   status?: ProgramStatus
   release?: Release
 }) {
-  const exitOpen = release === '5' && isExitWindowOpen(policy, status)
+  const exitOpen = hasEarmarks(release) && isExitWindowOpen(policy, status)
   const capsReady = Boolean(exitOpen && height !== '0' && BigInt(height) >= BigInt(policy.pendingCapsETA!))
   const unfreezeQueued = Boolean(policy.frozen && policy.pendingUnfreezeETA && policy.pendingUnfreezeETA !== '0')
   if (!policy.frozen && !policy.retired && !exitOpen) return null
@@ -84,7 +89,7 @@ export function EarmarksPanel({
   onAction: (action: Action) => void
 }) {
   const { program, height } = workspace
-  if (program.release !== '5' || !program.general) return null
+  if (!hasEarmarks(program.release) || !program.general) return null
   const unit = programAssetUnit(program)
   const policies = programPolicies(program)
   const active = program.status === 'active'
@@ -101,9 +106,16 @@ export function EarmarksPanel({
     <section className="dashboard-panel" aria-labelledby="earmarks-title">
       <div className="dashboard-heading">
         <h2 id="earmarks-title">Earmarks</h2>
-        <Link href={href('/treasury/members', { by: 'donors' })} className="quiet-link fx-arrow">
-          Donor receipts <Icon name="arrow" size={15} />
-        </Link>
+        <div className="earmark-actions">
+          {hasOpenFunding(program.release) && (
+            <Link href={`${href('/treasury/members', { by: 'donors' })}#deposit-addresses`} className="quiet-link fx-arrow">
+              Deposit addresses <Icon name="arrow" size={15} />
+            </Link>
+          )}
+          <Link href={href('/treasury/members', { by: 'donors' })} className="quiet-link fx-arrow">
+            Donor receipts <Icon name="arrow" size={15} />
+          </Link>
+        </div>
       </div>
       <p className="dash-hint muted">
         Money earmarked for a team can only be spent by that team. Unspent money goes back pro rata to the people who gave it.
@@ -177,7 +189,7 @@ export function TeamEarmarkSummary({
   href: (path?: string, extra?: Record<string, string>) => string
   onAction: (action: Action) => void
 }) {
-  if (program.release !== '5' || !policy.earmark) return null
+  if (!hasEarmarks(program.release) || !policy.earmark) return null
   const unit = programAssetUnit(program)
   const earmark = policy.earmark
   const general = program.general
@@ -293,9 +305,9 @@ export function DonorReceiptPanel({
   compact?: boolean
 }) {
   const [copied, setCopied] = useState(false)
-  const valid = program.release === '5' && isAddress(donorAddress)
+  const valid = hasEarmarks(program.release) && isAddress(donorAddress)
   const { data, loading, error } = useTreasuryRead<DonorReceipt>(
-    valid ? `view=donor&release=5&program=${program.id}&address=${donorAddress}` : null,
+    valid ? `view=donor&release=${program.release}&program=${program.id}&address=${donorAddress}` : null,
     revision,
   )
   if (!valid) return null
@@ -303,7 +315,7 @@ export function DonorReceiptPanel({
   const isOwner = Boolean(signer && signer === donorAddress)
   const sharePath = `/treasury/members?${new URLSearchParams({
     program: program.id,
-    release: '5',
+    release: program.release,
     by: 'donors',
     donor: donorAddress,
   })}`
@@ -332,6 +344,16 @@ export function DonorReceiptPanel({
         <div className="earmark-donor-head">
           <Address address={donorAddress} copyLabel="Copy donor address" short />
           {isOwner && <span className="dash-yours">You</span>}
+          {hasOpenFunding(program.release) && (
+            <a
+              className="quiet-link"
+              href={explorerPath(realms(program.release).treasury, `${program.id}/donor/${donorAddress}`)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Donor page on Onyx <Icon name="external" size={14} />
+            </a>
+          )}
         </div>
       )}
       {loading && !data && <Skeleton label="Reading contributions…" />}
@@ -370,7 +392,8 @@ export function DonorReceiptPanel({
                   </div>
                   <div>
                     <dt>Estimated payout</dt>
-                    <dd><CoinAmount value={stake.estimate} unit={unit} /></dd>
+                    {/* The chain estimates only what Redeem pays now, which is 0 until the bucket opens for refunds. */}
+                    <dd>{status.label === 'Active' ? <span className="muted">Set at close</span> : <CoinAmount value={stake.estimate} unit={unit} />}</dd>
                   </div>
                   <div>
                     <dt>Redeemed</dt>
@@ -431,8 +454,8 @@ export function DonorDirectoryPanel({
   const offset = pages.at(-1)!
   const unit = programAssetUnit(program)
   const { data, loading, error } = useTreasuryRead<DonorListPage>(
-    program.release === '5'
-      ? `view=donors&release=5&program=${program.id}&earmark=${encodeURIComponent(earmark)}&offset=${offset}`
+    hasEarmarks(program.release)
+      ? `view=donors&release=${program.release}&program=${program.id}&earmark=${encodeURIComponent(earmark)}&offset=${offset}`
       : null,
     revision,
   )
@@ -470,6 +493,16 @@ export function DonorDirectoryPanel({
 
   return (
     <div className="dash-stack">
+      {hasOpenFunding(program.release) && (
+        <DepositAddressesPanel
+          program={program}
+          teams={teams}
+          signer={signer}
+          revision={revision}
+          onAction={onAction}
+        />
+      )}
+
       <section className="dashboard-panel" aria-labelledby="donor-lookup-title">
         <div className="dashboard-heading">
           <h2 id="donor-lookup-title">Look up a donor receipt</h2>

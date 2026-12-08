@@ -31,21 +31,25 @@ export function realmNamespace(release: Release): string {
 export const PACKAGE_NAMESPACE = packageNamespace('4')
 export const REALM_NAMESPACE = realmNamespace('4')
 
-/** Release 5 namespaces under the new earmarked deployer. */
+/** Release 5 and 6 namespaces under the earmarked deployer. */
 export const PACKAGE_NAMESPACE_V5 = packageNamespace('5')
 export const REALM_NAMESPACE_V5 = realmNamespace('5')
+export const PACKAGE_NAMESPACE_V6 = packageNamespace('6')
+export const REALM_NAMESPACE_V6 = realmNamespace('6')
 
 export const V3 = realms('3')
 export const V4 = realms('4')
 export const V5 = realms('5')
+export const V6 = realms('6')
 export const V4_REIMBURSEMENTS_V5 = `${REALM_NAMESPACE}/reimbursements/v5`
 export const BUDGET_V3 = `${PACKAGE_NAMESPACE}/budget/v3`
 export const BUDGET_V4 = `${PACKAGE_NAMESPACE_V5}/budget/v4`
 
-/** The deployed source snapshots, matched file by file with `vm/qfile` on 3 December 2026. */
+/** The deployed source snapshots, matched file by file with `vm/qfile` on 3 December 2026 (v3, v4) and pinned for v5. */
 export const SNAPSHOTS = {
   v3: '689b283921a6b97e5ecd91707ed7fa0cb568e794',
   v4: '7e8e96a4e430602140463dcac8311dc4d2efa899',
+  v5: '10b6968f163b8ab71c4b3b2bb07610c9202da6fe',
 } as const
 
 export const snapshotURL = (commit: string) => `${REPO_URL}/tree/${commit}`
@@ -57,7 +61,51 @@ export type RecordedTx = { block: string; hash: string }
 /** A link to the raw Onyx receipt, labelled with its block. */
 export const txLink = (tx: RecordedTx) => `[${tx.block}](${transactionLink(tx.hash)})`
 
-/** The release 5 contract suite as deployed on Onyx on 7 December 2026 (blocks 1,670,512 to 1,670,597). */
+/** The release 6 contract suite as deployed on Onyx on 7 December 2026 (blocks 1,690,052 to 1,693,399, reusing Budget v4). */
+export const V6_PACKAGES: { name: string; path: string; kind: string; deploy: RecordedTx }[] = [
+  {
+    name: 'Budget v4', path: BUDGET_V4, kind: 'Pure package',
+    deploy: { block: '1,670,512', hash: 'c2085b7c572c28361c5e7e8e567d8bf7789d39075bc4374cc823a54d5a715c55' },
+  },
+  {
+    name: 'Treasury v6', path: V6.treasury, kind: 'Realm',
+    deploy: { block: '1,690,052', hash: 'cdc8777567ef709804685ff906ff116e12ac0cb8dfafbecea7403bc3dc5c4153' },
+  },
+  {
+    name: 'Maintenance v6', path: V6.maintenance, kind: 'Policy realm',
+    deploy: { block: '1,690,065', hash: '4e7e37af7d09ba58a3c0604f47b0d9d5471cbd6377a081c913155c980d952efe' },
+  },
+  {
+    name: 'Reimbursements v6', path: V6.reimbursements, kind: 'Policy realm',
+    deploy: { block: '1,690,078', hash: '96cebb53d8ac62c399d4e9e59c061a8c3e3a1904b0a35a0ca78af12eba117eea' },
+  },
+  {
+    name: 'Optimistic v6', path: V6.optimistic, kind: 'Policy realm',
+    deploy: { block: '1,690,092', hash: 'b7ca6187e5bdc89ba7347b96a1601d53dd63df4992e9fa3d779fbcd764f55f5e' },
+  },
+  {
+    name: 'Escalation v6', path: V6.escalation, kind: 'Policy realm',
+    deploy: { block: '1,690,104', hash: 'a59a90441836720acd2188dfb0c1bc6299bd4fb9b369bbbc6ebeec50e6d5d286' },
+  },
+  {
+    name: 'Deposit v6', path: V6.deposit, kind: 'Helper realm',
+    deploy: { block: '1,690,116', hash: '6eadf19aed081a88504e8be5ef176430835604698886eafa6b68060aebe0ed8e' },
+  },
+  {
+    name: 'Open Grants v6', path: V6.openGrants, kind: 'Policy realm',
+    deploy: { block: '1,693,399', hash: 'aef25c7580d4c74de39d6dc825df257d8f2744d3f069d3738cec410ce173d077' },
+  },
+  {
+    name: 'Custom Policy v6', path: `${REALM_NAMESPACE_V6}/custom_policy/v6`, kind: 'Example realm',
+    deploy: { block: '1,690,260', hash: 'a32d5d3fb4f67c860764b6bb2767f9cdb5752ff2ad8c402c955df39f9f852811' },
+  },
+  {
+    name: 'DAO Sponsor v6', path: `${REALM_NAMESPACE_V6}/dao_sponsor/v6`, kind: 'Example realm',
+    deploy: { block: '1,690,270', hash: '9efe17d77f3a50221fa15d06c59049efa43c714eeec66bc4a42effc1a08ef0d2' },
+  },
+]
+
+/** The release 5 contract suite as deployed on Onyx on 7 December 2026 (blocks 1,670,512 to 1,670,597, kept as fallback). */
 export const V5_PACKAGES: { name: string; path: string; kind: string; deploy: RecordedTx }[] = [
   {
     name: 'Budget v4', path: BUDGET_V4, kind: 'Pure package',
@@ -225,6 +273,66 @@ export const RECORDED = {
     { block: '1,685,653', hash: '001256c564af37fdaa9de77f614bbde54b3f7e4920d2547b59c2decd8416e8e0' },
   ],
   v5LiveAgentOpen: { block: '1,685,684', hash: '05524fc3822992163a1c350ca4aa407c1ac2ca910bff3e532e0cc2bc989d0d63' },
+  // Release 6 Fund #1 (settled earmark showcase, with deposit address send → sweep → return).
+  v6DecidePartial: [
+    { block: '1,693,028', hash: 'bad14416d2a8a740da87a195658aa7b6d46f221088f922b977d25381111034e4' },
+    { block: '1,693,030', hash: 'a33389bb9a9668f75b97214fe80ccbd3d8dce99a4897c2d0da9ab468e4aff7eb' },
+    { block: '1,693,032', hash: '635ee3a1763012b8357b330a6aac24eecec671b1eed7664ac2eaa0723162b245' },
+  ],
+  v6EscalationTier3: [
+    { block: '1,693,038', hash: '2933cc21bdb95dcbb0d3459120029598086951083dfa8d11141996da33593dce' },
+    { block: '1,693,039', hash: '383f92f4dce6b5143e185e6c154c28fb7b8f3e11cf884f65a870be7f5a091845' },
+    { block: '1,693,042', hash: 'bad45ed4cade2e24c3bec9d65be86f7ef8f6e50236cf4f58f2efa4a773ae6946' },
+    { block: '1,693,044', hash: 'c876f7da6618a535246d11f1497d08035a32070f9892ade2e15815f06e09b4e2' },
+  ],
+  v6FreezeUnfreeze: [
+    { block: '1,693,048', hash: '921eb8376142f5f376fdd0179d54a7156bdc4fecac9030546d6a229059ed5036' },
+    { block: '1,693,050', hash: '7ee1ffc10e646c49b2af7da8b7579f76169cbf39921a1e09406b1e2b9afb3ee6' },
+    { block: '1,693,057', hash: '5c0f3eaeeec20a512246602c9ba276ba86c57062a3cdf4abddd874a1e873fb99' },
+  ],
+  v6DepositSweep: [
+    { block: '1,693,058', hash: '7eb4ab19b8e4ce7905e0fef307b81768e350bb9ad1a4614501e3f063f9072319' },
+    { block: '1,693,059', hash: 'c1c08a3a7525732cc5de76541d07244f91ff72531f459798c1b8dd564b46b762' },
+  ],
+  v6DepositReturn: { block: '1,693,062', hash: '27894bcbfec9c50b9b91c18b9f1eb49b8d17a144120ec5ed7dc7de4db6281ef7' },
+  v6Redeem: [
+    { block: '1,693,060', hash: 'b1442897a70a07e98881c81d36453c05c7b2d7c0622a35855a1f910390d2e5fb' },
+    { block: '1,693,061', hash: '5ed2f2d7d750c0bf9cfa68169134d7cd40dfc90b423b4efdfd60b651b327dd02' },
+    { block: '1,693,062', hash: '27894bcbfec9c50b9b91c18b9f1eb49b8d17a144120ec5ed7dc7de4db6281ef7' },
+    { block: '1,693,063', hash: '67ed1716fe5f1d3c0072fe81eed34e5d75d22ab0d45eb49e476d357aa4e7f936' },
+    { block: '1,693,064', hash: '720c90b26221d27b6ee8593d17665f18e89e36e73519aa1ec8c5588ca590b395' },
+  ],
+  // Release 6 Fund #3 (live showcase for judging, with the AI agent team and session-key proposal #4).
+  v6AgentSettled: [
+    { block: '1,693,178', hash: '2f7c68366f6cf13a04dc284561e0b6a9609adfa0d9ab62885fbc5ae25ce2533f' },
+    { block: '1,693,211', hash: '7ce090be9933d0ff294f0560f3b4cb15e1144658f4c0b00f445a32e4abfd369a' },
+    { block: '1,693,212', hash: '0074195e1c4852a4e8bfa1d76fde149cef26716ef3e6eb983c5cfaa467ce5999' },
+  ],
+  v6AgentVetoed: [
+    { block: '1,693,179', hash: '7134b911eebea0faa3da4c67517cbef200989b9b7371239a6af581fb597298e8' },
+    { block: '1,693,180', hash: '816411388a0785409a9aec1ee19c0881d8afa86312999e5fdc6a28229d5eee2f' },
+  ],
+  v6AgentOpen: { block: '1,693,240', hash: '44e493a1448e91edc9032f93a2e9518ae20e12edaec15cdcb42c49e5770b415c' },
+  v6AgentSession: [
+    { block: '1,693,242', hash: 'dc0a6bed6d48ebec5c2d019dc43682de4eda56f24cfe2981d503577338865824' },
+    { block: '1,693,244', hash: 'f06b5f843f18ccca7fe7a454f9afd457fc022773402efb62b3a0df14f9a5ea44' },
+  ],
+  // Release 6 Fund #4 (Gnome Tavern Open Micro-Grants Pool).
+  v6GrantsDeposit: [
+    { block: '1,693,420', hash: '98d753248a5eb40743c00e4c2fd8dcbfdcec8fe9e0689f07de9f981b56de106b' },
+    { block: '1,693,421', hash: '12250ca1e3505ac9f3e484a7b3c7b2effe2282a0b9346a5c10f48efa1e311de0' },
+  ],
+  v6GrantsPartial: [
+    { block: '1,693,423', hash: '0eda0ef8f925ae62066f42268fb2b9a118031674e5ac52347733e347a85d963c' },
+    { block: '1,693,424', hash: '26a055fd8e958c7be1db59bf1adcde51e5173a797d96ca77abea9270e7820a2c' },
+    { block: '1,693,425', hash: '865a11e92a03aca8d58f24db3f126893a2cf96419754c28ed2d619818d9f1996' },
+    { block: '1,693,426', hash: 'c150feb8d7806ae5806ce1b66c0d267c44f7be618b2165b316e807da68842836' },
+  ],
+  v6GrantsTooling: [
+    { block: '1,693,428', hash: '75095ffb8af08df3a5a81293216adf184239c0fbc573fc2d4723f4140107ddf3' },
+    { block: '1,693,429', hash: 'bc0c05c3cdb66e24a2245722bef3d3535d0414fca7f60ecdf8d500e91f3d2e86' },
+    { block: '1,693,431', hash: '9a64f2c2fabf2c48d730c09b7443d65bb0c8a6d43559735a452679e34897ecd4' },
+  ],
 } satisfies Record<string, RecordedTx | RecordedTx[]>
 
 /** Read-only spending checks rendered by the v4 Treasury realm itself, at `:program/check/<lane>/<amount>`. */
@@ -233,13 +341,22 @@ export const LIVE_CHECKS = {
   emergency: explorerPath(V4.treasury, '1/check/emergency/150000'),
 }
 
-/** Read-only spending checks rendered by the live v5 Treasury realm on Program C (Fund #3). */
+/** Read-only spending checks rendered by the fallback v5 Treasury realm on Program C (Fund #3). */
 export const LIVE_CHECKS_V5 = {
   earmarkedElsewhere: explorerPath(V5.treasury, '3/check/maintenance/300000'),
   reserveFloor: explorerPath(V5.treasury, '3/check/maintenance/150000'),
   reimbursementsPass: explorerPath(V5.treasury, '3/check/reimbursements/300000'),
   emergencyPass: explorerPath(V5.treasury, '3/check/emergency/150000'),
   agentItemCap: explorerPath(V5.treasury, '3/check/agent/80000'),
+}
+
+/** Read-only spending checks rendered by the live v6 Treasury realm on Fund #3. */
+export const LIVE_CHECKS_V6 = {
+  earmarkedElsewhere: explorerPath(V6.treasury, '3/check/maintenance/300000'),
+  reserveFloor: explorerPath(V6.treasury, '3/check/maintenance/150000'),
+  reimbursementsPass: explorerPath(V6.treasury, '3/check/reimbursements/300000'),
+  emergencyPass: explorerPath(V6.treasury, '3/check/emergency/150000'),
+  agentItemCap: explorerPath(V6.treasury, '3/check/agent/80000'),
 }
 
 export const LEDGERS = {
@@ -254,6 +371,17 @@ export const LEDGERS = {
   v5Program2Agent: explorerPath(V5.optimistic, '2/agent'),
   v5Program3: explorerPath(V5.treasury, '3'),
   v5Program3Agent: explorerPath(V5.optimistic, '3/agent'),
+  v6Directory: explorerPath(V6.treasury),
+  v6Program1: explorerPath(V6.treasury, '1'),
+  v6Program1Deposit: explorerPath(V6.deposit, '1/emergency/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program2: explorerPath(V6.treasury, '2'),
+  v6Program3: explorerPath(V6.treasury, '3'),
+  v6Program3Agent: explorerPath(V6.optimistic, '3/agent'),
+  v6Program3Donor: explorerPath(V6.treasury, '3/donor/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program4: explorerPath(V6.treasury, '4'),
+  v6Program4Docs: explorerPath(V6.openGrants, '4/docs'),
+  v6Program4Tooling: explorerPath(V6.openGrants, '4/tooling'),
+  v6Program4Deposit: explorerPath(V6.deposit, '4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
 }
 
 export const NETWORK = { chain: CHAIN_ID, rpc: `${RPC_URL}:443`, explorer: EXPLORER_URL }

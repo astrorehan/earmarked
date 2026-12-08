@@ -102,7 +102,7 @@ export function FinalCta() {
             <h2 className="text-title">Open the live fund.</h2>
             <p>
               See {LIVE_PROGRAM.teams} teams, their earmarks and the reserve floor on Onyx, no wallet needed.
-              Connect Adena to start a fund with your own teams.
+              Connect Adena to start a fund with your own teams, or connect an AI agent via MCP.
             </p>
             <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button fx-shine fx-arrow">
               Open live Fund #{LIVE_PROGRAM.id} <Icon name="arrow" />

@@ -92,7 +92,21 @@ test('release 5 storyline conserves every bucket at every step and matches all s
     assertEarmarkConserved(step.state)
     assert.doesNotMatch(step.caption, /\bugnot\b/i)
     assert.doesNotMatch(step.caption, /\bblock\s*\d/i)
+    assert.doesNotMatch(step.caption, /Dana Darurat/i)
+    assert.doesNotMatch(step.ruleNote, /Dana Darurat/i)
+    assert.doesNotMatch(step.caption, /\bRelease 5\b/)
+    assert.doesNotMatch(step.logTitle, /\bRelease 5\b/)
+    assert.doesNotMatch(step.ruleNote, /\bRelease 5\b/)
   }
+
+  // Opening and completion copy reflect releases 5–6 without treating release 5 as newest.
+  assert.match(story.steps[0].ruleNote, /Since release 5.*reserve floor/)
+  const closeStep = story.steps.find((step) => step.kind === 'close')
+  assert.ok(closeStep, 'expected close step')
+  assert.match(closeStep.ruleNote, /since release 5 each bucket is refunded pro rata/)
+  const finalStep = story.steps.at(-1)!
+  assert.match(finalStep.caption, /^Releases 5–6 earmarks run complete:/)
+  assert.equal(finalStep.logTitle, 'Releases 5–6 earmarks walkthrough complete')
 
   // Beat 2: Maintenance 700k refused with earmarked_elsewhere (500k general room, 0 earmark room, 300k elsewhere).
   const beat2 = story.steps.find((step) => step.sceneIndex === 1 && step.refused)

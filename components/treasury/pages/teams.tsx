@@ -19,6 +19,7 @@ import {
   formatAmount,
   formatBlocksDuration,
   hasDynamicLanes,
+  hasEarmarks,
   MAX_POLICIES,
   policyApprovers,
   policyInfo,
@@ -38,7 +39,7 @@ export function TeamsPage() {
   const pending = program?.pendingPolicies ?? []
   const canAdd = Boolean(sponsor && program && hasDynamicLanes(program.release) &&
     program.status === 'draft' && teams.length < MAX_POLICIES)
-  const canQueueAdd = Boolean(sponsor && program && program.release === '5' &&
+  const canQueueAdd = Boolean(sponsor && program && hasEarmarks(program.release) &&
     program.status === 'active' && (teams.length + pending.length) < MAX_POLICIES)
   return (
     <ProgramPage
@@ -122,6 +123,13 @@ export function TeamsPage() {
 }
 
 function memberRows(team: Team, details: PolicyDetails) {
+  if (team.kind === 'open_grants') {
+    return details.reviewers.map((reviewer, index) => ({
+      role: `Reviewer ${index + 1}`,
+      address: reviewer,
+      note: 'Votes to approve in full or in part, or reject applications',
+    }))
+  }
   const rows: { role: string; address: string; note?: string }[] = [
     { role: 'Requester', address: details.submitter, note: `Asks for money, one ${team.item.toLowerCase()} at a time` },
   ]
@@ -155,15 +163,19 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
       ? { title: 'Finance approves', note: 'Once, and never pays themselves' }
       : team.kind === 'escalation'
         ? { title: '3-tier matrix', note: 'Tier set by period exposure' }
-        : team.kind === 'optimistic'
-          ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
-          : { title: 'The rule decides', note: team.rule }
+        : team.kind === 'open_grants'
+          ? { title: `${details.quorum ?? 1} of ${details.reviewers.length} review`, note: 'Approve full/partial or reject; no self-review' }
+          : team.kind === 'optimistic'
+            ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
+            : { title: 'The rule decides', note: team.rule }
   return (
     <ol className="team-path" aria-label="How a request moves through this team">
       <li>
-        <People addresses={[details.submitter]} size={30} />
-        <strong>Asks</strong>
-        <small>The requester files it</small>
+        {team.kind === 'open_grants'
+          ? <span className="team-path-payee" aria-hidden><Icon name="globe" size={16} /></span>
+          : <People addresses={[details.submitter]} size={30} />}
+        <strong>{team.kind === 'open_grants' ? 'Anyone applies' : 'Asks'}</strong>
+        <small>{team.kind === 'open_grants' ? 'One open application per wallet' : 'The requester files it'}</small>
       </li>
       <li>
         <People addresses={approvers} size={30} />
@@ -173,7 +185,7 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
       <li>
         <span className="team-path-payee" aria-hidden><Icon name="wallet" size={16} /></span>
         <strong>Gets paid</strong>
-        <small>The payee collects</small>
+        <small>{team.kind === 'open_grants' ? 'The applicant collects' : 'The payee collects'}</small>
       </li>
     </ol>
   )
@@ -223,9 +235,11 @@ export function TeamMembers({ team }: { team: Team }) {
             ? 'The finance approver decides each expense once and can never be the one it pays.'
             : team.kind === 'escalation' && details.limits
               ? `Who approves depends on the payee's total this period: the petty approver for small amounts, the finance approver above that, and finance plus ${details.quorum ?? 2} of ${details.reviewers.length} reviewers for the largest. Nobody can approve a request that pays them.`
-              : team.kind === 'optimistic' && details.challengeBlocks
-                ? `Guardians have ${formatBlocksDuration(details.challengeBlocks)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
-                : team.rule}
+              : team.kind === 'open_grants'
+                ? `Anyone on Gno.land can apply (at most ${details.maxOpen ?? 10} open applications at once${details.openApplications ? `, ${details.openApplications.length} open now` : ''}${details.maxHoldBlocks ? `, review window up to ${formatBlocksDuration(details.maxHoldBlocks)}` : ''}). ${details.quorum ?? 1} of ${details.reviewers.length} reviewers decide; nobody can review their own application.`
+                : team.kind === 'optimistic' && details.challengeBlocks
+                  ? `Guardians have ${formatBlocksDuration(details.challengeBlocks)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
+                  : team.rule}
       </p>
     </>
   )
@@ -251,7 +265,7 @@ export function TeamPage({ lane }: { lane: string }) {
   const policyObj = program && team ? teamBudget(program, team).policy : undefined
   const active = program?.status === 'active'
   const submits = Boolean(
-    signer && program && team && details?.submitter === signer &&
+    program && team && (team.kind === 'open_grants' || (signer && details?.submitter === signer)) &&
     canTeamAcceptRequests(program, policyObj, team.kind),
   )
   return (
@@ -271,7 +285,7 @@ export function TeamPage({ lane }: { lane: string }) {
           </button>
           {submits && program && details && (
             <button type="button" className="button button-small" aria-haspopup="dialog" onClick={() => requestAction(submitItem(program, team.lane, details))}>
-              <Icon name="plus" size={16} /> New {team.item.toLowerCase()}
+              <Icon name="plus" size={16} /> {team.kind === 'open_grants' ? 'Apply for a grant' : `New ${team.item.toLowerCase()}`}
             </button>
           )}
         </>
@@ -330,7 +344,7 @@ export function TeamPage({ lane }: { lane: string }) {
                             : BigInt(policy.pendingCapsETA) > BigInt(current.height)
                               ? `can be applied in ${formatBlocksDuration((BigInt(policy.pendingCapsETA) - BigInt(current.height)).toString())}`
                               : 'ready to apply now'}
-                          {current.program.release === '5' && '. The team is paused until it is applied or canceled.'}
+                          {hasEarmarks(current.program.release) && '. The team is paused until it is applied or canceled.'}
                         </small>
                       </dd>
                     </div>

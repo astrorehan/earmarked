@@ -13,7 +13,6 @@ import {
   explorerPath,
   findPolicy,
   formatAmount,
-  formatBlocksDuration,
   formatGnot,
   isExitWindowOpen,
   parseGnotToUgnot,
@@ -45,7 +44,9 @@ import {
   type WalletAccount,
 } from '@/lib/wallet'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
+import { formatBlocksPreview, FUND_PRESETS, fundPresetValues, isCreateFundAction } from '@/lib/fund-presets'
 import { readTreasury, useTreasuryRead } from './read'
+import { DurationChips } from './duration-chips'
 import { EvidenceInput } from './evidence'
 import { Address, Dialog } from './dialog'
 import { EmptyState, Skeleton } from './states'
@@ -179,7 +180,7 @@ export function SelectProgramDialog({
                     : shortenAddress(program.sponsor)}
                 </small>
                 {isOfficialFund(program.release, program.id) && (
-                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Official showcase</span>
+                  <span className="showcase-badge"><Icon name="badgeCheck" size={14} /> Earmarked showcase</span>
                 )}
               </span>
               <span className="directory-balance">
@@ -280,6 +281,7 @@ export function SelectProgramDialog({
         {([
           { key: 'live', name: 'Live showcase', status: 'Active' },
           { key: 'settled', name: 'Settled showcase', status: 'Closed' },
+          { key: 'grants', name: 'Open grants', status: 'Active' },
         ] as const).map(({ key, name, status }) => (
           <button
             key={key}
@@ -427,11 +429,14 @@ export function ActionDialog({
   const [commandMessage, setCommandMessage] = useState('')
   const [commandError, setCommandError] = useState('')
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)
   const pending = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   const commandDetails = useRef<HTMLDetailsElement>(null)
   const fieldId = useId()
   const fields = action.fields ?? []
+  const isCreateFund = isCreateFundAction(action)
+  const activeFundPreset = isCreateFund ? FUND_PRESETS.find((preset) => preset.id === selectedPresetId) : undefined
   const advanced = fields.filter((field) => field.kind === 'realm')
   const token = action.tokenFunding
   const tokenQuery = token ? new URLSearchParams({
@@ -571,8 +576,53 @@ export function ActionDialog({
     const gnot = inGnot(field, (name) => fieldValues[name])
     let preview: string | undefined
     if (field.kind === 'amount' && unit === 'ugnot' && !gnot && isNonNegativeInt64(value)) preview = formatGnot(value)
-    if (field.kind === 'blocks' && isPositiveInt64(value)) preview = `${formatBlocksDuration(value)} at ~2.5s/block`
+    if (field.kind === 'blocks') preview = formatBlocksPreview(value, field.allowZero)
     const limit = (amount: string) => formatReadableAmount(amount, unit)
+
+    if (field.kind === 'blocks') {
+      return (
+        <div className="form-field" key={field.name}>
+          <label htmlFor={id} id={`${id}-label`} style={{ paddingLeft: '0.2rem' }}>{field.label}</label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <input
+              id={id}
+              aria-labelledby={`${id}-label`}
+              aria-describedby={preview ? `${id}-preview` : undefined}
+              name={field.name}
+              defaultValue={field.defaultValue}
+              required={!field.optional}
+              disabled={busy}
+              inputMode="numeric"
+              maxLength={fieldLengths[field.kind] ?? 19}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              style={{ flex: '1 1 8rem' }}
+            />
+            {preview && (
+              <small className="action-field-preview" id={`${id}-preview`} style={{ whiteSpace: 'nowrap' }}>
+                {preview}
+              </small>
+            )}
+          </div>
+          <DurationChips
+            field={field}
+            value={value}
+            disabled={busy}
+            onSelect={(blocks) => {
+              setSelectedPresetId(null)
+              fillFields({ [field.name]: blocks })
+            }}
+          />
+          {field.hint && <small className="muted">{field.hint}</small>}
+          {field.min && <small className="muted">Minimum {formatAmount(field.min)} {field.min === '1' ? 'block' : 'blocks'}</small>}
+          {field.max && <small className="muted">Maximum {formatAmount(field.max)} {field.max === '1' ? 'block' : 'blocks'}</small>}
+        </div>
+      )
+    }
+
+    const initialValue = fieldValues[field.name]
+      ?? (gnot && field.defaultValue && /^[0-9]+$/.test(field.defaultValue) ? gnotText(field.defaultValue) : field.defaultValue)
 
     return (
       <label className="form-field" key={`${field.name}:${gnot ? 'gnot' : 'raw'}`}>
@@ -581,23 +631,23 @@ export function ActionDialog({
           aria-labelledby={`${id}-label`}
           aria-describedby={preview ? `${id}-preview` : undefined}
           name={field.name}
-          defaultValue={gnot && field.defaultValue && /^[0-9]+$/.test(field.defaultValue) ? gnotText(field.defaultValue) : field.defaultValue}
+          defaultValue={initialValue}
           required={!field.optional}
           disabled={busy}
-          inputMode={gnot ? 'decimal' : field.kind === 'amount' || field.kind === 'blocks' || field.kind === 'id' ? 'numeric' : 'text'}
-          maxLength={fieldLengths[field.kind] ?? 19}
+          inputMode={gnot ? 'decimal' : field.kind === 'amount' || field.kind === 'id' ? 'numeric' : 'text'}
+          maxLength={field.maxBytes ?? fieldLengths[field.kind] ?? 19}
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
         {field.hint && <small className="muted">{field.hint}</small>}
-        {field.kind === 'text' && !field.hint && <small className="muted">Optional · {MAX_MEMO_BYTES} UTF-8 bytes</small>}
-        {field.kind === 'text' && field.hint && <small className="muted">Up to {MAX_MEMO_BYTES} UTF-8 bytes</small>}
-        {field.min && <small className="muted">Minimum {field.kind === 'amount' ? limit(field.min) : formatAmount(field.min)}{field.kind === 'blocks' && ' blocks'}</small>}
+        {field.kind === 'text' && !field.hint && <small className="muted">Optional · {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
+        {field.kind === 'text' && field.hint && <small className="muted">Up to {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
+        {field.min && <small className="muted">Minimum {field.kind === 'amount' ? limit(field.min) : formatAmount(field.min)}</small>}
         {field.max && (
           <small className="muted">
-            Maximum {field.kind === 'amount' ? limit(field.max) : <>{formatAmount(field.max)}{field.kind === 'blocks' ? ' blocks' : ''}</>}
+            Maximum {field.kind === 'amount' ? limit(field.max) : formatAmount(field.max)}
           </small>
         )}
       </label>
@@ -660,7 +710,15 @@ export function ActionDialog({
           )}
         </p>
       )}
-      <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={updateForm}>
+      <form
+        className="dialog-form"
+        ref={formRef}
+        onSubmit={submit}
+        onChange={() => {
+          setSelectedPresetId(null)
+          updateForm()
+        }}
+      >
         {action.communityTreasurer && action.communityTreasurer !== account.address && (
           <p className="community-note" role="note">
             <Icon name="alert" size={16} />
@@ -671,8 +729,52 @@ export function ActionDialog({
             </span>
           </p>
         )}
+        {isCreateFund && (
+          <div className="action-presets" role="group" aria-label="Fund presets">
+            <p className="label-mono" aria-hidden="true">Fund presets</p>
+            <div className="dialog-shortcuts">
+              {FUND_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="button button-small button-outline"
+                  aria-pressed={selectedPresetId === preset.id}
+                  disabled={busy}
+                  style={{
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    textAlign: 'left',
+                    gap: '0.15rem',
+                    height: 'auto',
+                    paddingBlock: '0.5rem',
+                  }}
+                  onClick={() => {
+                    setSelectedPresetId(preset.id)
+                    fillFields(fundPresetValues(preset, fields))
+                  }}
+                >
+                  <strong>{preset.label}</strong>
+                  <small className="muted" style={{ fontWeight: 400 }}>{preset.nextTeamsHint}</small>
+                </button>
+              ))}
+            </div>
+            {activeFundPreset && (
+              <p className="picker-note muted" role="status">
+                Applied {activeFundPreset.label}. {activeFundPreset.nextTeamsHint}
+              </p>
+            )}
+          </div>
+        )}
         {fields.some((field) => field.example) && (
-          <button type="button" className="quiet-link" onClick={useExample} disabled={busy}>
+          <button
+            type="button"
+            className="quiet-link"
+            onClick={() => {
+              setSelectedPresetId(null)
+              useExample()
+            }}
+            disabled={busy}
+          >
             {action.title === 'Create a fund'
               ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample settings' : 'Fill sample budgets and timing'
               : fields.length === 1 && fields[0].unit === 'ugnot' ? 'Use 1 test GNOT' : 'Fill sample amounts'}

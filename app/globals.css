@@ -1026,8 +1026,11 @@ button.policy-row:active {
   font: 0.75rem/1.5 var(--font-mono);
   overflow-wrap: anywhere;
 }
-.spend-limits .policy-meter {
+.spend-limits .spend-meter {
   flex-basis: 100%;
+}
+.spend-limits .policy-meter {
+  display: block;
 }
 .spend-share {
   display: flex;

@@ -68,11 +68,13 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const [copiedHash, setCopiedHash] = useState(false)
   const shouldReadWallet = useRef(false)
 
-  const workspaceQuery = `program=${encodeURIComponent(programID)}&release=${encodeURIComponent(release)}`
+  const workspaceQuery = programID
+    ? `program=${encodeURIComponent(programID)}&release=${encodeURIComponent(release)}`
+    : null
   const workspaceRead = useTreasuryRead<Workspace>(workspaceQuery, revision)
 
   const spendQuery =
-    needsSpendCheck && lane && values.amount
+    needsSpendCheck && programID && lane && values.amount
       ? new URLSearchParams({
           view: 'check',
           release,
@@ -180,16 +182,22 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const program = workspaceRead.data?.program
   const unit = signAmountUnit(request, program)
   const inGnot = unit === 'ugnot'
-  const fundHref = programURL(release, programID)
-  const fundLabel = program?.title ? `${program.title} (Fund #${programID})` : `Fund #${programID}`
+  const fundHref = programID ? programURL(release, programID) : '/treasury'
+  const fundLabel = program?.title
+    ? `${program.title} (Fund #${programID})`
+    : programID
+      ? `Fund #${programID}`
+      : 'Treasury'
 
   const policy = program && lane ? findPolicy(program, lane) : undefined
   const policyKind = lane
     ? policy
       ? knownPolicyKind(release, lane, policy.path)
-      : realm === 'treasury'
-        ? 'custom'
-        : realm
+      : realm === 'openGrants'
+        ? 'open_grants'
+        : realm === 'treasury' || realm === 'deposit'
+          ? 'custom'
+          : realm
     : undefined
   const teamTitle = lane
     ? policyInfo(lane, policyKind).title
@@ -388,15 +396,17 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         )}
 
         <dl className="sign-details">
-          <div className="sign-detail-row">
-            <dt>Fund</dt>
-            <dd className="sign-fund-cell">
-              <Link className="sign-inline-link" href={fundHref}>
-                {fundLabel}
-                <Icon name="arrow" size={14} />
-              </Link>
-            </dd>
-          </div>
+          {programID && (
+            <div className="sign-detail-row">
+              <dt>Fund</dt>
+              <dd className="sign-fund-cell">
+                <Link className="sign-inline-link" href={fundHref}>
+                  {fundLabel}
+                  <Icon name="arrow" size={14} />
+                </Link>
+              </dd>
+            </div>
+          )}
 
           <div className="sign-detail-row">
             <dt>Team &amp; function</dt>
@@ -413,7 +423,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
           {method.params.filter((name) => !SUMMARY_PARAMS.has(name)).map((name) => {
             const rawValue = values[name]
             const formatted = formatSignArgumentValue(name, rawValue, unit)
-            const isRequestLink = name === 'itemID' && Boolean(lane)
+            const isRequestLink = name === 'itemID' && Boolean(lane) && Boolean(programID)
             return (
               <div className="sign-detail-row" key={name}>
                 <dt>{signArgumentLabel(name)}</dt>

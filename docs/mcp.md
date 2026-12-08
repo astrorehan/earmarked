@@ -16,19 +16,19 @@ One shared tool registry powers two MCP transports:
 2. **Local stdio (reads + unsigned prepare tools + optional bounded signer):** `npm run mcp`
    - Runs locally over stdio (`tsx mcp/server.ts`).
    - Exposes the same read tools, `prepare_*` tools, prompts, and resources.
-   - Optionally exposes `sign_and_broadcast` when `EARMARKED_AGENT_KEY` is set.
+   - Optionally exposes `sign_and_broadcast` when `EARMARKED_AGENT_KEY` is set (and supports gnokey session keys via `EARMARKED_AGENT_MASTER`).
 
 ## Sign link flow
 
-In chat apps the assistant never holds keys. Every `prepare_*` tool that builds a transaction on release 5 returns:
+In chat apps the assistant never holds keys. Every `prepare_*` tool that builds a transaction on release 6 (or release 5) returns:
 
 - the target realm, method, and argument list;
 - a `gnokey maketx call` command and a gnoweb `$help` txlink URL;
-- a `signUrl` pointing to Earmarked's `/sign` page (for example, `https://earmarked.space/sign?release=5&realm=...&func=...`), plus one summary line telling the person to open it to review and sign with Adena. GRC20 deposits (`OpenToken` / `FundToken`) need a token approval first, so they come with the `gnokey` command and txlink but no `signUrl`.
+- a `signUrl` pointing to Earmarked's `/sign` page (for example, `https://earmarked.space/sign?release=6&realm=...&func=...`), plus one summary line telling the person to open it to review and sign with Adena. GRC20 deposits (`OpenToken` / `FundToken`) need a token approval first, so they come with the `gnokey` command and txlink but no `signUrl`.
 
 `prepare_evidence` builds no transaction: it hashes receipt text with a nonce into the `proofDigest` a request carries.
 
-The `/sign` page validates every parameter against release 5 Earmarked realms and rebuilds the human-readable summary directly from the call before Adena signs it.
+The `/sign` page validates every parameter against release 5 and 6 Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`, plus `deposit` and `openGrants` on release 6) and rebuilds the human-readable summary directly from the call before Adena signs it.
 
 Base URL order for `signUrl`:
 
@@ -80,67 +80,102 @@ To enable bounded local signing (`sign_and_broadcast`), point `EARMARKED_AGENT_K
 
 Optional environment variables:
 
+- `EARMARKED_AGENT_MASTER`: master key name or `g1` address when `EARMARKED_AGENT_KEY` is a gnokey session key; passes `-master <master>` to `gnokey`.
 - `EARMARKED_SITE_URL`: override the base URL used in `signUrl` links.
 - `EARMARKED_GNOKEY_BIN`: custom path to the `gnokey` binary (default: `gnokey`).
 - `EARMARKED_GNOKEY_HOME`: optional `-home` directory for `gnokey`.
 
 ### Run a keeper
 
-Keepers run the permissionless upkeep a fund needs. They matter more in release 5 because a ready limit change keeps its team paused until someone executes it.
+Keepers run the permissionless upkeep a fund needs. On releases 5 and 6, a ready limit change keeps its team paused until someone executes it.
 
-Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`):
+Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`). `--release` defaults to the current release (`6`):
 
 ```bash
 npm run keeper -- --fund 3
-npm run keeper -- --fund 3 --fund 2 --release 5 --broadcast --watch 60
+npm run keeper -- --fund 3 --fund 4 --release 6 --broadcast --watch 60
 ```
 
-It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve escalation deadlocks, execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
+It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve `maintenance`, `escalation`, and `open_grants` deadlocks, execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
 
-- **No key set:** prints a `/sign` link (release 5) or a gnoweb `$help` link (older releases) for each due duty.
-- **With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set** (plus optional `EARMARKED_GNOKEY_BIN` and `EARMARKED_GNOKEY_HOME`): simulates each call locally with `gnokey`. Setting the key without the password file stops the keeper at startup.
+- **No key set:** prints a `/sign` link (releases 5 and 6) or a gnoweb `$help` link (older releases) for each due duty.
+- **With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set** (plus optional `EARMARKED_AGENT_MASTER`, `EARMARKED_GNOKEY_BIN`, and `EARMARKED_GNOKEY_HOME`): simulates each call locally with `gnokey`. Setting the key without the password file stops the keeper at startup.
 - **With `--broadcast`:** broadcasts calls that pass simulation.
 - **With `--watch <seconds>`** (at least `10`): repeats every `N` seconds and skips calls it sent in the previous round while blocks catch up.
 
 ## Tools, prompts, and resources
 
-Every fund tool accepts an optional `release` parameter (`"1"`–`"5"`, defaulting to the app's `CURRENT_RELEASE`) and returns both a short plain-English summary and structured JSON. All token amounts are raw integer asset units (`1 GNOT = 1,000,000 ugnot`).
+Every fund tool accepts an optional `release` parameter (`"1"`–`"6"`, defaulting to the app's `CURRENT_RELEASE`, currently `"6"`) and returns both a short plain-English summary and structured JSON. All token amounts are raw integer asset units (`1 GNOT = 1,000,000 ugnot`).
 
 ### Read tools (remote HTTP and local stdio)
 
 | Tool | Purpose |
 | --- | --- |
 | `list_funds` | List funds newest first with status, sponsor, asset, and balances. |
-| `get_fund` | Read balances, teams with caps and usage, policy roles, pending governance, and (v5) general/earmark buckets and freeze/retire flags. |
+| `get_fund` | Read balances, teams with caps and usage, policy roles, pending governance, and (releases 5 and 6) general/earmark buckets and freeze/retire flags. |
 | `check_spend` | Check if a team can spend an amount: allowed, largest amount that fits, and binding limit (`item_cap`, `period_cap`, `reserve_floor`, `shared_balance`, `earmarked_elsewhere`, `lane_frozen`, `lane_retired`, `exit_window`). |
 | `list_requests` | List a team's requests with status or reviewer filters (`all`, `pending`, `review`, `expiring`, `claimable`, `mine`, `paid`, `closed`). |
-| `get_request` | Read one request's status, recipient, amount, deadline, memo, evidence commitment, and policy details (votes, challenge window, escalation tier and exposure, partial approval). |
+| `get_request` | Read one request's status, recipient, amount, deadline, memo, evidence commitment, and policy details (votes, challenge window, escalation tier and exposure, open grants applicant, partial approval). |
 | `get_activity` | Read recent indexed on-chain events for a fund, one page at a time (the summary gives the cursor for older events). Item events that name only the payee report that address as `recipient`. |
 | `verify_payout` | Decode a transaction hash into bank or GRC20 transfers, `Withdrawn`/`Redeemed` events, status, and block height. |
 | `verify_evidence` | Recompute the salted SHA-256 proof digest (`nonce \|\| file bytes`) and `shared-budget/v1` commitment and compare against on-chain state. Pass a receipt file as `fileBase64`, or the exact text given to `prepare_evidence` as `content`. |
-| `get_donor_receipt` | Release 5 only. Read a donor's general and earmarked stakes, pro-rata shares, estimates, and redemptions. |
+| `get_donor_receipt` | Releases 5 and 6. Read a donor's general and earmarked stakes, pro-rata shares, estimates, and redemptions. |
+| `get_deposit_address` | Release 6 only. Derive and inspect a plain-transfer deposit address (`fund`, optional `earmark`, `refundTo`) for a native-coin fund, with its waiting balance, sweep state, live stake, and `gnokey maketx send` command. |
 | `get_authority` | Explain what an address can and cannot do in a fund right now: roles per team, spend allowances, pending reviews, claimable payouts, redeemable refunds, and contract-enforced limits. |
-| `get_next_actions` | List what needs doing now with timing in blocks and prepared unsigned calls (`signUrl` on release 5). Without `address`, returns only due permissionless keeper duties and counts waiting on each role. |
+| `get_next_actions` | List what needs doing now with timing in blocks and prepared unsigned calls (`signUrl` on releases 5 and 6). Without `address`, returns only due permissionless keeper duties and counts waiting on each role. |
 
 ### Prepare tools (remote HTTP and local stdio; unsigned only)
 
-All `prepare_*` tools are non-destructive and never sign or broadcast. Before preparing, they read Onyx and refuse a call that would fail on-chain, with the reason and the next step: a request over a team's limits, a withdrawal of a claim that is not approved or already paid, a redeem from a bucket that is not redeemable, a review the caller is not allowed to cast, or a keeper duty that is not due yet.
+All `prepare_*` tools are non-destructive and never sign or broadcast. Before preparing, they read Onyx (except `prepare_evidence` and `prepare_register_token`, which check their input locally) and refuse a call that would fail on-chain, with the reason and the next step: a request over a team's limits, an open grant from an address that already has one open on that team, a withdrawal of a claim that is not approved or already paid, a redeem from a bucket that is not redeemable, a deposit sweep when no coins are waiting, a review the caller is not allowed to cast, or a keeper duty that is not due yet.
 
 | Tool | Purpose |
 | --- | --- |
-| `prepare_fund` | Prepare `Open` / `Fund` with optional v5 `earmark` and `signUrl`, or `OpenToken` / `FundToken` for GRC20 funds (`gnokey` command and txlink only). |
-| `prepare_submit_request` | Prepare a request for `maintenance`, `reimbursements`, `optimistic`, or v5 `escalation`, with `signUrl`. |
-| `prepare_review` | Prepare `approve`, `reject`, v5 `approve_partial`, `veto`, or `settle`, with `signUrl`. |
-| `prepare_withdraw` | Prepare `Withdraw` for an approved claim (or v1–v4 `refund/0`), with `signUrl`. |
-| `prepare_redeem` | Release 5 only. Prepare `Redeem` for a donor's pro-rata refund from the general or earmarked bucket, with `signUrl`. |
+| `prepare_fund` | Prepare `Open` / `Fund` with optional release 5/6 `earmark` and `signUrl`, or `OpenToken` / `FundToken` for GRC20 funds (`gnokey` command and txlink only). |
+| `prepare_submit_request` | Prepare a request for `maintenance`, `reimbursements`, `optimistic`, or release 5/6 `escalation`, with `signUrl`. For open grants, use `prepare_apply_open_grant`. |
+| `prepare_apply_open_grant` | Release 6 only. Prepare `open_grants.Apply` (`fund`, `team`, `amount`, `holdBlocks`, `proofDigest`, optional `memo`) with `signUrl`; the caller becomes both applicant and payee. |
+| `prepare_review` | Prepare `approve`, `reject`, `approve_partial` (releases 5 and 6: `reimbursements` and `escalation`; release 6: `open_grants`), `veto`, or `settle`, with `signUrl`. |
+| `prepare_withdraw` | Prepare `Withdraw` for an approved claim (or legacy v1–v4 `refund/0`), with `signUrl`. |
+| `prepare_redeem` | Releases 5 and 6. Prepare `Redeem` for a donor's pro-rata refund from the general fund or an earmarked team bucket, with `signUrl`. |
+| `prepare_deposit` | Release 6 only. Prepare `deposit/v6` calls (`action`: `sweep`, `return`, or `rescue` with `denom`) for a deposit address (`fund`, optional `earmark`, `refundTo`), with `signUrl`. Anyone may call `sweep`, `rescue`, and `return` after close or retirement; during an active team's exit window, only `refundTo` may call `return`. |
+| `prepare_register_token` | Release 6 only. Prepare `treasury.RegisterFromRegistry(regKey)` to bind a token listed in `gno.land/r/nt/grc20reg/v0` under its canonical key (`t` plus 24 hex characters, returned by the call); a fund then names the token as asset `grc20:<key>`. Comes with `signUrl`. Anyone may call; idempotent. |
 | `prepare_keeper` | Check on-chain state that a keeper duty (`expire`, `settle`, `resolve_deadlock`, `execute_caps`, `execute_unfreeze`, `execute_add_policy`, `execute_reserve_floor`, `execute_limits`, `finalize_close`) is due now, refuse with a plain reason if not due, and prepare the unsigned call with `signUrl`. Executing a ready cap change (`execute_caps`) also unpauses that team so it can accept new holds and earmarked deposits again. |
-| `prepare_evidence` | Pure local helper. Hash text evidence (such as a decision record or receipt transcript) with a 32-byte nonce into the exact salted SHA-256 `proofDigest` verified by `verify_evidence`. |
+| `prepare_evidence` | Pure local helper. Hash text evidence (such as a decision record, application text, or receipt transcript) with a 32-byte nonce into the exact salted SHA-256 `proofDigest` verified by `verify_evidence`. |
 
 ### Local bounded signer (local stdio only)
 
 | Tool | Purpose |
 | --- | --- |
 | `sign_and_broadcast` | Registered only in local stdio mode when `EARMARKED_AGENT_KEY` is set. Always runs `-simulate only` first; broadcasts only when simulation passes and `confirm: true`. |
+
+#### Session-key setup
+
+Instead of handing the agent its master key, grant a separate `gnokey` session key that can only call one Earmarked realm, with a spend limit and expiry:
+
+```bash
+gnokey maketx session create \
+  -remote https://rpc.onyx.testnets.gno.land \
+  -chainid onyx-1 \
+  -pubkey <session-pubkey> \
+  -allow-paths vm/exec:gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/optimistic/v6 \
+  -expires-at 30d \
+  -spend-limit 2000000ugnot \
+  -gas-fee 1000000ugnot -gas-wanted 2000000 -broadcast=true \
+  <master-key>
+```
+
+Then point the local stdio server (or keeper) at the session key and its master:
+
+```json
+{
+  "env": {
+    "EARMARKED_AGENT_KEY": "earmarked-agent-session",
+    "EARMARKED_AGENT_MASTER": "earmarked-agent",
+    "EARMARKED_AGENT_PASSWORD_FILE": "/path/to/earmarked-agent-session.pass"
+  }
+}
+```
+
+When `EARMARKED_AGENT_MASTER` is set (key name or `g1` address), `sign_and_broadcast` adds `-master <master>` to `gnokey maketx call`. The realm sees the master address as the caller, while the chain rejects any transaction outside the session's `-allow-paths`, `-spend-limit`, or `-expires-at`. On Onyx, that session key was refused a `1ugnot` bank send (`session not allowed error`, block 1,693,242) and then proposed agent item #4 (`20,000 ugnot`) on release 6 Fund #3 (block 1,693,244; see `agent_session` in [release-6.json](evidence/release-6.json)).
 
 ### Prompts (remote HTTP and local stdio)
 
@@ -156,26 +191,29 @@ All `prepare_*` tools are non-destructive and never sign or broadcast. Before pr
 
 ## Example prompts
 
-In release 5 on Onyx, **Fund #3** is the live active showcase (Program C) and **Fund #1** is the settled showcase (Program A). Fund #2 (Program B) ran the same story first; its holds lapse around 13 December 2026.
+In release 6 on Onyx, **Fund #3** is the live fund for judging (5 teams, including the AI `agent` team), **Fund #1** is the settled showcase (with a plain-transfer deposit address), **Fund #4** is the Gnome Tavern Open Micro-Grants Pool (`docs` and `tooling` on `open_grants/v6`), and **Fund #2** ran the Fund #3 story with shorter holds. Release 5 stays live as a fallback.
 
 1. **Affordability check:** "Can the `reimbursements` team in Fund #3 afford 300,000 ugnot right now? If not, tell me the largest amount that fits and why."
-2. **Authority and to-do check:** "What can `g1...` do in Fund #3 on release 5 right now, and what actions are waiting on it?"
-3. **Prepare a spend with a decision record:** "Check if `agent` in Fund #3 (release 5) can spend 40,000 ugnot to `g1...` for the Q2 CI runner bill. If allowed, create a decision record digest with `prepare_evidence`, prepare the request, and give me the Adena sign link."
-4. **Receipt check before voting:** "Verify this base64 receipt and nonce against Fund #3, team `maintenance`, item #1. Tell me whether the SHA-256 commitment matches before preparing my approval."
-5. **Keeper round:** "Run a keeper round on Fund #3 (release 5) and give me sign links for every expired hold, ready settle, deadlock, or elapsed timelock."
-6. **Fund audit:** "Audit Fund #1 on release 5. Verify payouts on-chain and flag any split requests, repeated recipients, or end-of-period clusters for human review."
+2. **Authority and to-do check:** "What can `g1...` do in Fund #3 on release 6 right now, and what actions are waiting on it?"
+3. **Prepare a spend with a decision record:** "Check if `agent` in Fund #3 (release 6) can spend 40,000 ugnot to `g1...` for the Q2 CI runner bill. If allowed, create a decision record digest with `prepare_evidence`, prepare the request, and give me the Adena sign link."
+4. **Apply for an open micro-grant:** "Check whether `tooling` in Fund #4 (release 6) can cover 50,000 ugnot right now. If so, hash my application text with `prepare_evidence`, call `prepare_apply_open_grant`, and give me the Adena sign link."
+5. **Plain-transfer deposit address:** "Get the release 6 deposit address for earmarking to `docs` in Fund #4 with refunds going to `g1...`. Show the waiting balance and, if coins are waiting, prepare the `sweep` call."
+6. **Receipt check before voting:** "Verify this base64 receipt and nonce against Fund #3, team `maintenance`, item #1. Tell me whether the SHA-256 commitment matches before preparing my approval."
+7. **Keeper round:** "Run a keeper round on Fund #3 (release 6) and give me sign links for every expired hold, ready settle, deadlock, or elapsed timelock."
+8. **Fund audit:** "Audit Fund #1 on release 6. Verify payouts on-chain and flag any split requests, repeated recipients, or end-of-period clusters for human review."
 
 ## Safety model
 
 - **Remote endpoint never signs or broadcasts.** `app/api/mcp/route.ts` exposes read tools and unsigned `prepare_*` tools only. `sign_and_broadcast` is never registered on HTTP.
-- **People sign in Adena via `/sign`.** Prepared release 5 calls return a `signUrl` whose arguments are validated and rebuilt into a plain-English summary on Earmarked before signing.
+- **People sign in Adena via `/sign`.** Prepared release 5 and 6 calls return a `signUrl` whose arguments are validated and rebuilt into a plain-English summary on Earmarked before signing.
 - **Explicit two-step local signing.** When `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` are configured locally, `sign_and_broadcast`:
-  - Calls only Earmarked treasury and policy realms. Any other realm path is refused before `gnokey` runs.
+  - Calls only Earmarked realms (`treasury`, policy realms, `deposit`, and `open_grants`). Any other realm path is refused before `gnokey` runs.
   - Invokes `gnokey` with an explicit argument array (`shell: false`), never a shell string.
   - Passes the password only over stdin and redacts it from all returned output.
+  - Supports gnokey session keys via `EARMARKED_AGENT_MASTER` (`-master`), letting the chain enforce `-allow-paths`, `-spend-limit`, and `-expires-at` independently of the local process.
   - Always simulates first (`-broadcast=true -simulate only`).
   - Broadcasts only if simulation exits 0 **and** the tool call sets `confirm: true`.
 - **On-chain enforcement is final.** The Gno.land realms enforce every limit independently:
-  - Per-item caps, per-period caps, shared balance limits, and the protected emergency reserve floor.
-  - Earmarked buckets that other teams cannot touch, instant lane freezes, irreversible retirement, and cap-change exit windows that pause new holds and earmarked deposits on that team until executed or canceled (release 5).
-  - Quorum voting, self-approval bans, finance officer conflict checks, escalation tiers with anti-splitting exposure, and optimistic guardian vetoes.
+  - Per-item caps, per-period caps, shared balance limits, and the protected reserve floor.
+  - Earmarked buckets that other teams cannot touch, instant lane freezes, irreversible retirement, and cap-change exit windows that pause new holds and earmarked deposits on that team until executed or canceled (releases 5 and 6).
+  - Quorum voting, self-approval bans, finance officer conflict checks, escalation tiers with anti-splitting exposure, optimistic guardian vetoes, open grants anti-spam and self-review bans, and deposit address routing that moves coins only into the named bucket or back to `refundTo`.

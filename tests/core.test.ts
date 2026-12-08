@@ -11,7 +11,7 @@ import {
   updateReserveFloor, vetoProposal, V3_POLICY_PRESETS, type Action,
 } from '../lib/actions'
 import {
-  CHAIN_ID, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
+  blocksForSeconds, CHAIN_ID, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
   MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, RPC_URL, STATUS_LABELS, transactionLink,
   V3_DEMO, type Program, type Reservation, type SpendCheckResult,
 } from '../lib/budget'
@@ -152,9 +152,9 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 }
 
 test('treasury releases keep explicit archive links and the settled showcase uses v2', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5'])
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '5')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '6')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
   assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')
@@ -199,12 +199,14 @@ test('v3 demo links point to the verified Program 1 and Program 2 receipts', () 
 
 test('block durations use the Onyx estimate and switch to readable units', () => {
   assert.equal(formatBlocksDuration('0'), '~0 sec')
-  assert.equal(formatBlocksDuration('10'), '~25 sec')
+  assert.equal(formatBlocksDuration('10'), '~37 sec')
   assert.equal(formatBlocksDuration('24'), '~1 min')
-  assert.equal(formatBlocksDuration('300'), '~13 min')
-  assert.equal(formatBlocksDuration('3000'), '~2.1 hours')
-  assert.equal(formatBlocksDuration('300000'), '~8.7 days')
+  assert.equal(formatBlocksDuration('300'), '~19 min')
+  assert.equal(formatBlocksDuration('3000'), '~3.1 hours')
+  assert.equal(formatBlocksDuration('300000'), '~12.8 days')
   assert.equal(formatBlocksDuration(''), '')
+  assert.equal(blocksForSeconds(86_400), '23352')
+  assert.equal(blocksForSeconds(1), '1')
 })
 
 test('GNOT inputs convert to ugnot exactly and reject malformed decimal amounts', () => {

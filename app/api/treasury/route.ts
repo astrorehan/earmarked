@@ -2,7 +2,9 @@ import { type NextRequest, NextResponse } from 'next/server'
 import {
   DEMO,
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isItemFilter,
   isLane,
   isNonNegativeInt64,
@@ -13,15 +15,19 @@ import {
   isRelease,
   resolvePeriodCap,
 } from '@/lib/budget'
+import { validateRefundAddress } from '@/lib/deposit'
 import {
   checkPolicyAdapter,
   getActivity,
+  getDeposit,
   getDirectory,
   getDonor,
   getDonors,
   getExposure,
   getItemDetails,
   getLatestProgram,
+  getOpenApplicationOf,
+  getOpenApplications,
   getPeriodUsage,
   getPolicyDetails,
   getProgram,
@@ -99,23 +105,33 @@ export async function GET(request: NextRequest) {
     if (!isPositiveInt64(id)) throw new OnyxError('Enter a valid program ID.', 400)
     if (view === 'token-funding') {
       if (!hasMultiAsset(release) || !isAddress(address)) {
-        throw new OnyxError('Choose a v4 or v5 program and enter a valid wallet address.', 400)
+        throw new OnyxError('Choose a v4 or newer program and enter a valid wallet address.', 400)
       }
       return dynamicJson(await getTokenFunding(id, address, release))
     }
     if (view === 'donor') {
-      if (release !== '5' || !isAddress(address)) {
-        throw new OnyxError('Choose a v5 program and enter a valid donor address.', 400)
+      if (!hasEarmarks(release) || !isAddress(address)) {
+        throw new OnyxError('Choose a v5 or newer program and enter a valid donor address.', 400)
       }
-      return dynamicJson(await getDonor(id, address))
+      return dynamicJson(await getDonor(id, address, release))
     }
     if (view === 'donors') {
       const earmark = query.get('earmark') ?? ''
-      const validEarmark = earmark === '' || isPolicyLane(earmark, '5')
-      if (release !== '5' || !validEarmark || !offsetPattern.test(offset)) {
-        throw new OnyxError('Choose a v5 program, a valid earmark, and an offset.', 400)
+      const validEarmark = earmark === '' || isPolicyLane(earmark, release)
+      if (!hasEarmarks(release) || !validEarmark || !offsetPattern.test(offset)) {
+        throw new OnyxError('Choose a v5 or newer program, a valid earmark, and an offset.', 400)
       }
-      return dynamicJson(await getDonors(id, earmark, Number(offset)))
+      return dynamicJson(await getDonors(id, earmark, Number(offset), release))
+    }
+    if (view === 'deposit') {
+      const earmark = query.get('earmark') ?? ''
+      const validEarmark = earmark === '' || isPolicyLane(earmark, release)
+      if (!hasOpenFunding(release) || !validEarmark) {
+        throw new OnyxError('Choose a v6 program and a valid earmark.', 400)
+      }
+      const refundErr = validateRefundAddress(address, release)
+      if (refundErr) throw new OnyxError(refundErr, 400)
+      return dynamicJson(await getDeposit(id, earmark, address, release))
     }
     if (!view) return dynamicJson(await getWorkspace(release, id))
     if (view === 'history') {
@@ -154,10 +170,20 @@ export async function GET(request: NextRequest) {
       )
     }
     if (view === 'exposure') {
-      if (release !== '5' || !isAddress(address)) {
-        throw new OnyxError('Choose a v5 escalation team and enter a valid payee address.', 400)
+      if (!hasEarmarks(release) || !isAddress(address)) {
+        throw new OnyxError('Choose a v5 or newer escalation team and enter a valid payee address.', 400)
       }
-      return dynamicJson(await getExposure(id, lane, address))
+      return dynamicJson(await getExposure(id, lane, address, release))
+    }
+    if (view === 'open-applications') {
+      if (!hasOpenFunding(release)) {
+        throw new OnyxError('Choose a v6 open grants team.', 400)
+      }
+      if (address) {
+        if (!isAddress(address)) throw new OnyxError('Enter a valid applicant address.', 400)
+        return dynamicJson({ openApplicationId: await getOpenApplicationOf(id, lane, address, release) })
+      }
+      return dynamicJson({ openApplications: await getOpenApplications(id, lane, release) })
     }
     if (view === 'policy') return dynamicJson(await getPolicyDetails(release, id, lane))
     if (view === 'item' && isPositiveInt64(item))

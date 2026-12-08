@@ -8,13 +8,15 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Amount } from '@/components/budget-card'
 import { Icon, type IconName } from '@/components/ui'
-import { explorerPath, formatAmount, realms } from '@/lib/budget'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL } from './live-program'
+import { formatAmount } from '@/lib/budget'
+import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL, MILESTONE_PROOF_URL } from './live-program'
 
 const policyCoins = [
   { lane: 'maintenance', label: 'Maintenance', mark: '2 / 3', icon: 'layers', tone: 'violet' },
-  { lane: 'reimbursements', label: 'Reimbursements', mark: '1 / 1', icon: 'receipt', tone: 'amber' },
-  { lane: 'emergency', label: 'Emergency', mark: 'Veto', icon: 'flash', tone: 'teal' },
+  { lane: 'reimbursements', label: 'Reimbursements', mark: 'Approver', icon: 'receipt', tone: 'amber' },
+  { lane: 'operations', label: 'Operations', mark: 'Tiers', icon: 'checklist', tone: 'slate' },
+  { lane: 'emergency', label: 'Emergency & AI', mark: 'Veto', icon: 'flash', tone: 'teal' },
+  { lane: 'open-grants', label: 'Open grants', mark: 'Open', icon: 'globe', tone: 'green' },
 ] as const
 
 function ReserveVisual() {
@@ -36,7 +38,7 @@ function ReserveVisual() {
           <dd><Amount value={LIVE_PROGRAM.balance.available} /> <small className="mono">ugnot</small></dd>
         </div>
         <div className="bento-sheet-breakdown">
-          <dt><span className="amount-dot dot-green" aria-hidden /> Earmarked for one team</dt>
+          <dt><span className="amount-dot dot-green" aria-hidden /> Earmarked for teams</dt>
           <dd className="mono">{formatAmount(LIVE_PROGRAM.earmarkedFree)} ugnot</dd>
         </div>
         <div className="bento-sheet-breakdown">
@@ -170,7 +172,7 @@ const STEPS: Step[] = [
     kicker: 'Approve',
     icon: 'users',
     title: 'Give each team its own approval',
-    body: 'Two matching reviewer votes decide a milestone. A separate finance officer decides an expense, in full or in part. Emergency and AI agent proposals settle after the challenge window if no guardian vetoes.',
+    body: 'Maintenance needs two of three reviewers. Reimbursements pairs a submitter with a separate finance approver who decides in full or in part. Operations escalates larger requests across tiers. Emergency and AI agent proposals settle after the challenge window unless a guardian vetoes. Open grants lets anyone apply while a committee reviews.',
     tint: '#6d45c2',
     visual: <PoliciesVisual />,
   },
@@ -179,11 +181,11 @@ const STEPS: Step[] = [
     kicker: 'Prove',
     icon: 'shieldKey',
     title: 'Commit to the evidence',
-    body: 'Reviewers verify receipts and milestone proof off-chain. Every on-chain vote and decision binds directly to the item’s cryptographic commitment.',
+    body: 'Reviewers verify milestone and reimbursement proofs off-chain. Every on-chain vote and decision binds directly to the item’s cryptographic commitment.',
     tint: '#1f8f7a',
     visual: <EvidenceVisual />,
     link: (
-      <a className="bento-evidence-link fx-external" href={explorerPath(realms(LIVE_PROGRAM.release).maintenance, `${LIVE_PROGRAM.id}/${LIVE_PROGRAM.milestone.id}`)}>
+      <a className="bento-evidence-link fx-external" href={MILESTONE_PROOF_URL}>
         Inspect milestone votes <Icon name="external" size={15} />
       </a>
     ),

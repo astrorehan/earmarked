@@ -434,7 +434,7 @@ function TeamPlan({
         <PolicyTile lane={team.lane} kind={team.kind} />
         <span className="plan-team-name">
           <h2 id={headingId}>{team.title}</h2>
-          <small>{details ? <>Asks: {personLabel(details.submitter, signer)}</> : team.rule}</small>
+          <small>{details ? <>Asks: {details.submitter ? personLabel(details.submitter, signer) : 'Anyone'}</> : team.rule}</small>
         </span>
         <span className="plan-team-budget" data-over={over || undefined}>
           <span className="plan-team-figures">

@@ -1,6 +1,6 @@
 // Keeper logic for `npm run keeper` (entry: mcp/keeper.ts).
 
-import { isPositiveInt64, isRelease, RELEASES } from '../budget'
+import { CURRENT_RELEASE, isPositiveInt64, isRelease, RELEASES } from '../budget'
 import { handleGetNextActions } from './authority'
 import type { NextActionEntry, UpcomingDutyEntry } from './authority'
 import type { PreparedCallData } from './format'
@@ -20,14 +20,14 @@ export type KeeperTask = {
   call: PreparedCallData
 }
 
-const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release 5] [--broadcast] [--watch <seconds>]
+const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release 6] [--broadcast] [--watch <seconds>]
 
 Without a key it prints sign links. With EARMARKED_AGENT_KEY and
 EARMARKED_AGENT_PASSWORD_FILE set it simulates each duty, and with
 --broadcast it sends them.`
 
 export function parseKeeperArgs(argv: string[]): KeeperOptions {
-  const options: KeeperOptions = { funds: [], release: '5', broadcast: false }
+  const options: KeeperOptions = { funds: [], release: CURRENT_RELEASE, broadcast: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const value = () => {
@@ -83,8 +83,10 @@ export function callKey(call: PreparedCallData): string {
 function signerFromEnv(): SignerConfig | undefined {
   const agentKey = process.env.EARMARKED_AGENT_KEY?.trim()
   if (!agentKey) return undefined
+  const agentMaster = process.env.EARMARKED_AGENT_MASTER?.trim()
   return {
     agentKey,
+    ...(agentMaster && { agentMaster }),
     passwordFile: process.env.EARMARKED_AGENT_PASSWORD_FILE?.trim(),
     gnokeyBin: process.env.EARMARKED_GNOKEY_BIN?.trim(),
     gnokeyHome: process.env.EARMARKED_GNOKEY_HOME?.trim(),

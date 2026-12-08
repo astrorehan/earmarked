@@ -59,7 +59,9 @@ export function ScrollStatement({
     <div ref={trackRef} className={`statement-track${reduced ? ' statement-static' : ''}`}>
       <div className="statement-pin">
         <Ambient place="statement" style={{ '--statement-progress': reduced ? 1 : progress } as CSSProperties} />
-        <p className="statement-copy" aria-label={`${lead} ${highlight}`}>
+        <p className="statement-copy">
+          {/* The animated words are hidden from assistive tech, so the sentence is read from here. */}
+          <span className="sr-only">{`${lead} ${highlight}`}</span>
           {words.map((item, i) => {
             const start = i / words.length
             const end = Math.min(1, start + 1.35 / words.length)

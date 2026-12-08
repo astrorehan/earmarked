@@ -125,6 +125,15 @@ const ARGUMENT_LABELS: Record<string, string> = {
   earmark: 'Earmark',
   itemID: 'Request',
   recipient: 'Payee',
+  refundTo: 'Refund address',
+  denom: 'Coin denomination',
+  regKey: 'grc20reg token key',
+  reviewersCSV: 'Reviewers',
+  quorum: 'Approvals needed',
+  maxOpen: 'Max open applications',
+  maxHoldBlocks: 'Max review window',
+  index: 'Reviewer seat',
+  newReviewer: 'New reviewer',
   amount: 'Amount',
   holdBlocks: 'Hold duration',
   proofDigest: 'Receipt fingerprint',
@@ -139,7 +148,16 @@ export function signArgumentLabel(name: string): string {
 }
 
 export function isMonospaceArgument(name: string): boolean {
-  return name === 'recipient' || name === 'proofDigest' || name === 'evidence'
+  return (
+    name === 'recipient' ||
+    name === 'refundTo' ||
+    name === 'newReviewer' ||
+    name === 'reviewersCSV' ||
+    name === 'regKey' ||
+    name === 'denom' ||
+    name === 'proofDigest' ||
+    name === 'evidence'
+  )
 }
 
 export function formatSignArgumentValue(name: string, value: string, unit?: string): string {
@@ -157,7 +175,8 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
         return `${formatReadableAmount(value, unit)} (${formatAssetAmount(value, unit)})`
       }
       return formatSignAmount(value, unit)
-    case 'holdBlocks': {
+    case 'holdBlocks':
+    case 'maxHoldBlocks': {
       const approx = formatBlocksDuration(value)
       return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
     }
@@ -203,6 +222,12 @@ export function signGroupNote(request: SignRequest): SignGroupNote {
   const { method, values, call } = request
   switch (method.group) {
     case 'keeper':
+      if (request.realm === 'deposit' && call.method === 'Return') {
+        return {
+          tone: 'info',
+          text: 'Anyone can do this once the fund is closed or the team is retired. During an exit window, only the refund address can.',
+        }
+      }
       return {
         tone: 'info',
         text: "Anyone can do this once it's due.",

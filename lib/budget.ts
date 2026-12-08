@@ -12,26 +12,37 @@ export const MAX_SCHEDULE_BLOCKS = '2147483647'
 export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
 
-// Releases 1-4 live under the original deployer. Release 5 moved to a new deployer and the product name.
+// Releases 1-4 live under the original deployer. Releases 5 and 6 moved to a new deployer and the product name.
 const legacyNamespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
 const earmarkedNamespace = 'gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked'
-export const RELEASES = ['1', '2', '3', '4', '5'] as const
+/** The pure package every earmarked release imports. Releases 5 and 6 share it. */
+export const BUDGET_PACKAGE = 'gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4'
+export const RELEASES = ['1', '2', '3', '4', '5', '6'] as const
 export type Release = (typeof RELEASES)[number]
-export type DynamicRelease = '3' | '4' | '5'
-export type MultiAssetRelease = '4' | '5'
+export type DynamicRelease = '3' | '4' | '5' | '6'
+export type MultiAssetRelease = '4' | '5' | '6'
+/** Releases with earmark buckets, pro-rata Redeem, escalation and the AI agent team. */
+export type EarmarkRelease = '5' | '6'
+/** Release 6 adds plain-transfer deposit addresses (deposit/v6) and open applications (open_grants/v6). */
+export type OpenRelease = '6'
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '5'
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '6'
 
 export function hasDynamicLanes(release: Release): release is DynamicRelease {
-  return release === '3' || release === '4' || release === '5'
+  return release === '3' || release === '4' || release === '5' || release === '6'
 }
 
 export function hasMultiAsset(release: Release): release is MultiAssetRelease {
-  return release === '4' || release === '5'
+  return release === '4' || release === '5' || release === '6'
 }
 
-export function hasEarmarks(release: Release): release is '5' {
-  return release === '5'
+export function hasEarmarks(release: Release): release is EarmarkRelease {
+  return release === '5' || release === '6'
+}
+
+/** Release 6: deposit addresses, open grant applications and grc20reg tokens. */
+export function hasOpenFunding(release: Release): release is OpenRelease {
+  return release === '6'
 }
 
 type RealmPaths = {
@@ -40,9 +51,12 @@ type RealmPaths = {
   reimbursements: string
   optimistic?: string
   escalation?: string
+  deposit?: string
+  openGrants?: string
 }
 
-export function realms(release: '5'): RealmPaths & { optimistic: string; escalation: string }
+export function realms(release: OpenRelease): RealmPaths & { optimistic: string; escalation: string; deposit: string; openGrants: string }
+export function realms(release: EarmarkRelease): RealmPaths & { optimistic: string; escalation: string }
 export function realms(release: DynamicRelease): RealmPaths & { optimistic: string }
 export function realms(release: Release): RealmPaths
 export function realms(release: Release): RealmPaths {
@@ -53,13 +67,17 @@ export function realms(release: Release): RealmPaths {
     reimbursements: `${namespace}/reimbursements/v${release}`,
     ...(hasDynamicLanes(release) && { optimistic: `${namespace}/optimistic/v${release}` }),
     ...(hasEarmarks(release) && { escalation: `${namespace}/escalation/v${release}` }),
+    ...(hasOpenFunding(release) && {
+      deposit: `${namespace}/deposit/v${release}`,
+      openGrants: `${namespace}/open_grants/v${release}`,
+    }),
   }
 }
 
 export const LANES = ['maintenance', 'reimbursements'] as const
 export type Lane = (typeof LANES)[number]
 export type PolicyLane = string
-export type PolicyKind = Lane | 'optimistic' | 'escalation' | 'custom'
+export type PolicyKind = Lane | 'optimistic' | 'escalation' | 'open_grants' | 'custom'
 export const POLICIES = {
   maintenance: {
     title: 'Maintenance',
@@ -83,6 +101,7 @@ export function knownPolicyKind(release: Release, lane: PolicyLane, path: string
   if (release === '4' && path === paths.reimbursements.replace('/v4', '/v5')) return 'reimbursements'
   if (path === paths.optimistic) return 'optimistic'
   if (paths.escalation && path === paths.escalation) return 'escalation'
+  if (paths.openGrants && path === paths.openGrants) return 'open_grants'
   return 'custom'
 }
 
@@ -94,6 +113,14 @@ export function policyInfo(lane: PolicyLane, kind: PolicyKind = isLane(lane) ? l
   }
   if (kind === 'escalation') {
     return { title, item: 'Request', rule: '3-tier approval by amount', color: 'teal' }
+  }
+  if (kind === 'open_grants') {
+    return {
+      title: lane === 'open_grants' ? 'Open grants' : title,
+      item: 'Application',
+      rule: 'Anyone applies; a review committee approves in full or in part, or rejects. Nobody reviews their own application.',
+      color: 'indigo',
+    }
   }
   return { title, item: 'Reservation', rule: 'Its own custom rule', color: 'slate' }
 }
@@ -274,6 +301,12 @@ export type PolicyDetails = {
   pettyApprover?: string
   financeOfficer?: string
   limits?: EscalationLimits
+  /** Open grants (v6): maximum open applications allowed in this lane at once (1..50). */
+  maxOpen?: number
+  /** Open grants (v6): maximum review window in blocks an application may request. */
+  maxHoldBlocks?: string
+  /** Open grants (v6): currently open application item IDs. */
+  openApplications?: string[]
 }
 export type ProgramRoles = Partial<Record<PolicyLane, PolicyDetails>>
 
@@ -290,8 +323,11 @@ export function policyApprovers(roles?: PolicyDetails): string[] {
 export type ItemDetails = {
   evidence: string
   submittedBy?: string
+  applicant?: string
   votes: string[]
   voters?: string[]
+  amounts?: string[]
+  reasons?: string[]
   challengeEnd?: string
   vetoedBy?: string
   vetoReason?: string
@@ -302,6 +338,20 @@ export type ItemDetails = {
   exposure?: string
   financeVote?: string
   financeVoter?: string
+}
+
+export type DepositState = 'fund' | 'wait' | 'refund'
+
+export type DepositView = {
+  address: string
+  subpath: string
+  asset: string
+  waiting: string
+  state: DepositState
+  reason: string
+  contributed: string
+  redeemed: string
+  redeemable: boolean
 }
 
 export const SPEND_CONSTRAINTS = [
@@ -488,18 +538,23 @@ export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
 /**
  * The funds the Earmarked team runs, as `release:id`. Anyone can open a fund on the same realms and share a link
  * to it, so the app vouches only for these and labels every other fund a community fund. Each sponsor was checked
- * on Onyx: the legacy deployer for versions 2-4 and the release 5 showcase sponsor for version 5.
+ * on Onyx: the legacy deployer for versions 2-4 and the showcase sponsor for versions 5 and 6.
  */
-const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2'])
+const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2', '5:3', '6:1', '6:2', '6:3', '6:4'])
 
 export function isOfficialFund(release: Release, id: string) {
   return OFFICIAL_FUNDS.has(`${release}:${id}`)
 }
 
-/** The two release 5 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse before judging. */
+/**
+ * The release 6 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled, and Fund #4 is an
+ * open micro-grants pool anyone can apply to. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse
+ * before judging. Release 5 stays live as the fallback, with the same fund numbers.
+ */
 export const SHOWCASES = {
-  live: { release: '5', program: '3' },
-  settled: { release: '5', program: '1' },
+  live: { release: '6', program: '3' },
+  settled: { release: '6', program: '1' },
+  grants: { release: '6', program: '4' },
 } as const satisfies Record<string, { release: Release; program: string }>
 
 /** The fund a link without a fund number opens: the live showcase, or Fund #1 when the app runs an older release. */
@@ -580,9 +635,17 @@ export function parseGnotToUgnot(input: string): string | null {
   return `${whole}${fraction.padEnd(6, '0')}`.replace(/^0+(?=\d)/, '')
 }
 
+/** Onyx's measured pace: 89,476 blocks from 3 to 7 December 2026 took 331,457 seconds (3.70 s per block). */
+export const SECONDS_PER_BLOCK = 3.7
+
+/** Whole blocks covering a duration in seconds at Onyx's pace, rounded up. */
+export function blocksForSeconds(seconds: number): string {
+  return Math.max(1, Math.ceil(seconds / SECONDS_PER_BLOCK)).toString()
+}
+
 export function formatBlocksDuration(blocks: string): string {
   if (!isNonNegativeInt64(blocks)) return ''
-  const seconds = Number(blocks) * 2.5
+  const seconds = Number(blocks) * SECONDS_PER_BLOCK
   if (seconds < 60) return `~${Math.round(seconds)} sec`
   if (seconds < 3_600) return `~${Math.round(seconds / 60)} min`
   if (seconds < 86_400) return `~${(seconds / 3_600).toFixed(1)} hours`
@@ -627,7 +690,7 @@ const V5_RESERVED_LANES = new Set(['refund', 'period', 'check', 'donor', 'earmar
 
 export function isPolicyLane(value: unknown, release?: Release): value is PolicyLane {
   if (typeof value !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value)) return false
-  if (release === '5') return !V5_RESERVED_LANES.has(value)
+  if (release && hasEarmarks(release)) return !V5_RESERVED_LANES.has(value)
   return value !== 'refund' && value !== 'period' && value !== 'check'
 }
 

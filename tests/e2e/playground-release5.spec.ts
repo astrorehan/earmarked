@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('a judge can click through the entire Release 5 earmarks storyline without a wallet or Onyx calls', async ({ page }) => {
+test('a judge can click through the entire Releases 5–6 earmarks storyline without a wallet or Onyx calls', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 840 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const reads: string[] = []
@@ -9,16 +9,23 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
     return route.abort()
   })
 
-  // Start on /treasury/playground and open Release 5 from the headline chapter list entry.
+  // Start on /treasury/playground and open Releases 5–6 from the headline chapter list entry.
   await page.goto('/treasury/playground')
   await expect(page.getByRole('heading', { level: 1, name: 'Watch a treasury run' })).toBeVisible()
+  const editionPicker = page.getByRole('group', { name: 'Choose storyline' })
+  const earmarksEdition = editionPicker.getByRole('button', { name: /Releases 5–6 · Earmarks/ })
+  await expect(earmarksEdition).toBeVisible()
+  await expect(earmarksEdition).not.toContainText('New')
   const headlineChapter = page.locator('.r5-headline-chapter')
   await expect(headlineChapter).toBeVisible()
+  await expect(headlineChapter).toContainText('R5–6')
+  await expect(headlineChapter).toContainText('Releases 5–6 · Earmarks & escalation')
   await headlineChapter.click()
 
-  const stage = page.getByRole('region', { name: 'Release 5 earmarks simulation stage' })
+  const stage = page.getByRole('region', { name: 'Releases 5–6 earmarks simulation stage' })
   const ruleInFocus = page.getByRole('region', { name: 'Rule in focus' })
   await expect(stage).toBeVisible()
+  await expect(stage).toContainText('Releases 5–6 shared fund')
 
   // Pause auto-advance so every beat assertion is deterministic.
   const pauseBtn = page.getByRole('button', { name: 'Pause story' })
@@ -33,14 +40,14 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(stage).toContainText('0.90 GNOT')
 
   // Beat 2: Maintenance 0.70 GNOT refused with earmarked_elsewhere.
-  await page.getByRole('button', { name: 'Release 5 beat 2: Earmark boundary' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 2: Earmark boundary' }).click()
   await expect(stage).toContainText('0.70 GNOT refused (earmarked elsewhere)')
   await expect(ruleInFocus).toContainText('Maintenance earmark room')
   await expect(ruleInFocus).toContainText('0.50 GNOT · Blocked')
   await expect(ruleInFocus).toContainText('0.30 GNOT · Locked')
 
   // Beat 3: Partial approval (0.20 of 0.25 GNOT with note, 0.05 GNOT back to earmark).
-  await page.getByRole('button', { name: 'Release 5 beat 3: Partial approval' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 3: Partial approval' }).click()
   await expect(stage).toContainText('0.25 GNOT')
   await expect(ruleInFocus).toContainText('From Reimbursements earmark')
   await page.getByRole('button', { name: 'Next step →' }).click()
@@ -48,7 +55,7 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(ruleInFocus).toContainText('+0.05 GNOT')
 
   // Beat 4: Anti-splitting approval matrix — second 0.08 GNOT escalates to Tier 3 (0.16 GNOT > 0.10 GNOT).
-  await page.getByRole('button', { name: 'Release 5 beat 4: Approval matrix' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 4: Approval matrix' }).click()
   await expect(stage).toContainText('Tier 2')
   await page.getByRole('button', { name: 'Next step →' }).click() // Tier 2 approved
   await page.getByRole('button', { name: 'Next step →' }).click() // David collects #1
@@ -57,7 +64,7 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(ruleInFocus).toContainText('0.16 GNOT · Tier 3')
 
   // Beat 5: Instant freeze, blocked 0.04 GNOT request, approved 0.08 GNOT still withdraws, unfreeze timelock.
-  await page.getByRole('button', { name: 'Release 5 beat 5: Freeze & timelock' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 5: Freeze & timelock' }).click()
   await expect(stage).toContainText('Frozen instantly')
   await page.getByRole('button', { name: 'Next step →' }).click()
   await expect(stage).toContainText('0.04 GNOT stopped — Escalation is frozen')
@@ -69,7 +76,7 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(stage).toContainText('Escalation unfrozen')
 
   // Beat 6: AI agent (optimistic policy, 0.05 GNOT item cap, 0.15 GNOT period cap, 30-block window, guardians Henrik & Darma).
-  await page.getByRole('button', { name: 'Release 5 beat 6: AI agent' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 6: AI agent' }).click()
   const agentDesk = page.getByRole('article', { name: 'AI agent team desk' })
   await expect(agentDesk).toBeVisible()
   await expect(agentDesk).toContainText('AI agent')
@@ -105,7 +112,7 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(connectAiLink).toHaveAttribute('href', '/ai')
 
   // Beat 7 & 8: Close, pro-rata donor redeem, and Donor Receipt.
-  await page.getByRole('button', { name: 'Release 5 beat 8: Donor receipt' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 8: Donor receipt' }).click()
   const receipts = page.getByRole('region', { name: 'Donor receipts' })
   await expect(receipts).toContainText('Nora’s donor receipt')
   await expect(receipts).toContainText('0.30 GNOT')
@@ -119,21 +126,21 @@ test('a judge can click through the entire Release 5 earmarks storyline without 
   await expect(receipts).toContainText('0.16 GNOT')
   await expect(receipts).toContainText('0.44 GNOT')
 
-  const summary = page.getByRole('region', { name: 'Release 5 run summary' })
+  const summary = page.getByRole('region', { name: 'Releases 5–6 run summary' })
   await expect(summary).toContainText('0.40 GNOT')
   await expect(summary).toContainText('0.65 GNOT')
   await expect(page.getByRole('button', { name: 'Replay story' })).toBeVisible()
 
-  // Deep link ?story=release5 also opens Release 5 directly and fits mobile (390px) cleanly, including the AI agent beat.
+  // Deep link ?story=release5 also opens Releases 5–6 directly and fits mobile (390px) cleanly, including the AI agent beat.
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/treasury/playground?story=release5')
-  await expect(page.getByRole('region', { name: 'Release 5 earmarks simulation stage' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Releases 5–6 earmarks simulation stage' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const mobilePause = page.getByRole('button', { name: 'Pause story' })
   if (await mobilePause.isVisible()) {
     await mobilePause.click()
   }
-  await page.getByRole('button', { name: 'Release 5 beat 6: AI agent' }).click()
+  await page.getByRole('button', { name: 'Releases 5–6 beat 6: AI agent' }).click()
   await expect(page.getByRole('article', { name: 'AI agent team desk' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 

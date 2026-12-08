@@ -5,14 +5,20 @@ import '@fontsource-variable/geist-mono/wght.css'
 import './globals.css'
 import './dialog.css'
 import { OverlayScrollbars } from '@/components/overlay-scrollbars'
+import { SITE_URL } from '@/lib/budget'
 
 export const metadata: Metadata = {
+  // Share images (app/opengraph-image.jpg) need an absolute URL.
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Earmarked · Composable multi-policy treasury on Gno.land',
+    default: 'Earmarked · Budgets the chain enforces on Gno.land',
     template: '%s · Earmarked',
   },
   applicationName: 'Earmarked',
-  description: 'Compose Quorum, Dual-Control, and Optimistic Challenge-Veto policies in one treasury with a protected emergency reserve on Gno.land Onyx.',
+  description:
+    'One shared fund on Gno.land. Each team is a realm with its own rule and caps; donors earmark GNOT, and the chain refuses overspends before anything moves.',
+  openGraph: { siteName: 'Earmarked', type: 'website' },
+  twitter: { card: 'summary_large_image' },
   icons: { icon: '/brand/earmarked.svg', apple: '/brand/earmarked.png' },
 }
 

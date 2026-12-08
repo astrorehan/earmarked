@@ -840,7 +840,7 @@ test('prepare_review: caller eligibility and escalation Tier 3 partial approval 
     release: '5',
   })
   assert.equal(outsiderApprove.isError, true)
-  assert.match(outsiderApprove.content[0].text, /not the finance officer or a registered reviewer/i)
+  assert.match(outsiderApprove.content[0].text, /not the finance approver or a registered reviewer/i)
 
   // 2. Tier 3 reviewer (not finance officer) refused on approve_partial
   const reviewerPartial = await handlePrepareReview({
@@ -854,7 +854,7 @@ test('prepare_review: caller eligibility and escalation Tier 3 partial approval 
     release: '5',
   })
   assert.equal(reviewerPartial.isError, true)
-  assert.match(reviewerPartial.content[0].text, /only the finance officer/i)
+  assert.match(reviewerPartial.content[0].text, /only the finance approver/i)
 
   // 3. Finance officer succeeds on Tier 3 approve_partial before voting
   const officerPartialOk = await handlePrepareReview({
@@ -888,7 +888,7 @@ test('prepare_review: caller eligibility and escalation Tier 3 partial approval 
     release: '5',
   })
   assert.equal(officerPartialAgain.isError, true)
-  assert.match(officerPartialAgain.content[0].text, /finance officer already voted/i)
+  assert.match(officerPartialAgain.content[0].text, /finance approver already voted/i)
 
   const anonPartialAfterVote = await handlePrepareReview({
     fund: '1',
@@ -900,7 +900,7 @@ test('prepare_review: caller eligibility and escalation Tier 3 partial approval 
     release: '5',
   })
   assert.equal(anonPartialAfterVote.isError, true)
-  assert.match(anonPartialAfterVote.content[0].text, /finance officer already voted/i)
+  assert.match(anonPartialAfterVote.content[0].text, /finance approver already voted/i)
 
   // 5. Already-voted reviewer refused on Tier 3 approve
   tier3FinanceVote = ''

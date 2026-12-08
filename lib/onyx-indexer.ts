@@ -1,6 +1,8 @@
 import {
   hasDynamicLanes,
+  hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isLane,
   isNonNegativeInt64,
   isPolicyLane,
@@ -20,7 +22,7 @@ import { OnyxError } from './onyx'
 
 const INDEXER = 'https://indexer.onyx.testnets.gno.land/graphql/query'
 const TRANSACTIONS_PER_PAGE = 15
-const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 1552677, '4': 1562614, '5': 1670512 }
+const deploymentBlock: Record<Release, number> = { '1': 1466570, '2': 1468424, '3': 1552677, '4': 1562614, '5': 1670512, '6': 1690052 }
 
 type ChainEvent = {
   type?: string
@@ -107,19 +109,24 @@ function attributes(event: ChainEvent) {
   return Object.fromEntries((event.attrs ?? []).map(({ key, value }) => [key, value]))
 }
 
+export function historyAmount(attrs: Record<string, string>) {
+  return attrs.amount ?? attrs.refund ?? attrs.reserve_floor ?? attrs.forwarded ?? attrs.redeemed
+}
+
 export function historyActor(type: string, attrs: Record<string, string>) {
   const actor = attrs.actor ?? attrs.reviewer ?? attrs.officer ?? attrs.sponsor ?? attrs.recipient ??
     attrs.guardian ?? attrs.proposer ?? attrs.coordinator ?? attrs.clerk ?? attrs.donor ??
-    attrs.requester ?? attrs.petty_approver ?? attrs.finance_officer
+    attrs.requester ?? attrs.applicant ?? attrs.petty_approver ?? attrs.finance_officer ?? attrs.refund_to
   if (type === 'ProgramFunded') return attrs.funder ?? actor
   if (type === 'Redeemed') return attrs.donor ?? actor
   return actor
 }
 
 export async function getHistory(program: Program, cursor?: Cursor): Promise<HistoryPage> {
-  const treasury = realms(program.release).treasury
+  const releaseRealms = realms(program.release)
+  const treasury = releaseRealms.treasury
   const pathLanes = new Map(programPolicies(program).map(({ path, lane }) => [path, lane]))
-  const paths = [treasury, ...pathLanes.keys()]
+  const paths = [treasury, ...pathLanes.keys(), ...(hasOpenFunding(program.release) ? [realms(program.release).deposit] : [])]
   const { items, indexedHeight, next } = await indexedTransactions(
     program.release,
     { _or: paths.map((path) => withEvent(path, undefined, 'program', program.id)) },
@@ -136,7 +143,7 @@ export async function getHistory(program: Program, cursor?: Cursor): Promise<His
       if (attrs.program !== program.id) continue
       const eventLane = hasDynamicLanes(program.release) ? isPolicyLane(attrs.lane, program.release) : isLane(attrs.lane)
       const lane = eventLane || attrs.lane === 'refund' ? attrs.lane : pathLanes.get(event.pkg_path)
-      const amount = attrs.amount ?? attrs.refund ?? attrs.reserve_floor
+      const amount = historyAmount(attrs)
       const earmark = Object.hasOwn(attrs, 'earmark') ? attrs.earmark : undefined
       events.push({
         type: event.type,
@@ -169,8 +176,9 @@ export async function getWalletPrograms(
   address: string,
   cursor?: Cursor,
 ): Promise<WalletPrograms> {
-  const { treasury, maintenance, reimbursements, optimistic, escalation } = realms(release)
+  const { treasury, maintenance, reimbursements, optimistic, escalation, openGrants } = realms(release)
   const multiAsset = hasMultiAsset(release)
+  const earmarks = hasEarmarks(release)
   const rotations = [
     { path: maintenance, type: 'ReviewerRotated', roles: ['reviewer'] },
     { path: reimbursements, type: 'RolesRotated', roles: ['clerk', 'finance'] },
@@ -179,6 +187,7 @@ export async function getWalletPrograms(
     ...(multiAsset && optimistic ? [{ path: optimistic, type: 'ProposerRotated', roles: ['proposer'] }] : []),
     ...(multiAsset ? [{ path: treasury, type: 'SponsorTransferred', roles: ['sponsor'] }] : []),
     ...(escalation ? [{ path: escalation, type: 'EscalationRolesRotated', roles: ['requester', 'petty_approver', 'finance'] }] : []),
+    ...(openGrants ? [{ path: openGrants, type: 'ReviewerRotated', roles: ['reviewer'] }] : []),
   ]
   const { items, next } = await indexedTransactions(
     release,
@@ -195,7 +204,7 @@ export async function getWalletPrograms(
           ...withEvent(escalation, 'EscalationRolesRotated'),
           messages: { value: { MsgCall: { func: { eq: 'RotateRoles' }, args: { like: address } } } },
         }] : []),
-        ...(release === '5' ? [withEvent(treasury, 'ProgramFunded', 'funder', address)] : []),
+        ...(earmarks ? [withEvent(treasury, 'ProgramFunded', 'funder', address)] : []),
       ],
     },
     cursor,
@@ -223,7 +232,7 @@ export async function getWalletPrograms(
       const treasuryEvent = event.pkg_path === treasury && (
         (event.type === 'ProgramCreated' && attrs.sponsor === address) ||
         (event.type === 'Reserved' && attrs.recipient === address) ||
-        (release === '5' && event.type === 'ProgramFunded' && attrs.funder === address) ||
+        (earmarks && event.type === 'ProgramFunded' && attrs.funder === address) ||
         (event.type === 'PolicyRegistered' &&
           tx.messages?.some(
             ({ value }) =>
