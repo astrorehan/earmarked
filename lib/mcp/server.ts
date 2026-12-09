@@ -389,13 +389,16 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       inputSchema: {
         template: z
           .enum([
-            'gno-grant-program',
-            'sub-dao-ai-agent',
-            'open-micro-grants',
-            'oss-project-budget',
             'hackathon-prize-pool',
+            'hackathon-team',
+            'oss-project-budget',
+            'gno-grant-program',
+            'open-micro-grants',
+            'sub-dao-ai-agent',
           ])
-          .describe('Starting template whose defaults for timing, teams, and caps are applied unless overridden.'),
+          .describe(
+            'Starting template (hackathon-prize-pool, hackathon-team, oss-project-budget, gno-grant-program, open-micro-grants, or sub-dao-ai-agent) whose defaults for timing, teams, and caps are applied unless overridden.',
+          ),
         title: z.string().optional().describe('Fund name (max 80 UTF-8 bytes). Defaults to the template name.'),
         asset: z.string().optional().describe('Asset denom (defaults to "ugnot" for GNOT, or a registered grc20:<key> token).'),
         reserveFloor: z.string().optional().describe('Protected reserve floor in GNOT (or raw units for non-GNOT assets), e.g. "0.2".'),

@@ -36,6 +36,17 @@ Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tave
 | **On-chain record** | [`docs/ONYX.md`](docs/ONYX.md): every deployment and transaction, with hashes |
 | **Main realm path** | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6` |
 
+## Who it's for
+
+Earmarked is for money that more than one person puts in and more than one person spends.
+
+| Situation | What it does | Start |
+|---|---|---|
+| **Running a hackathon?** | Open applications for initial awards and judge-reviewed month 3 and month 6 milestones, with per-team sponsor earmarks and pro-rata leftovers ([Fund #7](https://earmarked.space/treasury?program=7&release=6) was set up from this template in one signature). | [Start from the hackathon template](https://earmarked.space/treasury?setup=hackathon-prize-pool) |
+| **Building as a team?** | One team fund instead of one teammate's wallet: a second teammate approves every expense, two teammates approve each prize split, and leftovers return at close. | [Start a team fund](https://earmarked.space/treasury?setup=hackathon-team) |
+| **Maintaining open source?** | Two of three maintainers approve each milestone payout, and maintainer stipends are approved once then paid every period. | [Start an open-source budget](https://earmarked.space/treasury?setup=oss-project-budget) |
+| **Running a DAO or a grant program?** | Fund it straight from the GovDAO treasury, let anyone on Gno.land apply while a committee decides, and give an AI agent its own capped team that a guardian can veto. | [Start a grant program](https://earmarked.space/treasury?setup=gno-grant-program) |
+
 ## Why
 
 A DAO, an open-source project or a grant program usually has one pot of money and several groups that spend it.
@@ -53,8 +64,8 @@ given to. Leftovers go back to the people who gave them.
 
 1. **Set up a fund.** A sponsor, a person or a DAO realm, creates the fund, sets a reserve floor that routine
    spending cannot touch, and adds up to eight teams. Each team is its own Gno realm with its own approval rule
-   and caps. In the app, **Create a fund** starts from a template (Gno grant program, sub-DAO with an AI agent,
-   open micro-grants pool, open-source project budget, hackathon prize pool) and does all of this in **one Adena signature**: one
+   and caps. In the app, **Create a fund** starts from a template (hackathon prize pool, hackathon team fund,
+   open-source project budget, Gno grant program, open micro-grants pool, sub-DAO with an AI agent) and does all of this in **one Adena signature**: one
    transaction, all or nothing.
 2. **Fund it.** Anyone can add to the general pool or earmark money for one team. A wallet or DAO that can only
    send coins uses a deposit address: a plain bank send to it becomes an earmark once anyone sweeps it in.

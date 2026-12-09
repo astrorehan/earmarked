@@ -243,7 +243,12 @@ test('ai-connect data includes all clients, verified snippets, prompts, tools, a
   }
   assert.equal(toolNames.size, expectedNames.length, 'the AI page lists a tool the server does not register')
 
-  assert.ok(AI_EXAMPLE_PROMPTS.length >= 7)
+  assert.ok(AI_EXAMPLE_PROMPTS.length >= 10)
+  assert.ok(
+    AI_EXAMPLE_PROMPTS.some((prompt) =>
+      prompt.text.includes('Set up a fund for my hackathon team: three of us, a second teammate approves every expense'),
+    ),
+  )
   assert.equal(AI_SAFETY_POINTS.length, 4)
 })
 

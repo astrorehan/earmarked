@@ -209,6 +209,11 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
     category: 'Keeper duty',
     text: 'Run a keeper round on fund 3.',
   },
+  {
+    id: 'hackathon-team-fund',
+    category: 'Set up a fund',
+    text: 'Set up a fund for my hackathon team: three of us, a second teammate approves every expense, and the prize is split once two teammates agree.',
+  },
 ] as const
 
 export type AiCapability = {

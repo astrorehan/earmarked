@@ -1515,6 +1515,26 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
   assert.equal(hackData.opensFund, false)
   assert.equal(parseSignBatchParams(new URL(hackData.signUrl).searchParams).calls.length, 5)
 
+  // 2b. Hackathon team fund template (expenses reimbursements + prize split stipends)
+  const teamFund = await handlePrepareCreateFund({
+    template: 'hackathon-team',
+    teams: [
+      { lane: 'expenses', clerk, financeOfficer: reviewer1 },
+      { lane: 'prize', reviewers: [reviewer1, reviewer2, reviewer3], quorum: 2 },
+    ],
+  })
+  assert.equal(teamFund.isError, undefined, teamFund.content[0]?.text)
+  const teamData = teamFund.structuredContent as { messageCount: number; opensFund: boolean; signUrl: string }
+  assert.equal(teamData.messageCount, 6)
+  assert.equal(teamData.opensFund, true)
+  const teamParsed = parseSignBatchParams(new URL(teamData.signUrl).searchParams)
+  assert.equal(teamParsed.calls.length, 6)
+  assert.equal(teamParsed.calls[0].args[0], 'Hackathon team fund')
+  assert.deepEqual(
+    teamParsed.calls.find((call) => call.method === 'Configure' && call.args[1] === 'prize')?.args,
+    ['6', 'prize', `${reviewer1},${reviewer2},${reviewer3}`, '2'],
+  )
+
   // 3. Rejects validation failures (clerk == financeOfficer)
   const invalid = await handlePrepareCreateFund({
     template: 'oss-project-budget',

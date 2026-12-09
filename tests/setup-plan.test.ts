@@ -54,7 +54,7 @@ function populateTemplate(id: SetupTemplateId): SetupPlan {
       case 'open_grants':
         return { ...team, reviewers: [A2, A3, A4] }
       case 'stipends':
-        return { ...team, approvers: [A2, A3] }
+        return { ...team, approvers: [A2, A3, A4] }
     }
   })
   return plan
@@ -96,24 +96,37 @@ test('parseSetupAmount converts GNOT decimals to ugnot and validates non-ugnot i
   assert.equal(parseSetupAmount('1.5', 'uother'), null)
 })
 
-test('SETUP_TEMPLATES includes all 5 templates and builds exact ordered release 6 calls', () => {
+test('SETUP_TEMPLATES includes all 6 templates in wizard order with audience labels and builds exact release 6 calls', () => {
   assert.deepEqual(
     SETUP_TEMPLATES.map((t) => t.id),
     [
-      'gno-grant-program',
-      'sub-dao-ai-agent',
-      'open-micro-grants',
-      'oss-project-budget',
       'hackathon-prize-pool',
+      'hackathon-team',
+      'oss-project-budget',
+      'gno-grant-program',
+      'open-micro-grants',
+      'sub-dao-ai-agent',
+    ],
+  )
+  assert.deepEqual(
+    SETUP_TEMPLATES.map((t) => [t.id, t.audience]),
+    [
+      ['hackathon-prize-pool', 'Hackathon organizers'],
+      ['hackathon-team', 'Hackathon teams'],
+      ['oss-project-budget', 'Open-source maintainers'],
+      ['gno-grant-program', 'DAOs and grant programs'],
+      ['open-micro-grants', 'Open grant programs'],
+      ['sub-dao-ai-agent', 'Sub-DAOs with an AI agent'],
     ],
   )
 
   const expectedCounts: Record<SetupTemplateId, number> = {
-    'gno-grant-program': 6,
-    'sub-dao-ai-agent': 6,
-    'open-micro-grants': 4,
-    'oss-project-budget': 6,
     'hackathon-prize-pool': 6,
+    'hackathon-team': 6,
+    'oss-project-budget': 6,
+    'gno-grant-program': 6,
+    'open-micro-grants': 4,
+    'sub-dao-ai-agent': 6,
   }
 
   for (const template of SETUP_TEMPLATES) {
@@ -235,6 +248,37 @@ test('exact call arguments for hackathon-prize-pool, sub-dao-ai-agent, and draft
   assert.equal(draftBuilt.calls.length, 5)
   assert.equal(draftBuilt.calls.some((c) => c.method === 'Open'), false)
   assert.equal(draftBuilt.budget.openingDepositRaw, '0')
+})
+
+test('exact call arguments for hackathon-team (expenses reimbursements + prize split stipends)', () => {
+  const teamFund = populateTemplate('hackathon-team')
+  const built = buildSetupCalls(teamFund, '11')
+
+  assert.equal(built.calls.length, 6)
+  assert.deepEqual(built.calls[0].args, [
+    'Hackathon team fund',
+    'ugnot',
+    '0',
+    daysToBlocks(30),
+    daysToBlocks(120),
+    daysToBlocks(7),
+    daysToBlocks(1, { allowZero: true }),
+  ])
+  assert.deepEqual(built.calls[1].args, ['11', 'expenses', v6.reimbursements, '1000000', '500000', 'false'])
+  assert.deepEqual(built.calls[2].args, ['11', 'prize', v6.stipends, '3000000', '1000000', 'false'])
+  assert.equal(built.calls[3].realm, v6.reimbursements)
+  assert.deepEqual(built.calls[3].args, ['11', 'expenses', A1, A2])
+  assert.equal(built.calls[4].realm, v6.stipends)
+  assert.deepEqual(built.calls[4].args, ['11', 'prize', `${A2},${A3},${A4}`, '2'])
+  assert.deepEqual(built.calls[5], {
+    realm: v6.treasury,
+    method: 'Open',
+    args: ['11'],
+    amount: '1000000',
+    denom: 'ugnot',
+    release: '6',
+    program: '11',
+  })
 })
 
 test('validateSetupPlan catches fund basics and cap validation errors inline', () => {
@@ -413,14 +457,21 @@ test('createProgram routes release 6 to the setup wizard and keeps older release
   assert.equal(createProgram('2').setupWizard, undefined)
 })
 
-test('SetupWizard renders for guests with all 5 templates and no jargon', () => {
+test('SetupWizard renders for guests with all 6 templates, audience eyebrows, and no jargon', () => {
   const html = renderToStaticMarkup(createElement(SetupWizard, { onClose: () => {} }))
   assert.match(html, /Create a fund/)
-  assert.match(html, /Gno Grant Program/)
-  assert.match(html, /Sub-DAO \+ AI Agent/)
-  assert.match(html, /Open Micro-Grants Pool/)
-  assert.match(html, /Open-source project budget/)
   assert.match(html, /Hackathon prize pool/)
+  assert.match(html, /Hackathon team fund/)
+  assert.match(html, /Open-source project budget/)
+  assert.match(html, /Gno Grant Program/)
+  assert.match(html, /Open Micro-Grants Pool/)
+  assert.match(html, /Sub-DAO \+ AI Agent/)
+  assert.match(html, /Hackathon organizers/)
+  assert.match(html, /Hackathon teams/)
+  assert.match(html, /Open-source maintainers/)
+  assert.match(html, /DAOs and grant programs/)
+  assert.match(html, /Open grant programs/)
+  assert.match(html, /Sub-DAOs with an AI agent/)
   assert.match(html, /1 signature · 6 messages/)
   assert.match(html, /1 signature · 4 messages/)
   assert.doesNotMatch(html, /ugnot/i)

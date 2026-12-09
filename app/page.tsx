@@ -15,6 +15,7 @@ import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, RESERVE_FLOOR_PROOF_
 import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
+import { UseCasesSection } from '@/components/landing/use-cases'
 import { WhatIfSection } from '@/components/landing/what-if'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
 import { CURRENT_RELEASE, formatAmount, formatGnot } from '@/lib/budget'
@@ -68,8 +69,9 @@ function Hero() {
 
       <div className="hero-bottom wrap">
         <p className="hero-description">
-          Built for Gno DAOs, co-funded grants and bounded AI agents. Donors earmark GNOT directly or via a
-          plain-transfer deposit address—send from any wallet or DAO realm, and leftovers return pro rata at close.
+          Built for hackathons, open-source projects, Gno DAOs and the AI agents that work for them. Donors earmark GNOT
+          directly or via a plain-transfer deposit address—send from any wallet or DAO realm, and leftovers return pro
+          rata at close.
         </p>
 
         <div className="hero-actions">
@@ -125,7 +127,7 @@ function SharedBalance() {
   return (
     <section className="shared-balance" aria-labelledby="shared-balance-title">
       <ScrollStatement
-        lead="One shared fund for Gno DAOs, co-funded grants and bounded AI agents. Each team spends under its own realm rule, earmarks stay ring-fenced, and a reserve floor holds funds for emergencies."
+        lead="One shared fund for hackathons, open-source projects and Gno DAOs. Each team spends under its own realm rule, earmarks stay ring-fenced, and a reserve floor holds funds for emergencies."
         highlight="Everyone sees what’s available."
       />
       <div className="wrap">
@@ -217,6 +219,7 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
       <Header />
       <main id="main" className="landing-main">
         <Hero />
+        <UseCasesSection />
         <SharedBalance />
         <WhatIfSection />
         <HowItWorks />

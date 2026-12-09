@@ -29,11 +29,12 @@ export const SETUP_RELEASE = '6' as const
 export type SetupTeamKind = 'maintenance' | 'reimbursements' | 'escalation' | 'optimistic' | 'open_grants' | 'stipends'
 
 export type SetupTemplateId =
-  | 'gno-grant-program'
-  | 'sub-dao-ai-agent'
-  | 'open-micro-grants'
-  | 'oss-project-budget'
   | 'hackathon-prize-pool'
+  | 'hackathon-team'
+  | 'oss-project-budget'
+  | 'gno-grant-program'
+  | 'open-micro-grants'
+  | 'sub-dao-ai-agent'
 
 type TeamBase = {
   lane: string
@@ -125,6 +126,7 @@ export type SetupPlan = {
 
 export type SetupTemplate = {
   id: SetupTemplateId
+  audience: string
   label: string
   tagline: string
   summary: string
@@ -233,7 +235,126 @@ const openMicroGrantsPreset = presetById('open-micro-grants')
 
 export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   {
+    id: 'hackathon-prize-pool',
+    audience: 'Hackathon organizers',
+    label: 'Hackathon prize pool',
+    tagline: '2 teams · Open applications + Milestone payouts',
+    summary: 'Open applications for initial hackathon awards plus a judge-reviewed milestone team for month 3 and month 6 payouts.',
+    plan: {
+      templateId: 'hackathon-prize-pool',
+      title: 'Hackathon prize pool',
+      asset: 'ugnot',
+      reserveFloor: '0',
+      periodDays: 90,
+      issueDays: 210,
+      maxHoldDays: 14,
+      govDelayDays: 1,
+      initialDeposit: '5',
+      teams: [
+        {
+          lane: 'applications',
+          kind: 'open_grants',
+          periodCap: '5',
+          itemCap: '1',
+          canBreachFloor: false,
+          reviewers: ['', '', ''],
+          quorum: 2,
+          maxOpen: 25,
+          maxHoldDays: 14,
+        },
+        {
+          lane: 'milestones',
+          kind: 'maintenance',
+          periodCap: '10',
+          itemCap: '5',
+          canBreachFloor: false,
+          coordinator: '',
+          reviewers: ['', '', ''],
+          quorum: 2,
+        },
+      ],
+    },
+  },
+  {
+    id: 'hackathon-team',
+    audience: 'Hackathon teams',
+    label: 'Hackathon team fund',
+    tagline: '2 teams · Expenses + Prize split',
+    summary: "A team fund instead of one teammate's wallet: a cost a teammate fronted is paid back once a second teammate approves it, and each prize share is approved by two teammates, then anyone can run the payment.",
+    plan: {
+      templateId: 'hackathon-team',
+      title: 'Hackathon team fund',
+      asset: 'ugnot',
+      reserveFloor: '0',
+      periodDays: 30,
+      issueDays: 120,
+      maxHoldDays: 7,
+      govDelayDays: 1,
+      initialDeposit: '1',
+      teams: [
+        {
+          lane: 'expenses',
+          kind: 'reimbursements',
+          periodCap: '1',
+          itemCap: '0.5',
+          canBreachFloor: false,
+          clerk: '',
+          financeOfficer: '',
+        },
+        {
+          lane: 'prize',
+          kind: 'stipends',
+          periodCap: '3',
+          itemCap: '1',
+          canBreachFloor: false,
+          approvers: ['', '', ''],
+          quorum: 2,
+        },
+      ],
+    },
+  },
+  {
+    id: 'oss-project-budget',
+    audience: 'Open-source maintainers',
+    label: 'Open-source project budget',
+    tagline: '2 teams · Maintenance 2-of-3 + Maintainer stipends',
+    summary: 'Monthly open-source budget: a 2-of-3 maintainer committee approves milestones, and maintainer stipends are approved once and then paid on schedule.',
+    plan: {
+      templateId: 'oss-project-budget',
+      title: 'Open-source project budget',
+      asset: 'ugnot',
+      reserveFloor: '0.2',
+      periodDays: 30,
+      issueDays: 180,
+      maxHoldDays: 14,
+      govDelayDays: 2,
+      initialDeposit: '3',
+      teams: [
+        {
+          lane: 'maintenance',
+          kind: 'maintenance',
+          periodCap: '2',
+          itemCap: '1',
+          canBreachFloor: false,
+          coordinator: '',
+          reviewers: ['', '', ''],
+          quorum: 2,
+        },
+        {
+          lane: 'stipends',
+          kind: 'stipends',
+          periodCap: '1',
+          itemCap: '0.25',
+          canBreachFloor: false,
+          approvers: ['', '', ''],
+          quorum: 2,
+        },
+      ],
+    },
+  },
+  {
     id: 'gno-grant-program',
+    audience: 'DAOs and grant programs',
     label: gnoGrantPreset.label,
     tagline: '2 teams · Maintenance 2-of-3 + Reimbursements',
     summary: 'Shared grant treasury with milestone review by a 2-of-3 committee and finance-approved reimbursements.',
@@ -271,7 +392,39 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
     },
   },
   {
+    id: 'open-micro-grants',
+    audience: 'Open grant programs',
+    label: openMicroGrantsPreset.label,
+    tagline: '1 team · Open grants committee',
+    summary: 'Public micro-grants pool where anyone on Gno.land can apply and a committee approves in full or in part.',
+    plan: {
+      templateId: 'open-micro-grants',
+      title: openMicroGrantsPreset.title,
+      asset: openMicroGrantsPreset.asset,
+      reserveFloor: ugnotToGnotString(openMicroGrantsPreset.reserveFloor),
+      periodDays: openMicroGrantsPreset.periodDays,
+      issueDays: openMicroGrantsPreset.issueDays,
+      maxHoldDays: openMicroGrantsPreset.maxHoldDays,
+      govDelayDays: openMicroGrantsPreset.govDelayDays,
+      initialDeposit: '2',
+      teams: [
+        {
+          lane: 'grants',
+          kind: 'open_grants',
+          periodCap: '1',
+          itemCap: '0.25',
+          canBreachFloor: false,
+          reviewers: ['', '', ''],
+          quorum: 2,
+          maxOpen: 10,
+          maxHoldDays: 7,
+        },
+      ],
+    },
+  },
+  {
     id: 'sub-dao-ai-agent',
+    audience: 'Sub-DAOs with an AI agent',
     label: subDaoPreset.label,
     tagline: '2 teams · 3-tier Operations + Guarded AI agent',
     summary: 'Escalating approvals for Sub-DAO operations alongside a tightly capped AI agent team with guardian veto.',
@@ -310,114 +463,6 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
           guardian1: '',
           guardian2: '',
           challengeDays: 1,
-        },
-      ],
-    },
-  },
-  {
-    id: 'open-micro-grants',
-    label: openMicroGrantsPreset.label,
-    tagline: '1 team · Open grants committee',
-    summary: 'Public micro-grants pool where anyone on Gno.land can apply and a committee approves in full or in part.',
-    plan: {
-      templateId: 'open-micro-grants',
-      title: openMicroGrantsPreset.title,
-      asset: openMicroGrantsPreset.asset,
-      reserveFloor: ugnotToGnotString(openMicroGrantsPreset.reserveFloor),
-      periodDays: openMicroGrantsPreset.periodDays,
-      issueDays: openMicroGrantsPreset.issueDays,
-      maxHoldDays: openMicroGrantsPreset.maxHoldDays,
-      govDelayDays: openMicroGrantsPreset.govDelayDays,
-      initialDeposit: '2',
-      teams: [
-        {
-          lane: 'grants',
-          kind: 'open_grants',
-          periodCap: '1',
-          itemCap: '0.25',
-          canBreachFloor: false,
-          reviewers: ['', '', ''],
-          quorum: 2,
-          maxOpen: 10,
-          maxHoldDays: 7,
-        },
-      ],
-    },
-  },
-  {
-    id: 'oss-project-budget',
-    label: 'Open-source project budget',
-    tagline: '2 teams · Maintenance 2-of-3 + Maintainer stipends',
-    summary: 'Monthly open-source budget: a 2-of-3 maintainer committee approves milestones, and maintainer stipends are approved once and then paid on schedule.',
-    plan: {
-      templateId: 'oss-project-budget',
-      title: 'Open-source project budget',
-      asset: 'ugnot',
-      reserveFloor: '0.2',
-      periodDays: 30,
-      issueDays: 180,
-      maxHoldDays: 14,
-      govDelayDays: 2,
-      initialDeposit: '3',
-      teams: [
-        {
-          lane: 'maintenance',
-          kind: 'maintenance',
-          periodCap: '2',
-          itemCap: '1',
-          canBreachFloor: false,
-          coordinator: '',
-          reviewers: ['', '', ''],
-          quorum: 2,
-        },
-        {
-          lane: 'stipends',
-          kind: 'stipends',
-          periodCap: '1',
-          itemCap: '0.25',
-          canBreachFloor: false,
-          approvers: ['', '', ''],
-          quorum: 2,
-        },
-      ],
-    },
-  },
-  {
-    id: 'hackathon-prize-pool',
-    label: 'Hackathon prize pool',
-    tagline: '2 teams · Open applications + Milestone payouts',
-    summary: 'Open applications for initial hackathon awards plus a judge-reviewed milestone team for month 3 and month 6 payouts.',
-    plan: {
-      templateId: 'hackathon-prize-pool',
-      title: 'Hackathon prize pool',
-      asset: 'ugnot',
-      reserveFloor: '0',
-      periodDays: 90,
-      issueDays: 210,
-      maxHoldDays: 14,
-      govDelayDays: 1,
-      initialDeposit: '5',
-      teams: [
-        {
-          lane: 'applications',
-          kind: 'open_grants',
-          periodCap: '5',
-          itemCap: '1',
-          canBreachFloor: false,
-          reviewers: ['', '', ''],
-          quorum: 2,
-          maxOpen: 25,
-          maxHoldDays: 14,
-        },
-        {
-          lane: 'milestones',
-          kind: 'maintenance',
-          periodCap: '10',
-          itemCap: '5',
-          canBreachFloor: false,
-          coordinator: '',
-          reviewers: ['', '', ''],
-          quorum: 2,
         },
       ],
     },

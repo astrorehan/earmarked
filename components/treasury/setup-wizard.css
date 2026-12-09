@@ -109,9 +109,20 @@
 .wizard-template-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.35rem 0.65rem;
+}
+
+.wizard-template-title {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.wizard-template-audience {
+  font-size: 0.65rem;
+  line-height: 1.25;
 }
 
 .wizard-template-head strong {
