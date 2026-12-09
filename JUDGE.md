@@ -52,6 +52,11 @@ An AI assistant can do all of this with you through MCP. It reads, checks and pr
 also be a team member, behind two fences: a session key the chain limits to one realm, and the team's own caps and
 guardian veto. The live fund has such a team.
 
+The **Hackathon prize pool** template pairs open applications for initial awards with a judge-reviewed milestone team
+that pays at month 3 and month 6 after a milestone review—the same shape as this hackathon's Builder Retention prize.
+[Fund #7](https://earmarked.space/treasury?program=7&release=6) was set up from it in one signature
+([transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)).
+
 ## Built for the treasury rules in the draft Gno.land Constitution
 
 Gno.land's [draft Constitution](https://github.com/gnolang/gno/blob/fc79041f4cd1a7b3ed4b316dc5ac14162eb78730/docs/CONSTITUTION.md)
@@ -196,8 +201,8 @@ behaving.
    becomes the memo and its fingerprint the evidence, so reviewers open it and the app checks it against the chain
    with no secret code. Your application waits for the committee's review.
 7. Or start your own fund: **New fund** inside any fund, or **Create a fund** on the
-   [app lobby](https://earmarked.space/treasury), opens a guided setup with templates (grant program, open micro-grants,
-   open-source budget, hackathon prize pool, AI agent sub-DAO). It creates the fund, adds and sets up every team, and
+   [app lobby](https://earmarked.space/treasury), opens a guided setup with templates (hackathon prize pool, hackathon
+   team fund, open-source budget, grant program, open micro-grants, AI agent sub-DAO). It creates the fund, adds and sets up every team, and
    opens it with a first deposit in **one Adena signature**: one transaction, all or nothing. Fund #7 was made this
    way ([transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)).
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL, liveCheckURL } from '../../components/landing/live-program'
+import { FUND_7_URL, LIVE_PROGRAM, LIVE_PROGRAM_URL, liveCheckURL } from '../../components/landing/live-program'
 
 test('hero shows the live fund CTA, Connect your AI CTA, and live What-If cases without overflow on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -93,4 +93,52 @@ test('FAQ and Guarantees animate height smoothly and Built on cards are opaque',
   await faq.locator('.faq-trigger').nth(1).click()
   await expect(firstTrigger).toHaveAttribute('aria-expanded', 'false')
   await expect(faq.locator('.faq-trigger').nth(1)).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('Who it is for section shows four use cases, deep-links into the setup wizard, and drops setup on close', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const useCases = page.locator('#use-cases')
+  await expect(useCases.getByRole('heading', { level: 2, name: 'Money more than one person puts in.' })).toBeVisible()
+  const cards = useCases.locator('.use-case-card')
+  await expect(cards).toHaveCount(4)
+
+  await expect(cards.nth(0).getByRole('heading', { level: 3, name: 'Running a hackathon?' })).toBeVisible()
+  await expect(cards.nth(0).getByRole('link', { name: /Fund #7 was set up from this template in one signature/ })).toHaveAttribute('href', FUND_7_URL)
+  await expect(cards.nth(0).getByRole('link', { name: 'Start from the hackathon template' })).toHaveAttribute(
+    'href',
+    '/treasury?setup=hackathon-prize-pool',
+  )
+  await expect(cards.nth(1).getByRole('heading', { level: 3, name: 'Building as a team?' })).toBeVisible()
+  await expect(cards.nth(2).getByRole('heading', { level: 3, name: 'Maintaining open source?' })).toBeVisible()
+  await expect(cards.nth(3).getByRole('heading', { level: 3, name: 'Running a DAO or a grant program?' })).toBeVisible()
+
+  await cards.nth(1).getByRole('link', { name: 'Start a team fund' }).click()
+  await expect(page).toHaveURL(/\/treasury\?setup=hackathon-team$/, { timeout: 15_000 })
+
+  const wizard = page.getByRole('dialog', { name: 'Create a fund' })
+  await expect(wizard).toBeVisible()
+  const teamFundCard = wizard.locator('.wizard-template-card', { hasText: 'Hackathon team fund' })
+  await expect(teamFundCard).toHaveAttribute('aria-pressed', 'true')
+  await expect(teamFundCard).toContainText('Hackathon teams')
+
+  // Closing the wizard drops the setup param so reloading stays on the lobby.
+  await wizard.getByRole('button', { name: 'Close' }).click()
+  await expect(wizard).toHaveCount(0)
+  await expect(page).toHaveURL(/\/treasury$/)
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Open a shared fund.' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Create a fund' })).toHaveCount(0)
+
+  // An unknown setup template id leaves the lobby closed.
+  await page.goto('/treasury?setup=not-a-real-template')
+  await expect(page.getByRole('heading', { level: 1, name: 'Open a shared fund.' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Create a fund' })).toHaveCount(0)
+
+  // Phone viewport has no horizontal overflow on the opened wizard from deep link.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/treasury?setup=hackathon-team')
+  await expect(page.getByRole('dialog', { name: 'Create a fund' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })

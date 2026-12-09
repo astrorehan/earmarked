@@ -91,6 +91,9 @@ export const LIVE_SNAPSHOT_LABEL = `Snapshot · block ${formatAmount(LIVE_PROGRA
 
 export const LIVE_PROGRAM_URL = programURL(LIVE_PROGRAM.release, LIVE_PROGRAM.id)
 
+/** Release 6 Fund #7, created from the Hackathon prize pool template in one signature. */
+export const FUND_7_URL = programURL('6', '7')
+
 export function liveSpendingCheckURL(amount: string, lane: PolicyLane) {
   const params = new URLSearchParams({ program: LIVE_PROGRAM.id, release: LIVE_PROGRAM.release, amount, checkLane: lane })
   return `/treasury/check?${params}`

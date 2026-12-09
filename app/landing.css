@@ -925,6 +925,155 @@
   }
 }
 
+.ambient-use-cases .ambient-green {
+  top: -8%;
+  left: -26%;
+}
+
+.ambient-use-cases .ambient-warm {
+  right: -22%;
+  bottom: -10%;
+}
+
+/* ---------- Who It's For (Use Cases) ---------- */
+
+.use-cases-section {
+  display: grid;
+  gap: clamp(1.75rem, 3vw, 2.5rem);
+  margin-top: clamp(3.75rem, 6.5vw, 5.5rem);
+}
+
+.use-cases-head {
+  max-width: 42rem;
+}
+
+.use-cases-lead {
+  max-width: 39rem;
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.use-cases-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+}
+
+@media (min-width: 52rem) {
+  .use-cases-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.35rem;
+  }
+}
+
+.use-case-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.85rem;
+  padding: clamp(1.25rem, 2.6vw, 1.85rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  box-shadow: var(--surface-rim), var(--shadow-card);
+  transition:
+    transform 240ms var(--ease),
+    border-color 220ms var(--ease),
+    box-shadow 240ms var(--ease);
+}
+
+@media (hover: hover) {
+  .use-case-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+    box-shadow: var(--surface-rim), var(--shadow-float);
+  }
+}
+
+.use-case-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.use-case-audience {
+  color: var(--primary);
+}
+
+.use-case-tiles {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+}
+
+.use-case-tiles .candy-tile {
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.62rem;
+}
+
+.use-case-tiles .candy-tile svg {
+  width: 15px;
+  height: 15px;
+}
+
+.use-case-title {
+  font-size: clamp(1.3rem, 1.08rem + 0.75vw, 1.6rem);
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  line-height: 1.16;
+  text-wrap: balance;
+}
+
+.use-case-body {
+  color: var(--muted-foreground);
+  font-size: 0.96rem;
+  line-height: 1.58;
+  text-wrap: pretty;
+}
+
+.use-case-footer {
+  display: grid;
+  justify-items: start;
+  gap: 0.85rem;
+  margin-top: auto;
+  padding-top: 0.45rem;
+}
+
+.use-case-proof {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.45rem;
+  max-width: 100%;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.use-case-proof .amount-dot {
+  margin-top: 0.4rem;
+}
+
+.use-case-proof-arrow {
+  display: inline;
+  vertical-align: -0.18em;
+}
+
+.use-case-cta {
+  max-width: 100%;
+  height: auto;
+  min-height: 2.55rem;
+  padding: 0.52rem 1.05rem;
+  font-size: 0.9rem;
+  white-space: normal;
+  text-align: left;
+}
+
 /* The statement's light grows as its words light up. */
 .statement-pin {
   isolation: isolate;

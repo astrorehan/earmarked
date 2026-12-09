@@ -44,6 +44,7 @@ import {
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
+import { getSetupTemplate, type SetupTemplateId } from '@/lib/setup-plan'
 import {
   adena,
   isWalletRemembered,
@@ -69,7 +70,7 @@ import { useReceipts } from './transactions'
 
 type Overlay =
   | { type: 'select' }
-  | { type: 'setup' }
+  | { type: 'setup'; template?: SetupTemplateId }
   | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
   | { type: 'program' | 'refund' | 'period' | 'request' | 'follow'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
@@ -183,8 +184,12 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     status: errorStatus,
     // The lobby and playground do not read a default program from Onyx until the user opens one.
   } = useTreasuryRead<Workspace>(validId && !playground && !lobby ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
+  const setupParam = params.get('setup')
+  const setupTemplate = lobby && setupParam ? getSetupTemplate(setupParam)?.id : undefined
   const [account, setAccount] = useState<WalletAccount>()
-  const [overlay, setOverlay] = useState<Overlay>()
+  const [overlay, setOverlay] = useState<Overlay | undefined>(() =>
+    setupTemplate ? { type: 'setup', template: setupTemplate } : undefined,
+  )
   const { receipts, track } = useReceipts(refresh)
   const checkWallet = useRef(false)
   const program = workspace?.program
@@ -200,6 +205,15 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     (path = '/treasury', extra?: Record<string, string>) => workspacePath(release, id, path, extra),
     [release, id],
   )
+
+  useEffect(() => {
+    if (!setupTemplate) return
+    setOverlay((current) =>
+      current?.type === 'setup' && current.template === setupTemplate
+        ? current
+        : { type: 'setup', template: setupTemplate },
+    )
+  }, [setupTemplate])
 
   // Old links named a section of the single treasury page. Send them to the page that now holds it.
   useLayoutEffect(() => {
@@ -272,10 +286,17 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     setAccount(next)
   }
 
-  // An open item lives in the link, so closing it returns to the same page without the item.
+  // An open item or setup deep link lives in the URL, so closing it removes the param without scrolling.
   const closeDialog = () => {
     setOverlay(undefined)
-    if (hasItem) router.replace(href(pathname), { scroll: false })
+    if (hasItem) {
+      router.replace(href(pathname), { scroll: false })
+    } else if (params.has('setup')) {
+      const next = new URLSearchParams(params.toString())
+      next.delete('setup')
+      const query = next.toString()
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+    }
   }
 
   function selectProgram(nextRelease: Release, value: string) {
@@ -587,10 +608,12 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
       )}
       {visibleOverlay?.type === 'setup' && (
         <SetupWizardWithRouter
+          key={visibleOverlay.template ?? 'default'}
           account={account}
           onAccount={updateAccount}
           onComplete={completeAction}
           onClose={closeDialog}
+          initialTemplate={visibleOverlay.template}
         />
       )}
       {visibleOverlay?.type === 'wallet' && (

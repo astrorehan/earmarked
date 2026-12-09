@@ -493,7 +493,10 @@ export function SetupWizard({
                   onClick={() => applyTemplate(template.id)}
                 >
                   <span className="wizard-template-head">
-                    <strong>{template.label}</strong>
+                    <span className="wizard-template-title">
+                      <span className="wizard-template-audience label-mono">{template.audience}</span>
+                      <strong>{template.label}</strong>
+                    </span>
                     <Status tone={selectedTemplate === template.id ? 'green' : 'muted'}>
                       1 signature · {msgCount} messages
                     </Status>

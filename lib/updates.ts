@@ -28,6 +28,28 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'use-cases-and-team-fund-template',
+    version: 'App update',
+    title: 'Use cases on the landing page, Hackathon team fund template and wizard deep links',
+    dateLabel: '9 December 2026',
+    updatedIso: '2026-12-09T10:00:00Z',
+    blocks: 'Web app · Release 6 contracts unchanged',
+    summary:
+      'Added a use-case layer across the landing page, setup wizard and AI guide, plus a Hackathon team fund template and direct /treasury?setup=<template> deep links.',
+    bullets: [
+      'Added the “Who it’s for” section to the landing page with four situations—hackathon organizers, hackathon teams, open-source maintainers, and DAOs and grant programs—each opening the setup wizard with its matching template.',
+      'Added the Hackathon team fund template (hackathon-team) in the setup wizard and MCP prepare_create_fund: Expenses (reimbursements, approved by a second teammate) and Prize split (stipends, approved by two teammates, then anyone can run the payment).',
+      'Added audience labels to every template card in the setup wizard, reordered templates to lead with hackathons, and added /treasury?setup=<template> deep links that open the wizard preselected for guests and connected wallets alike.',
+      'Added a Hackathon team fund example prompt on /ai and documented the four use cases in README.md and JUDGE.md.',
+    ],
+    links: [
+      { label: 'Who it’s for', href: '/#use-cases' },
+      { label: 'Start a team fund', href: '/treasury?setup=hackathon-team' },
+      { label: 'Start from the hackathon template', href: '/treasury?setup=hackathon-prize-pool' },
+      { label: 'Connect your AI', href: '/ai' },
+    ],
+  },
+  {
     slug: 'stipends-govdao-one-signature',
     version: 'Release 6 additions',
     title: 'Recurring stipends, GovDAO funding and one-signature setup',
