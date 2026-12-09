@@ -11,17 +11,17 @@ jobs:
   gno:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: gnolang/gno
           ref: 23a4d6f1b2595e319077a11f8f82d2fb66e319a8 # v1.8.0
           path: .ci/gno
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: .ci/gno/go.mod
           cache-dependency-path: .ci/gno/go.sum
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
       - name: Gno unit tests, seeded ledger checks, and transaction costs
@@ -39,10 +39,10 @@ jobs:
   web:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24.11.1'
           cache: npm
