@@ -1,0 +1,35 @@
+name: Bug report
+description: Something in the app, a realm or the MCP server behaves wrongly
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options: [Web app, Contracts (realms), MCP server, Docs]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open /treasury?release=6&fund=…
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Release, fund and transaction hash
+      placeholder: treasury/v6, Fund #3, tx 0x…
+  - type: textarea
+    id: extra
+    attributes:
+      label: Browser, wallet or AI client, and anything else
