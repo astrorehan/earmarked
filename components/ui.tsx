@@ -157,6 +157,11 @@ const KNOWN_LANE_TILES: Record<string, { color: string; icon: IconName }> = {
   events: { color: 'rose', icon: 'globe' },
   ops: { color: 'slate', icon: 'settings' },
   operations: { color: 'slate', icon: 'settings' },
+  // Team names the setup templates use, drawn like the rule behind them.
+  applications: { color: 'indigo', icon: 'handCoins' },
+  milestones: { color: 'violet', icon: 'layers' },
+  expenses: { color: 'amber', icon: 'receipt' },
+  prize: { color: 'teal', icon: 'clock' },
 }
 
 const FALLBACK_TILE_COLORS = ['teal', 'indigo', 'rose', 'slate', 'ink'] as const

@@ -121,7 +121,7 @@ test('Who it is for section shows four use cases, deep-links into the setup wiza
   await expect(wizard).toBeVisible()
   const teamFundCard = wizard.locator('.wizard-template-card', { hasText: 'Hackathon team fund' })
   await expect(teamFundCard).toHaveAttribute('aria-pressed', 'true')
-  await expect(teamFundCard).toContainText('Hackathon teams')
+  await expect(teamFundCard).toContainText('Pay back costs and split the prize.')
 
   // Closing the wizard drops the setup param so reloading stays on the lobby.
   await wizard.getByRole('button', { name: 'Close' }).click()

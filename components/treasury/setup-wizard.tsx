@@ -1,8 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Icon, PolicyTile, Status } from '@/components/ui'
+import { useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Icon, PolicyTile } from '@/components/ui'
 import { formatReadableAmount, readableUnit } from '@/lib/assets'
 import {
   ADENA_URL,
@@ -15,12 +15,10 @@ import {
   transactionLink,
   type Release,
 } from '@/lib/budget'
-import { formatBlocksPreview } from '@/lib/fund-presets'
 import {
   buildSetupCalls,
   cloneTemplatePlan,
   createBlankTeam,
-  daysToBlocks,
   estimateSetupBatchBudget,
   parseAddressList,
   predictNextProgramId,
@@ -53,7 +51,7 @@ const STEP_ORDER: readonly { id: Exclude<WizardStep, 'done'>; label: string }[] 
   { id: 'template', label: 'Template' },
   { id: 'basics', label: 'Basics' },
   { id: 'teams', label: 'Teams' },
-  { id: 'review', label: 'Review & sign' },
+  { id: 'review', label: 'Review' },
 ]
 
 const TEAM_KIND_OPTIONS: readonly SetupTeamKind[] = [
@@ -64,11 +62,6 @@ const TEAM_KIND_OPTIONS: readonly SetupTeamKind[] = [
   'optimistic',
   'stipends',
 ]
-
-function templateMessageCount(plan: SetupPlan): number {
-  const openCount = (plan.initialDeposit ?? '').trim() && (plan.initialDeposit ?? '').trim() !== '0' ? 1 : 0
-  return 1 + plan.teams.length * 2 + openCount
-}
 
 function shareBaseOrigin(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
@@ -85,117 +78,210 @@ function buildTeamPath(id: string, teamSlug: string, release: Release = SETUP_RE
   return `/treasury/teams/${encodeURIComponent(teamSlug)}?program=${encodeURIComponent(id)}&release=${encodeURIComponent(release)}`
 }
 
-function AddressField({
+/** One line on who decides, shown next to the team's budget before signing. */
+function approvalLine(team: SetupTeamPlan): string {
+  switch (team.kind) {
+    case 'maintenance':
+    case 'open_grants':
+      return `${team.quorum} of ${team.reviewers.filter(Boolean).length} reviewers approve`
+    case 'stipends':
+      return `${team.quorum} of ${team.approvers.filter(Boolean).length} approvers agree`
+    case 'reimbursements':
+      return 'The finance approver decides'
+    case 'escalation':
+      return 'Bigger payments need more approvals'
+    case 'optimistic':
+      return `A guardian can veto for ${team.challengeDays} ${team.challengeDays === 1 ? 'day' : 'days'}`
+  }
+}
+
+/** An emptied number input stays empty and fails validation instead of turning into 0. */
+function readNumber(value: string): number {
+  return value.trim() === '' ? Number.NaN : Number(value)
+}
+
+function Field({
   id,
   label,
-  roleHelp,
-  value,
+  note,
   error,
-  disabled,
-  walletAddress,
-  onChange,
+  action,
+  children,
 }: {
   id: string
   label: string
-  roleHelp: string
-  value: string
+  note?: string
   error?: string
-  disabled?: boolean
-  walletAddress?: string
-  onChange: (next: string) => void
+  action?: ReactNode
+  children: ReactNode
 }) {
   return (
     <div className="wizard-field">
       <div className="wizard-field-head">
         <label htmlFor={id}>{label}</label>
-        {walletAddress && value.trim() !== walletAddress && (
-          <button
-            type="button"
-            className="wizard-self-btn"
-            disabled={disabled}
-            onClick={() => onChange(walletAddress)}
-          >
+        {action}
+      </div>
+      {children}
+      {error ? (
+        <p className="wizard-inline-error" id={`${id}-note`} role="alert">
+          {error}
+        </p>
+      ) : (
+        note && (
+          <p className="wizard-hint" id={`${id}-note`}>
+            {note}
+          </p>
+        )
+      )}
+    </div>
+  )
+}
+
+function ValueField({
+  id,
+  label,
+  note,
+  error,
+  unit,
+  onValue,
+  ...input
+}: {
+  id: string
+  label: string
+  note?: string
+  error?: string
+  unit?: string
+  onValue: (value: string) => void
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'onChange'>) {
+  const describedBy = [unit && `${id}-unit`, (error || note) && `${id}-note`].filter(Boolean).join(' ')
+  return (
+    <Field id={id} label={label} note={note} error={error}>
+      <span className="wizard-input">
+        <input
+          {...input}
+          id={id}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={describedBy || undefined}
+          onChange={(event) => onValue(event.target.value)}
+        />
+        {unit && (
+          <span className="wizard-unit" id={`${id}-unit`}>
+            {unit}
+          </span>
+        )}
+      </span>
+    </Field>
+  )
+}
+
+/** Rarely changed settings stay folded, and unfold on their own when one of them needs fixing. */
+function MoreSettings({ needsAttention, children }: { needsAttention: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(needsAttention)
+  useEffect(() => {
+    if (needsAttention) setOpen(true)
+  }, [needsAttention])
+  return (
+    <details className="wizard-more" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        More settings <Icon name="chevron" size={16} />
+      </summary>
+      <div className="wizard-more-body">{children}</div>
+    </details>
+  )
+}
+
+function AddressField({
+  id,
+  label,
+  note,
+  value,
+  error,
+  walletAddress,
+  onChange,
+}: {
+  id: string
+  label: string
+  note: string
+  value: string
+  error?: string
+  walletAddress?: string
+  onChange: (next: string) => void
+}) {
+  return (
+    <Field
+      id={id}
+      label={label}
+      note={note}
+      error={error}
+      action={
+        walletAddress && value.trim() !== walletAddress ? (
+          <button type="button" className="wizard-self-btn" onClick={() => onChange(walletAddress)}>
             Use my wallet
           </button>
-        )}
-      </div>
+        ) : undefined
+      }
+    >
       <input
         id={id}
         className="mono"
         type="text"
         value={value}
-        disabled={disabled}
-        placeholder="g1..."
+        placeholder="g1…"
         spellCheck={false}
         autoCapitalize="off"
         autoComplete="off"
         maxLength={64}
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={`${id}-note`}
         onChange={(event) => onChange(event.target.value)}
       />
-      <p className="wizard-hint">{roleHelp}</p>
-      {error && (
-        <p className="wizard-inline-error" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
+    </Field>
   )
 }
 
 function ReviewersField({
   id,
   label,
-  roleHelp,
+  note,
   reviewers,
-  minCount,
   error,
-  disabled,
   onChange,
 }: {
   id: string
   label: string
-  roleHelp: string
+  note: string
   reviewers: string[]
-  minCount: number
   error?: string
-  disabled?: boolean
   onChange: (next: string[]) => void
 }) {
   const [text, setText] = useState(() => reviewers.filter(Boolean).join('\n'))
-  const parsed = parseAddressList(text)
-  const validCount = parsed.filter(isAddress).length
+  const validCount = parseAddressList(text).filter(isAddress).length
 
   return (
-    <div className="wizard-field">
-      <div className="wizard-field-head">
-        <label htmlFor={id}>{label}</label>
-        <small className="wizard-hint">
-          {validCount} valid {validCount === 1 ? 'address' : 'addresses'} (min {minCount}, max 7)
-        </small>
-      </div>
+    <Field
+      id={id}
+      label={label}
+      note={note}
+      error={error}
+      action={validCount > 0 ? <span className="wizard-count">{validCount} added</span> : undefined}
+    >
       <textarea
         id={id}
         value={text}
-        disabled={disabled}
-        placeholder={'Paste g1 addresses, one per line or separated by commas'}
+        rows={3}
+        placeholder="One g1 address per line"
         spellCheck={false}
         autoCapitalize="off"
         autoComplete="off"
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={`${id}-note`}
         onChange={(event) => {
           const nextText = event.target.value
           setText(nextText)
           onChange(parseAddressList(nextText))
         }}
       />
-      <p className="wizard-hint">{roleHelp}</p>
-      {error && (
-        <p className="wizard-inline-error" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
+    </Field>
   )
 }
 
@@ -219,7 +305,7 @@ export function SetupWizard({
   const [selectedTemplate, setSelectedTemplate] = useState<SetupTemplateId>(initialTemplate)
   const [plan, setPlan] = useState<SetupPlan>(() => cloneTemplatePlan(initialTemplate))
   const [customAsset, setCustomAsset] = useState(false)
-  const [newTeamKind, setNewTeamKind] = useState<SetupTeamKind>('open_grants')
+  const [addingTeam, setAddingTeam] = useState(false)
   const [showErrors, setShowErrors] = useState<Record<'basics' | 'teams', boolean>>({
     basics: false,
     teams: false,
@@ -234,10 +320,17 @@ export function SetupWizard({
   const [createdProgramId, setCreatedProgramId] = useState<string>()
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const pendingRef = useRef(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     setAccount(initialAccount)
   }, [initialAccount])
+
+  // Each step starts at its question, scrolled to the top, for sighted and screen reader users alike.
+  useEffect(() => {
+    headingRef.current?.closest('dialog')?.scrollTo({ top: 0 })
+    headingRef.current?.focus({ preventScroll: true })
+  }, [step])
 
   useEffect(() => {
     const check = () => setInstalled(Boolean(adena()))
@@ -294,11 +387,12 @@ export function SetupWizard({
     }))
   }
 
-  function addTeam() {
+  function addTeam(kind: SetupTeamKind) {
+    setAddingTeam(false)
     setPlan((current) => {
       if (current.teams.length >= MAX_POLICIES) return current
       const blank = createBlankTeam(
-        newTeamKind,
+        kind,
         current.teams.map((team) => team.lane),
         current.maxHoldDays,
       )
@@ -430,7 +524,7 @@ export function SetupWizard({
     return [
       {
         key: 'fund',
-        label: `${plan.title.trim() || `Fund #${createdProgramId}`} (Fund overview)`,
+        label: `${plan.title.trim() || `Fund #${createdProgramId}`} overview`,
         url: fundUrl,
       },
       ...plan.teams.map((team) => ({
@@ -444,408 +538,318 @@ export function SetupWizard({
   const stepIndex = STEP_ORDER.findIndex((item) => item.id === step)
   const budget = previewBuild?.budget ?? estimateSetupBatchBudget([])
   const opensFund = previewBuild?.opensFund ?? false
+  const locked = signing || walletBusy
+  const amountMode = asset === 'ugnot' ? 'decimal' : 'numeric'
+  const basicsError = (key: string) => (showErrors.basics ? validation.basicsErrors[key] : undefined)
+
+  const heading = (text: string) => (
+    <h3 className="wizard-question" ref={headingRef} tabIndex={-1}>
+      {text}
+    </h3>
+  )
 
   return (
     <Dialog
       title={step === 'done' ? 'Your fund is live' : 'Create a fund'}
       onClose={finishAndClose}
-      busy={signing || walletBusy}
-      className="setup-wizard-dialog"
+      busy={locked}
+      className={`setup-wizard-dialog${step === 'done' ? ' is-done' : ''}`}
     >
       {step !== 'done' && (
         <ol className="wizard-stepper" aria-label="Fund setup steps">
-          {STEP_ORDER.map((item, idx) => {
-            const isCurrent = item.id === step
-            const isDone = idx < stepIndex
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className="wizard-step-btn"
-                  aria-current={isCurrent ? 'step' : undefined}
-                  data-done={isDone ? 'true' : undefined}
-                  disabled={signing || walletBusy}
-                  onClick={() => goToStep(item.id)}
-                >
-                  <span className="wizard-step-num">{isDone ? '✓' : idx + 1}</span>
-                  <span className="wizard-step-label">{item.label}</span>
-                </button>
-              </li>
-            )
-          })}
+          {STEP_ORDER.map((item, idx) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="wizard-step-btn"
+                aria-current={item.id === step ? 'step' : undefined}
+                data-done={idx < stepIndex ? 'true' : undefined}
+                disabled={locked}
+                onClick={() => goToStep(item.id)}
+              >
+                {item.label}
+              </button>
+            </li>
+          ))}
         </ol>
       )}
 
       {step === 'template' && (
         <div className="wizard-section">
-          <p className="dialog-intro">
-            Pick a starting template. You can adjust every budget, duration, and team before signing once.
-          </p>
+          {heading('What is the fund for?')}
           <div className="wizard-templates" role="group" aria-label="Fund templates">
-            {SETUP_TEMPLATES.map((template) => {
-              const msgCount = templateMessageCount(template.plan)
-              return (
-                <button
-                  key={template.id}
-                  type="button"
-                  className="wizard-template-card"
-                  aria-pressed={selectedTemplate === template.id}
-                  onClick={() => applyTemplate(template.id)}
-                >
-                  <span className="wizard-template-head">
-                    <span className="wizard-template-title">
-                      <span className="wizard-template-audience label-mono">{template.audience}</span>
-                      <strong>{template.label}</strong>
-                    </span>
-                    <Status tone={selectedTemplate === template.id ? 'green' : 'muted'}>
-                      1 signature · {msgCount} messages
-                    </Status>
+            {SETUP_TEMPLATES.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                className="wizard-template-card"
+                aria-pressed={selectedTemplate === template.id}
+                onClick={() => applyTemplate(template.id)}
+              >
+                <span className="wizard-template-top" aria-hidden>
+                  <span className="wizard-template-tiles">
+                    {template.plan.teams.map((team) => (
+                      <PolicyTile key={team.lane} lane={team.lane} kind={team.kind} />
+                    ))}
                   </span>
-                  <span className="wizard-template-tagline">{template.tagline}</span>
-                  <p className="wizard-template-summary">{template.summary}</p>
-                </button>
-              )
-            })}
+                  <span className="wizard-template-check">
+                    <Icon name="tick" size={14} />
+                  </span>
+                </span>
+                <strong>{template.label}</strong>
+                <span className="wizard-template-summary">{template.summary}</span>
+              </button>
+            ))}
           </div>
           <div className="wizard-footer">
-            <button type="button" className="button button-outline" onClick={onClose}>
-              Cancel
+            <button type="button" className="button" onClick={() => goToStep('basics')}>
+              Continue <Icon name="arrow" size={16} />
             </button>
-            <div className="wizard-footer-end">
-              <button type="button" className="button" onClick={() => goToStep('basics')}>
-                Next: Fund details <Icon name="arrow" size={16} />
-              </button>
-            </div>
           </div>
         </div>
       )}
 
       {step === 'basics' && (
         <div className="wizard-section">
-          <p className="dialog-intro">
-            Name your fund and set its timing in days. All amounts are in {unitLabel}.
-          </p>
+          {heading('Name it and set the pace')}
 
-          <div className="wizard-field">
-            <label htmlFor={`${baseId}-title`}>Fund name</label>
-            <input
+          <div className="wizard-card">
+            <ValueField
               id={`${baseId}-title`}
+              label="Fund name"
               type="text"
               value={plan.title}
               maxLength={80}
-              aria-invalid={showErrors.basics && validation.basicsErrors.title ? 'true' : undefined}
-              onChange={(event) => setPlan((current) => ({ ...current, title: event.target.value }))}
+              error={basicsError('title')}
+              onValue={(title) => setPlan((current) => ({ ...current, title }))}
             />
-            {showErrors.basics && validation.basicsErrors.title && (
-              <p className="wizard-inline-error" role="alert">{validation.basicsErrors.title}</p>
-            )}
-          </div>
-
-          <div className="wizard-grid-2">
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-asset-mode`}>Asset</label>
-              <select
-                id={`${baseId}-asset-mode`}
-                value={customAsset ? 'custom' : 'gnot'}
-                onChange={(event) => {
-                  const isCustom = event.target.value === 'custom'
-                  setCustomAsset(isCustom)
-                  if (!isCustom) setPlan((current) => ({ ...current, asset: 'ugnot' }))
-                }}
-              >
-                <option value="gnot">GNOT (default)</option>
-                <option value="custom">Other bank coin or GRC20 token</option>
-              </select>
-              {customAsset && (
-                <input
-                  className="mono"
-                  type="text"
-                  aria-label="Custom asset denomination or GRC20 key"
-                  placeholder="grc20:t..."
-                  value={plan.asset}
-                  aria-invalid={showErrors.basics && validation.basicsErrors.asset ? 'true' : undefined}
-                  onChange={(event) => setPlan((current) => ({ ...current, asset: event.target.value }))}
-                />
-              )}
-              {showErrors.basics && validation.basicsErrors.asset && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.asset}</p>
-              )}
-            </div>
-
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-floor`}>Reserve floor ({unitLabel})</label>
-              <input
-                id={`${baseId}-floor`}
-                type="text"
-                inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-                value={plan.reserveFloor}
-                aria-invalid={showErrors.basics && validation.basicsErrors.reserveFloor ? 'true' : undefined}
-                onChange={(event) => setPlan((current) => ({ ...current, reserveFloor: event.target.value }))}
-              />
-              <p className="wizard-hint">Protected general balance that routine teams cannot spend.</p>
-              {showErrors.basics && validation.basicsErrors.reserveFloor && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.reserveFloor}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="wizard-grid-2">
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-period`}>Budget period (days)</label>
-              <input
+            <ValueField
+              id={`${baseId}-deposit`}
+              label="Opening deposit"
+              note="Enter 0 to add money later."
+              unit={unitLabel}
+              type="text"
+              inputMode={amountMode}
+              value={plan.initialDeposit ?? ''}
+              error={basicsError('initialDeposit')}
+              onValue={(initialDeposit) => setPlan((current) => ({ ...current, initialDeposit }))}
+            />
+            <div className="wizard-grid-2">
+              <ValueField
                 id={`${baseId}-period`}
+                label="Budgets reset every"
+                unit="days"
                 type="number"
                 min={1}
                 step="any"
                 value={Number.isFinite(plan.periodDays) ? plan.periodDays : ''}
-                aria-invalid={showErrors.basics && validation.basicsErrors.periodDays ? 'true' : undefined}
-                onChange={(event) => setPlan((current) => ({ ...current, periodDays: Number(event.target.value) }))}
+                error={basicsError('periodDays')}
+                onValue={(value) => setPlan((current) => ({ ...current, periodDays: readNumber(value) }))}
               />
-              <p className="wizard-hint">
-                How often team caps reset.{daysToBlocks(plan.periodDays) ? ` (${formatBlocksPreview(daysToBlocks(plan.periodDays)!)})` : ''}
-              </p>
-              {showErrors.basics && validation.basicsErrors.periodDays && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.periodDays}</p>
-              )}
-            </div>
-
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-issue`}>Takes requests for (days)</label>
-              <input
+              <ValueField
                 id={`${baseId}-issue`}
+                label="Takes requests for"
+                unit="days"
                 type="number"
                 min={1}
                 step="any"
                 value={Number.isFinite(plan.issueDays) ? plan.issueDays : ''}
-                aria-invalid={showErrors.basics && validation.basicsErrors.issueDays ? 'true' : undefined}
-                onChange={(event) => setPlan((current) => ({ ...current, issueDays: Number(event.target.value) }))}
+                error={basicsError('issueDays')}
+                onValue={(value) => setPlan((current) => ({ ...current, issueDays: readNumber(value) }))}
               />
-              <p className="wizard-hint">
-                How long the fund accepts new requests before closing.
-              </p>
-              {showErrors.basics && validation.basicsErrors.issueDays && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.issueDays}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="wizard-grid-2">
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-hold`}>Longest review window (days)</label>
-              <input
-                id={`${baseId}-hold`}
-                type="number"
-                min={1}
-                step="any"
-                value={Number.isFinite(plan.maxHoldDays) ? plan.maxHoldDays : ''}
-                aria-invalid={showErrors.basics && validation.basicsErrors.maxHoldDays ? 'true' : undefined}
-                onChange={(event) => setPlan((current) => ({ ...current, maxHoldDays: Number(event.target.value) }))}
-              />
-              <p className="wizard-hint">Longest time a pending request can hold money.</p>
-              {showErrors.basics && validation.basicsErrors.maxHoldDays && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.maxHoldDays}</p>
-              )}
             </div>
 
-            <div className="wizard-field">
-              <label htmlFor={`${baseId}-gov`}>Safety delay on changes (days)</label>
-              <input
-                id={`${baseId}-gov`}
-                type="number"
-                min={0}
-                step="any"
-                value={Number.isFinite(plan.govDelayDays) ? plan.govDelayDays : ''}
-                aria-invalid={showErrors.basics && validation.basicsErrors.govDelayDays ? 'true' : undefined}
-                onChange={(event) => setPlan((current) => ({ ...current, govDelayDays: Number(event.target.value) }))}
-              />
-              <p className="wizard-hint">Wait before cap or team changes take effect (0 for immediate).</p>
-              {showErrors.basics && validation.basicsErrors.govDelayDays && (
-                <p className="wizard-inline-error" role="alert">{validation.basicsErrors.govDelayDays}</p>
+            <MoreSettings
+              needsAttention={['asset', 'reserveFloor', 'maxHoldDays', 'govDelayDays'].some((key) => basicsError(key))}
+            >
+              <div className="wizard-grid-2">
+                <Field id={`${baseId}-asset-mode`} label="Asset">
+                  <select
+                    id={`${baseId}-asset-mode`}
+                    value={customAsset ? 'custom' : 'gnot'}
+                    onChange={(event) => {
+                      const isCustom = event.target.value === 'custom'
+                      setCustomAsset(isCustom)
+                      if (!isCustom) setPlan((current) => ({ ...current, asset: 'ugnot' }))
+                    }}
+                  >
+                    <option value="gnot">GNOT</option>
+                    <option value="custom">Another coin or token</option>
+                  </select>
+                </Field>
+                <ValueField
+                  id={`${baseId}-floor`}
+                  label="Reserve floor"
+                  note="Kept back unless a team may spend it."
+                  unit={unitLabel}
+                  type="text"
+                  inputMode={amountMode}
+                  value={plan.reserveFloor}
+                  error={basicsError('reserveFloor')}
+                  onValue={(reserveFloor) => setPlan((current) => ({ ...current, reserveFloor }))}
+                />
+              </div>
+              {customAsset && (
+                <ValueField
+                  id={`${baseId}-asset`}
+                  label="Coin denom or GRC20 key"
+                  className="mono"
+                  type="text"
+                  placeholder="grc20:t…"
+                  value={plan.asset}
+                  error={basicsError('asset')}
+                  onValue={(value) => setPlan((current) => ({ ...current, asset: value }))}
+                />
               )}
-            </div>
-          </div>
-
-          <div className="wizard-field">
-            <label htmlFor={`${baseId}-deposit`}>Opening deposit ({unitLabel}, optional)</label>
-            <input
-              id={`${baseId}-deposit`}
-              type="text"
-              inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-              value={plan.initialDeposit ?? ''}
-              aria-invalid={showErrors.basics && validation.basicsErrors.initialDeposit ? 'true' : undefined}
-              onChange={(event) => setPlan((current) => ({ ...current, initialDeposit: event.target.value }))}
-            />
-            <p className="wizard-hint">
-              Add an opening deposit to open the fund in the same signature, or enter 0 to save as a configured draft and fund later.
-            </p>
-            {showErrors.basics && validation.basicsErrors.initialDeposit && (
-              <p className="wizard-inline-error" role="alert">{validation.basicsErrors.initialDeposit}</p>
-            )}
+              <div className="wizard-grid-2">
+                <ValueField
+                  id={`${baseId}-hold`}
+                  label="Longest review"
+                  note="After that, held money is released."
+                  unit="days"
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={Number.isFinite(plan.maxHoldDays) ? plan.maxHoldDays : ''}
+                  error={basicsError('maxHoldDays')}
+                  onValue={(value) => setPlan((current) => ({ ...current, maxHoldDays: readNumber(value) }))}
+                />
+                <ValueField
+                  id={`${baseId}-gov`}
+                  label="Delay on rule changes"
+                  note="Enter 0 for no delay."
+                  unit="days"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={Number.isFinite(plan.govDelayDays) ? plan.govDelayDays : ''}
+                  error={basicsError('govDelayDays')}
+                  onValue={(value) => setPlan((current) => ({ ...current, govDelayDays: readNumber(value) }))}
+                />
+              </div>
+            </MoreSettings>
           </div>
 
           <div className="wizard-footer">
-            <button type="button" className="button button-outline" onClick={() => setStep('template')}>
+            <button type="button" className="button wizard-back" onClick={() => setStep('template')}>
               Back
             </button>
-            <div className="wizard-footer-end">
-              <button type="button" className="button" onClick={() => goToStep('teams')}>
-                Next: Teams &amp; people <Icon name="arrow" size={16} />
-              </button>
-            </div>
+            <button type="button" className="button" onClick={() => goToStep('teams')}>
+              Continue <Icon name="arrow" size={16} />
+            </button>
           </div>
         </div>
       )}
 
       {step === 'teams' && (
         <div className="wizard-section">
-          <p className="dialog-intro">
-            Set each team&apos;s caps in {unitLabel} and assign the g1 addresses for its roles. Every team is added and configured in the same signature.
-          </p>
+          {heading('Who spends, and who approves?')}
 
           {showErrors.teams && validation.teamsErrors.teams && (
             <p className="form-error" role="alert">{validation.teamsErrors.teams}</p>
           )}
 
           {plan.teams.map((team, index) => {
-            const prefix = `teams.${index}`
-            const err = (key: string) => (showErrors.teams ? validation.teamsErrors[`${prefix}.${key}`] : undefined)
+            const id = `${baseId}-${index}`
+            const err = (key: string) => (showErrors.teams ? validation.teamsErrors[`teams.${index}.${key}`] : undefined)
             const ruleCopy = TEAM_KIND_COPY[team.kind]
             const teamTitle = team.lane.trim() ? policyInfo(team.lane.trim(), team.kind).title : ruleCopy.label
+            const approvals = (people: string[], min: number, label = 'Approvals needed') => (
+              <ValueField
+                id={`${id}-quorum`}
+                label={label}
+                unit={people.filter(Boolean).length > 0 ? `of ${people.filter(Boolean).length}` : undefined}
+                type="number"
+                min={min}
+                max={7}
+                value={'quorum' in team && Number.isFinite(team.quorum) ? team.quorum : ''}
+                error={err('quorum')}
+                onValue={(value) => updateTeam(index, (t) => ('quorum' in t ? { ...t, quorum: readNumber(value) } : t))}
+              />
+            )
 
             return (
-              <section className="wizard-team-card" key={`${team.kind}-${index}`}>
+              <section className="wizard-card" key={`${team.kind}-${index}`} aria-label={teamTitle}>
                 <div className="wizard-team-head">
-                  <div className="wizard-team-title">
-                    <PolicyTile lane={team.lane || team.kind} kind={team.kind} />
-                    <div>
-                      <h3>{teamTitle}</h3>
-                      <p className="wizard-team-rule">{ruleCopy.ruleSentence}</p>
-                    </div>
+                  <PolicyTile lane={team.lane || team.kind} kind={team.kind} />
+                  <div>
+                    <h4>{teamTitle}</h4>
+                    <p className="wizard-hint">{ruleCopy.ruleSentence}</p>
                   </div>
                   {plan.teams.length > 1 && (
                     <button
                       type="button"
-                      className="button button-outline button-small"
+                      className="icon-button"
+                      aria-label={`Remove ${teamTitle}`}
+                      title="Remove team"
                       onClick={() => removeTeam(index)}
                     >
-                      <Icon name="trash" size={14} /> Remove
+                      <Icon name="trash" size={16} />
                     </button>
                   )}
                 </div>
 
                 <div className="wizard-grid-2">
-                  <div className="wizard-field">
-                    <label htmlFor={`${baseId}-${index}-name`}>Team name</label>
-                    <input
-                      id={`${baseId}-${index}-name`}
-                      type="text"
-                      value={team.lane}
-                      maxLength={32}
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      aria-invalid={err('lane') ? 'true' : undefined}
-                      onChange={(event) => updateTeam(index, (t) => ({ ...t, lane: event.target.value }))}
-                    />
-                    <p className="wizard-hint">Lowercase letters, digits, - or _.</p>
-                    {err('lane') && <p className="wizard-inline-error" role="alert">{err('lane')}</p>}
-                  </div>
-
-                  <div className="wizard-field">
-                    <span className="wizard-field-label">Reserve floor access</span>
-                    <label className="action-checkbox" style={{ marginTop: '0.35rem' }}>
-                      <input
-                        type="checkbox"
-                        checked={team.canBreachFloor}
-                        onChange={(event) => updateTeam(index, (t) => ({ ...t, canBreachFloor: event.target.checked }))}
-                      />
-                      <span>May draw from the reserve floor</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="wizard-grid-2">
-                  <div className="wizard-field">
-                    <label htmlFor={`${baseId}-${index}-pcap`}>Budget per period ({unitLabel})</label>
-                    <input
-                      id={`${baseId}-${index}-pcap`}
-                      type="text"
-                      inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-                      value={team.periodCap}
-                      aria-invalid={err('periodCap') ? 'true' : undefined}
-                      onChange={(event) => updateTeam(index, (t) => ({ ...t, periodCap: event.target.value }))}
-                    />
-                    {err('periodCap') && <p className="wizard-inline-error" role="alert">{err('periodCap')}</p>}
-                  </div>
-
-                  <div className="wizard-field">
-                    <label htmlFor={`${baseId}-${index}-icap`}>Limit per request ({unitLabel})</label>
-                    <input
-                      id={`${baseId}-${index}-icap`}
-                      type="text"
-                      inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-                      value={team.itemCap}
-                      aria-invalid={err('itemCap') ? 'true' : undefined}
-                      onChange={(event) => updateTeam(index, (t) => ({ ...t, itemCap: event.target.value }))}
-                    />
-                    {err('itemCap') && <p className="wizard-inline-error" role="alert">{err('itemCap')}</p>}
-                  </div>
+                  <ValueField
+                    id={`${id}-pcap`}
+                    label="Budget per period"
+                    unit={unitLabel}
+                    type="text"
+                    inputMode={amountMode}
+                    value={team.periodCap}
+                    error={err('periodCap')}
+                    onValue={(periodCap) => updateTeam(index, (t) => ({ ...t, periodCap }))}
+                  />
+                  <ValueField
+                    id={`${id}-icap`}
+                    label="Limit per request"
+                    unit={unitLabel}
+                    type="text"
+                    inputMode={amountMode}
+                    value={team.itemCap}
+                    error={err('itemCap')}
+                    onValue={(itemCap) => updateTeam(index, (t) => ({ ...t, itemCap }))}
+                  />
                 </div>
 
                 {team.kind === 'maintenance' && (
                   <>
                     <AddressField
-                      id={`${baseId}-${index}-coord`}
+                      id={`${id}-coord`}
                       label="Coordinator"
-                      roleHelp="Submits milestone payment requests and proof."
+                      note="Files the payment requests."
                       value={team.coordinator}
                       error={err('coordinator')}
                       walletAddress={account?.address}
                       onChange={(value) => updateTeam(index, (t) => (t.kind === 'maintenance' ? { ...t, coordinator: value } : t))}
                     />
                     <ReviewersField
-                      id={`${baseId}-${index}-rev`}
-                      label="Reviewers (2–7)"
-                      roleHelp="Vote to approve or reject milestones. Nobody can vote on their own payout."
+                      id={`${id}-rev`}
+                      label="Reviewers"
+                      note="2 to 7 people. Nobody votes on their own payout."
                       reviewers={team.reviewers}
-                      minCount={2}
                       error={err('reviewers')}
                       onChange={(reviewers) => updateTeam(index, (t) => (t.kind === 'maintenance' ? { ...t, reviewers } : t))}
                     />
-                    <div className="wizard-field">
-                      <label htmlFor={`${baseId}-${index}-quorum`}>Approvals needed</label>
-                      <input
-                        id={`${baseId}-${index}-quorum`}
-                        type="number"
-                        min={2}
-                        max={7}
-                        value={team.quorum}
-                        aria-invalid={err('quorum') ? 'true' : undefined}
-                        onChange={(event) =>
-                          updateTeam(index, (t) =>
-                            t.kind === 'maintenance' ? { ...t, quorum: Number(event.target.value) } : t,
-                          )
-                        }
-                      />
-                      {err('quorum') && <p className="wizard-inline-error" role="alert">{err('quorum')}</p>}
-                    </div>
+                    {approvals(team.reviewers, 2)}
                   </>
                 )}
 
                 {team.kind === 'reimbursements' && (
                   <div className="wizard-grid-2">
                     <AddressField
-                      id={`${baseId}-${index}-clerk`}
+                      id={`${id}-clerk`}
                       label="Requester"
-                      roleHelp="Submits expenses and receipts."
+                      note="Files the expenses."
                       value={team.clerk}
                       error={err('clerk')}
                       walletAddress={account?.address}
                       onChange={(value) => updateTeam(index, (t) => (t.kind === 'reimbursements' ? { ...t, clerk: value } : t))}
                     />
                     <AddressField
-                      id={`${baseId}-${index}-fin`}
+                      id={`${id}-fin`}
                       label="Finance approver"
-                      roleHelp="Approves in full, approves less with a note, or rejects (must differ from requester)."
+                      note="Must be someone else."
                       value={team.financeOfficer}
                       error={err('financeOfficer')}
                       walletAddress={account?.address}
@@ -856,92 +860,75 @@ export function SetupWizard({
 
                 {team.kind === 'escalation' && (
                   <>
+                    <AddressField
+                      id={`${id}-req`}
+                      label="Requester"
+                      note="Files the payment requests."
+                      value={team.requester}
+                      error={err('requester')}
+                      walletAddress={account?.address}
+                      onChange={(value) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, requester: value } : t))}
+                    />
                     <div className="wizard-grid-2">
                       <AddressField
-                        id={`${baseId}-${index}-req`}
-                        label="Requester"
-                        roleHelp="Submits operational payment requests."
-                        value={team.requester}
-                        error={err('requester')}
-                        walletAddress={account?.address}
-                        onChange={(value) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, requester: value } : t))}
-                      />
-                      <AddressField
-                        id={`${baseId}-${index}-petty`}
+                        id={`${id}-petty`}
                         label="Tier 1 approver"
-                        roleHelp="Decides small requests up to the Tier 1 limit."
+                        note="Decides small requests alone."
                         value={team.pettyApprover}
                         error={err('pettyApprover')}
                         walletAddress={account?.address}
                         onChange={(value) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, pettyApprover: value } : t))}
                       />
+                      <ValueField
+                        id={`${id}-plim`}
+                        label="Tier 1 limit"
+                        unit={unitLabel}
+                        type="text"
+                        inputMode={amountMode}
+                        value={team.pettyLimit}
+                        error={err('pettyLimit')}
+                        onValue={(pettyLimit) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, pettyLimit } : t))}
+                      />
                     </div>
-                    <AddressField
-                      id={`${baseId}-${index}-escfin`}
-                      label="Finance approver (Tiers 2 & 3)"
-                      roleHelp="Decides Tier 2 requests and co-approves Tier 3 requests."
-                      value={team.financeOfficer}
-                      error={err('financeOfficer')}
-                      walletAddress={account?.address}
-                      onChange={(value) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, financeOfficer: value } : t))}
-                    />
+                    <div className="wizard-grid-2">
+                      <AddressField
+                        id={`${id}-escfin`}
+                        label="Finance approver"
+                        note="Decides tier 2, co-approves tier 3."
+                        value={team.financeOfficer}
+                        error={err('financeOfficer')}
+                        walletAddress={account?.address}
+                        onChange={(value) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, financeOfficer: value } : t))}
+                      />
+                      <ValueField
+                        id={`${id}-slim`}
+                        label="Tier 2 limit"
+                        unit={unitLabel}
+                        type="text"
+                        inputMode={amountMode}
+                        value={team.standardLimit}
+                        error={err('standardLimit')}
+                        onValue={(standardLimit) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, standardLimit } : t))}
+                      />
+                    </div>
                     <ReviewersField
-                      id={`${baseId}-${index}-escrev`}
-                      label="Tier 3 reviewers (2–7)"
-                      roleHelp="Co-approve large or split payments above the Tier 2 limit by quorum."
+                      id={`${id}-escrev`}
+                      label="Tier 3 reviewers"
+                      note="2 to 7 people for anything above tier 2."
                       reviewers={team.reviewers}
-                      minCount={2}
                       error={err('reviewers')}
                       onChange={(reviewers) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, reviewers } : t))}
                     />
-                    <div className="wizard-grid-2">
-                      <div className="wizard-field">
-                        <label htmlFor={`${baseId}-${index}-plim`}>Tier 1 limit ({unitLabel})</label>
-                        <input
-                          id={`${baseId}-${index}-plim`}
-                          type="text"
-                          inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-                          value={team.pettyLimit}
-                          aria-invalid={err('pettyLimit') ? 'true' : undefined}
-                          onChange={(event) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, pettyLimit: event.target.value } : t))}
-                        />
-                        {err('pettyLimit') && <p className="wizard-inline-error" role="alert">{err('pettyLimit')}</p>}
-                      </div>
-                      <div className="wizard-field">
-                        <label htmlFor={`${baseId}-${index}-slim`}>Tier 2 limit ({unitLabel})</label>
-                        <input
-                          id={`${baseId}-${index}-slim`}
-                          type="text"
-                          inputMode={asset === 'ugnot' ? 'decimal' : 'numeric'}
-                          value={team.standardLimit}
-                          aria-invalid={err('standardLimit') ? 'true' : undefined}
-                          onChange={(event) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, standardLimit: event.target.value } : t))}
-                        />
-                        {err('standardLimit') && <p className="wizard-inline-error" role="alert">{err('standardLimit')}</p>}
-                      </div>
-                    </div>
-                    <div className="wizard-field">
-                      <label htmlFor={`${baseId}-${index}-escq`}>Tier 3 approvals needed</label>
-                      <input
-                        id={`${baseId}-${index}-escq`}
-                        type="number"
-                        min={2}
-                        max={7}
-                        value={team.quorum}
-                        aria-invalid={err('quorum') ? 'true' : undefined}
-                        onChange={(event) => updateTeam(index, (t) => (t.kind === 'escalation' ? { ...t, quorum: Number(event.target.value) } : t))}
-                      />
-                      {err('quorum') && <p className="wizard-inline-error" role="alert">{err('quorum')}</p>}
-                    </div>
+                    {approvals(team.reviewers, 2, 'Tier 3 approvals needed')}
                   </>
                 )}
 
                 {team.kind === 'optimistic' && (
                   <>
                     <AddressField
-                      id={`${baseId}-${index}-prop`}
+                      id={`${id}-prop`}
                       label="Proposer"
-                      roleHelp="Submits proposals (for example, an AI agent or on-call responder)."
+                      note="For example, your AI agent's wallet."
                       value={team.proposer}
                       error={err('proposer')}
                       walletAddress={account?.address}
@@ -949,217 +936,226 @@ export function SetupWizard({
                     />
                     <div className="wizard-grid-2">
                       <AddressField
-                        id={`${baseId}-${index}-g1`}
+                        id={`${id}-g1`}
                         label="First guardian"
-                        roleHelp="Can veto any proposal during the review window."
+                        note="Can veto any proposal."
                         value={team.guardian1}
                         error={err('guardian1')}
                         walletAddress={account?.address}
                         onChange={(value) => updateTeam(index, (t) => (t.kind === 'optimistic' ? { ...t, guardian1: value } : t))}
                       />
                       <AddressField
-                        id={`${baseId}-${index}-g2`}
+                        id={`${id}-g2`}
                         label="Second guardian"
-                        roleHelp="Backup guardian who can also veto during the review window."
+                        note="Can veto too, as a backup."
                         value={team.guardian2}
                         error={err('guardian2')}
                         walletAddress={account?.address}
                         onChange={(value) => updateTeam(index, (t) => (t.kind === 'optimistic' ? { ...t, guardian2: value } : t))}
                       />
                     </div>
-                    <div className="wizard-field">
-                      <label htmlFor={`${baseId}-${index}-ch`}>Guardian review window (days)</label>
-                      <input
-                        id={`${baseId}-${index}-ch`}
-                        type="number"
-                        min={0.01}
-                        step="any"
-                        value={Number.isFinite(team.challengeDays) ? team.challengeDays : ''}
-                        aria-invalid={err('challengeDays') ? 'true' : undefined}
-                        onChange={(event) => updateTeam(index, (t) => (t.kind === 'optimistic' ? { ...t, challengeDays: Number(event.target.value) } : t))}
-                      />
-                      <p className="wizard-hint">Must be shorter than the fund&apos;s longest review window ({plan.maxHoldDays} days).</p>
-                      {err('challengeDays') && <p className="wizard-inline-error" role="alert">{err('challengeDays')}</p>}
-                    </div>
+                    <ValueField
+                      id={`${id}-ch`}
+                      label="Time to veto"
+                      note={`Shorter than the longest review (${plan.maxHoldDays} days).`}
+                      unit="days"
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      value={Number.isFinite(team.challengeDays) ? team.challengeDays : ''}
+                      error={err('challengeDays')}
+                      onValue={(value) => updateTeam(index, (t) => (t.kind === 'optimistic' ? { ...t, challengeDays: readNumber(value) } : t))}
+                    />
                   </>
                 )}
 
                 {team.kind === 'open_grants' && (
                   <>
                     <ReviewersField
-                      id={`${baseId}-${index}-ogrev`}
-                      label="Committee reviewers (1–7)"
-                      roleHelp="Review public applications and approve in full, in part, or reject."
+                      id={`${id}-ogrev`}
+                      label="Committee reviewers"
+                      note="1 to 7 people. Nobody votes on their own application."
                       reviewers={team.reviewers}
-                      minCount={1}
                       error={err('reviewers')}
                       onChange={(reviewers) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, reviewers } : t))}
                     />
-                    <div className="wizard-grid-2">
-                      <div className="wizard-field">
-                        <label htmlFor={`${baseId}-${index}-ogq`}>Approvals needed</label>
-                        <input
-                          id={`${baseId}-${index}-ogq`}
-                          type="number"
-                          min={1}
-                          max={7}
-                          value={team.quorum}
-                          aria-invalid={err('quorum') ? 'true' : undefined}
-                          onChange={(event) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, quorum: Number(event.target.value) } : t))}
-                        />
-                        {err('quorum') && <p className="wizard-inline-error" role="alert">{err('quorum')}</p>}
-                      </div>
-                      <div className="wizard-field">
-                        <label htmlFor={`${baseId}-${index}-ogopen`}>Max open applications</label>
-                        <input
-                          id={`${baseId}-${index}-ogopen`}
-                          type="number"
-                          min={1}
-                          max={50}
-                          value={team.maxOpen}
-                          aria-invalid={err('maxOpen') ? 'true' : undefined}
-                          onChange={(event) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, maxOpen: Number(event.target.value) } : t))}
-                        />
-                        {err('maxOpen') && <p className="wizard-inline-error" role="alert">{err('maxOpen')}</p>}
-                      </div>
-                    </div>
-                    <div className="wizard-field">
-                      <label htmlFor={`${baseId}-${index}-oghold`}>Max review window per application (days)</label>
-                      <input
-                        id={`${baseId}-${index}-oghold`}
-                        type="number"
-                        min={1}
-                        step="any"
-                        value={Number.isFinite(team.maxHoldDays) ? team.maxHoldDays : ''}
-                        aria-invalid={err('maxHoldDays') ? 'true' : undefined}
-                        onChange={(event) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, maxHoldDays: Number(event.target.value) } : t))}
-                      />
-                      <p className="wizard-hint">At most the fund&apos;s longest review window ({plan.maxHoldDays} days).</p>
-                      {err('maxHoldDays') && <p className="wizard-inline-error" role="alert">{err('maxHoldDays')}</p>}
-                    </div>
+                    {approvals(team.reviewers, 1)}
                   </>
                 )}
 
                 {team.kind === 'stipends' && (
                   <>
                     <ReviewersField
-                      id={`${baseId}-${index}-stapp`}
-                      label="Approvers (1–7)"
-                      roleHelp="Propose recurring payments and agree to each schedule once. Nobody votes on a schedule that pays them."
+                      id={`${id}-stapp`}
+                      label="Approvers"
+                      note="1 to 7 people. Nobody votes on their own payment."
                       reviewers={team.approvers}
-                      minCount={1}
                       error={err('approvers')}
                       onChange={(approvers) => updateTeam(index, (t) => (t.kind === 'stipends' ? { ...t, approvers } : t))}
                     />
-                    <div className="wizard-field">
-                      <label htmlFor={`${baseId}-${index}-stq`}>Approvals needed</label>
-                      <input
-                        id={`${baseId}-${index}-stq`}
-                        type="number"
-                        min={1}
-                        max={7}
-                        value={team.quorum}
-                        aria-invalid={err('quorum') ? 'true' : undefined}
-                        onChange={(event) => updateTeam(index, (t) => (t.kind === 'stipends' ? { ...t, quorum: Number(event.target.value) } : t))}
-                      />
-                      <p className="wizard-hint">Schedules are proposed after the fund opens. Each payment must still fit this team&apos;s limits when it runs.</p>
-                      {err('quorum') && <p className="wizard-inline-error" role="alert">{err('quorum')}</p>}
-                    </div>
+                    {approvals(team.approvers, 1)}
                   </>
                 )}
+
+                <MoreSettings needsAttention={['lane', 'maxOpen', 'maxHoldDays'].some((key) => err(key))}>
+                  <ValueField
+                    id={`${id}-name`}
+                    label="Team name"
+                    note="Lowercase letters, digits, - or _."
+                    type="text"
+                    value={team.lane}
+                    maxLength={32}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    error={err('lane')}
+                    onValue={(lane) => updateTeam(index, (t) => ({ ...t, lane }))}
+                  />
+                  {team.kind === 'open_grants' && (
+                    <div className="wizard-grid-2">
+                      <ValueField
+                        id={`${id}-ogopen`}
+                        label="Open applications at once"
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={Number.isFinite(team.maxOpen) ? team.maxOpen : ''}
+                        error={err('maxOpen')}
+                        onValue={(value) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, maxOpen: readNumber(value) } : t))}
+                      />
+                      <ValueField
+                        id={`${id}-oghold`}
+                        label="Longest review"
+                        unit="days"
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={Number.isFinite(team.maxHoldDays) ? team.maxHoldDays : ''}
+                        error={err('maxHoldDays')}
+                        onValue={(value) => updateTeam(index, (t) => (t.kind === 'open_grants' ? { ...t, maxHoldDays: readNumber(value) } : t))}
+                      />
+                    </div>
+                  )}
+                  <label className="action-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={team.canBreachFloor}
+                      onChange={(event) => updateTeam(index, (t) => ({ ...t, canBreachFloor: event.target.checked }))}
+                    />
+                    <span>May spend the reserve floor</span>
+                  </label>
+                </MoreSettings>
               </section>
             )
           })}
 
-          {plan.teams.length < MAX_POLICIES && (
-            <div className="wizard-add-team">
-              <select
-                aria-label="Choose a team rule to add"
-                value={newTeamKind}
-                onChange={(event) => setNewTeamKind(event.target.value as SetupTeamKind)}
-              >
+          {plan.teams.length < MAX_POLICIES &&
+            (addingTeam ? (
+              <div className="wizard-kinds" role="group" aria-label="Choose how the new team approves payments">
                 {TEAM_KIND_OPTIONS.map((kind) => (
-                  <option key={kind} value={kind}>{TEAM_KIND_COPY[kind].label}</option>
+                  <button key={kind} type="button" className="wizard-kind" onClick={() => addTeam(kind)}>
+                    <PolicyTile lane={TEAM_KIND_COPY[kind].defaultLane} kind={kind} />
+                    <span>{TEAM_KIND_COPY[kind].label}</span>
+                  </button>
                 ))}
-              </select>
-              <button type="button" className="button button-outline button-small" onClick={addTeam}>
-                <Icon name="plus" size={15} /> Add another team
+              </div>
+            ) : (
+              <button type="button" className="wizard-add" onClick={() => setAddingTeam(true)}>
+                <Icon name="plus" size={16} /> Add another team
               </button>
-            </div>
-          )}
+            ))}
 
           <div className="wizard-footer">
-            <button type="button" className="button button-outline" onClick={() => setStep('basics')}>
+            <button type="button" className="button wizard-back" onClick={() => setStep('basics')}>
               Back
             </button>
-            <div className="wizard-footer-end">
-              <button type="button" className="button" onClick={() => goToStep('review')}>
-                Next: Review &amp; sign <Icon name="arrow" size={16} />
-              </button>
-            </div>
+            <button type="button" className="button" onClick={() => goToStep('review')}>
+              Continue <Icon name="arrow" size={16} />
+            </button>
           </div>
         </div>
       )}
 
       {step === 'review' && previewBuild && (
         <div className="wizard-section">
-          <p className="dialog-intro">
-            Everything below runs in one atomic transaction on Onyx. If any step fails, nothing is created.
-          </p>
+          {heading('Check it, then sign once')}
 
-          <div className="wizard-review-box">
-            <div className="wizard-metrics">
-              <div className="wizard-metric">
-                <span>Messages in 1 signature</span>
-                <strong>{budget.messageCount} calls</strong>
-              </div>
-              <div className="wizard-metric">
-                <span>Refundable storage deposit cap</span>
-                <strong>Up to {formatGnot(budget.maxStorageDepositUgnot)}</strong>
-              </div>
-              <div className="wizard-metric">
-                <span>Gas fee</span>
-                <strong>{formatGnot(budget.gasFeeUgnot)}</strong>
-              </div>
-              <div className="wizard-metric">
-                <span>Opening deposit</span>
-                <strong>
-                  {opensFund
-                    ? formatReadableAmount(budget.openingDepositRaw, budget.openingDenom)
-                    : '0 (saved as ready draft)'}
-                </strong>
-              </div>
+          <div className="wizard-card">
+            <div className="wizard-review-fund">
+              <strong>{plan.title.trim()}</strong>
+              <span className="wizard-hint">
+                Takes requests for {plan.issueDays} {plan.issueDays === 1 ? 'day' : 'days'}
+              </span>
             </div>
-
-            <ol className="wizard-summary-list">
-              {previewBuild.summaryLines.map((line, idx) => (
-                <li key={idx}>{line}</li>
-              ))}
-            </ol>
-          </div>
-
-          <div className="wizard-callout">
-            <Icon name="shield" size={17} />
-            <span>
-              Your wallet only locks the actual storage Onyx uses; any unused share of the{' '}
-              {formatGnot(budget.maxStorageDepositUgnot)} cap stays in your balance.
-            </span>
-          </div>
-
-          <details className="advanced-settings cli-disclosure">
-            <summary>Inspect {previewBuild.calls.length} on-chain messages</summary>
-            <ol className="wizard-summary-list">
-              {previewBuild.calls.map((call, idx) => (
-                <li key={idx}>
-                  <code className="mono">{call.method}</code> on <code className="mono">{call.realm.split('/').slice(-2).join('/')}</code>
+            <ul className="wizard-review-teams">
+              {plan.teams.map((team) => (
+                <li key={team.lane}>
+                  <PolicyTile lane={team.lane} kind={team.kind} />
+                  <div>
+                    <strong>{policyInfo(team.lane.trim(), team.kind).title}</strong>
+                    <span className="wizard-hint">
+                      {approvalLine(team)}, up to {team.itemCap} {unitLabel} each
+                      {team.canBreachFloor && '. May spend the reserve floor'}
+                    </span>
+                  </div>
+                  <div>
+                    <strong>
+                      {team.periodCap} {unitLabel}
+                    </strong>
+                    <span className="wizard-hint">
+                      every {plan.periodDays} {plan.periodDays === 1 ? 'day' : 'days'}
+                    </span>
+                  </div>
                 </li>
               ))}
-            </ol>
-            {account && (
-              <code className="mono">
-                {previewBuild.calls.map((call) => gnokeyCommand(call, account.address)).join(' &&\n')}
-              </code>
+            </ul>
+          </div>
+
+          <dl className="wizard-costs">
+            <div>
+              <dt>Opening deposit</dt>
+              <dd>
+                {opensFund ? formatReadableAmount(budget.openingDepositRaw, budget.openingDenom) : 'None, stays a draft'}
+              </dd>
+            </div>
+            {Number(plan.reserveFloor) > 0 && (
+              <div>
+                <dt>Reserve floor</dt>
+                <dd>
+                  {plan.reserveFloor} {unitLabel}
+                </dd>
+              </div>
             )}
+            <div>
+              <dt>Network fee</dt>
+              <dd>{formatGnot(budget.gasFeeUgnot)}</dd>
+            </div>
+            <div>
+              <dt>Storage deposit, refundable</dt>
+              <dd>Up to {formatGnot(budget.maxStorageDepositUgnot)}</dd>
+            </div>
+          </dl>
+
+          <details className="wizard-more">
+            <summary>
+              See the {previewBuild.calls.length} on-chain messages <Icon name="chevron" size={16} />
+            </summary>
+            <div className="wizard-more-body">
+              <p className="wizard-hint">They run as one transaction. If one fails, nothing is created.</p>
+              <ol className="wizard-calls">
+                {previewBuild.calls.map((call, idx) => (
+                  <li key={idx}>
+                    <code className="mono">
+                      {call.realm.split('/').slice(-2).join('/')}.{call.method}
+                    </code>
+                  </li>
+                ))}
+              </ol>
+              {account && (
+                <code className="wizard-cli mono">
+                  {previewBuild.calls.map((call) => gnokeyCommand(call, account.address)).join(' &&\n')}
+                </code>
+              )}
+            </div>
           </details>
 
           {submitError && (
@@ -1180,131 +1176,78 @@ export function SetupWizard({
           )}
 
           <div className="wizard-footer">
-            <button
-              type="button"
-              className="button button-outline"
-              disabled={signing || walletBusy}
-              onClick={() => setStep('teams')}
-            >
+            <button type="button" className="button wizard-back" disabled={locked} onClick={() => setStep('teams')}>
               Back
             </button>
-            <div className="wizard-footer-end">
-              {!account ? (
-                installed ? (
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={walletBusy}
-                    onClick={() => void handleConnectWallet()}
-                  >
-                    <Icon name="wallet" size={16} />
-                    {walletBusy ? 'Waiting for Adena…' : 'Connect Adena to create'}
-                  </button>
-                ) : (
-                  <a href={ADENA_URL} className="button" target="_blank" rel="noreferrer">
-                    Connect Adena to create <Icon name="external" size={16} />
-                  </a>
-                )
-              ) : !onOnyx ? (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={walletBusy}
-                  onClick={() => void handleConnectWallet()}
-                >
-                  <Icon name="refresh" size={16} />
-                  {walletBusy ? 'Switching network…' : 'Switch Adena to Onyx'}
+            {!account ? (
+              installed ? (
+                <button type="button" className="button" disabled={walletBusy} onClick={() => void handleConnectWallet()}>
+                  <Icon name="wallet" size={16} />
+                  {walletBusy ? 'Waiting for Adena…' : 'Connect Adena to create'}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={signing}
-                  onClick={() => void handleSign()}
-                >
-                  <Icon name="wallet" size={16} />
-                  {signing
-                    ? 'Waiting for Adena…'
-                    : opensFund
-                      ? 'Create and open fund (1 signature)'
-                      : 'Create fund in 1 signature'}
-                </button>
-              )}
-            </div>
+                <a href={ADENA_URL} className="button" target="_blank" rel="noreferrer">
+                  Get Adena to create <Icon name="external" size={16} />
+                </a>
+              )
+            ) : !onOnyx ? (
+              <button type="button" className="button" disabled={walletBusy} onClick={() => void handleConnectWallet()}>
+                <Icon name="refresh" size={16} />
+                {walletBusy ? 'Switching network…' : 'Switch Adena to Onyx'}
+              </button>
+            ) : (
+              <button type="button" className="button" disabled={signing} onClick={() => void handleSign()}>
+                <Icon name="wallet" size={16} />
+                {signing ? 'Waiting for Adena…' : opensFund ? 'Sign and open the fund' : 'Sign and create the fund'}
+              </button>
+            )}
           </div>
         </div>
       )}
 
       {step === 'done' && createdProgramId && (
         <div className="wizard-section">
-          <div className="wizard-callout" data-tone="success" role="status">
-            <Icon name="check" size={18} />
-            <span>
-              <strong>
-                {resultReceipt?.status === 'confirmed'
-                  ? `Fund #${createdProgramId} was created on Onyx.`
-                  : `Transaction submitted for Fund #${createdProgramId}.`}
-              </strong>{' '}
-              {resultReceipt?.hash && (
-                <a
-                  className="quiet-link"
-                  href={transactionLink(resultReceipt.hash)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View transaction <Icon name="external" size={14} />
-                </a>
-              )}
-            </span>
-          </div>
+          <p className="wizard-hint" role="status">
+            {resultReceipt?.status === 'confirmed'
+              ? `Fund #${createdProgramId} was created on Onyx.`
+              : `Transaction submitted for Fund #${createdProgramId}.`}{' '}
+            {resultReceipt?.hash && (
+              <a className="quiet-link" href={transactionLink(resultReceipt.hash)} target="_blank" rel="noreferrer">
+                View transaction <Icon name="external" size={14} />
+              </a>
+            )}
+          </p>
 
-          <div className="wizard-field">
-            <div className="wizard-field-head">
-              <h3>Share these links with your approvers</h3>
-              <button
-                type="button"
-                className="button button-outline button-small"
-                onClick={() =>
-                  void copyText(
-                    'all',
-                    shareLinks.map((entry) => `${entry.label}: ${entry.url}`).join('\n'),
-                  )
-                }
-              >
-                <Icon name={copiedKey === 'all' ? 'check' : 'copy'} size={14} />
-                {copiedKey === 'all' ? 'Copied all' : 'Copy all links'}
-              </button>
-            </div>
-            <p className="wizard-hint">
-              Send each reviewer, finance approver, or guardian their team link so they can review requests as soon as they arrive.
-            </p>
-          </div>
-
-          <ul className="wizard-share-list">
-            {shareLinks.map((entry) => (
-              <li className="wizard-share-item" key={entry.key}>
-                <div className="wizard-share-row">
-                  <strong>{entry.label}</strong>
-                  <button
-                    type="button"
-                    className="button button-outline button-small"
-                    onClick={() => void copyText(entry.key, entry.url)}
-                  >
-                    <Icon name={copiedKey === entry.key ? 'check' : 'copy'} size={14} />
+          <div className="wizard-card">
+            <h3 className="wizard-share-title" ref={headingRef} tabIndex={-1}>
+              Share these links with your approvers
+            </h3>
+            <ul className="wizard-share-list">
+              {shareLinks.map((entry) => (
+                <li key={entry.key}>
+                  <span title={entry.url}>{entry.label}</span>
+                  <button type="button" className="wizard-self-btn" onClick={() => void copyText(entry.key, entry.url)}>
+                    <Icon name={copiedKey === entry.key ? 'tick' : 'copy'} size={14} />
                     {copiedKey === entry.key ? 'Copied' : 'Copy link'}
                   </button>
-                </div>
-                <code className="wizard-share-url mono">{entry.url}</code>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
 
           <div className="wizard-footer">
-            <div className="wizard-footer-end">
-              <button type="button" className="button" onClick={finishAndClose}>
-                Open Fund #{createdProgramId} <Icon name="arrow" size={16} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="button wizard-back"
+              onClick={() =>
+                void copyText('all', shareLinks.map((entry) => `${entry.label}: ${entry.url}`).join('\n'))
+              }
+            >
+              {copiedKey === 'all' ? 'Copied all' : 'Copy all links'}
+            </button>
+            <button type="button" className="button" onClick={finishAndClose}>
+              Open Fund #{createdProgramId} <Icon name="arrow" size={16} />
+            </button>
           </div>
         </div>
       )}
