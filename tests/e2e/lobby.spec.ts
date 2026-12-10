@@ -40,8 +40,8 @@ function mockAdenaForWizard(page: Page, remembered: boolean) {
 async function fillWizardToReview(page: Page) {
   const wizard = page.getByRole('dialog', { name: 'Create a fund' })
   await expect(wizard).toBeVisible()
-  await wizard.getByRole('button', { name: /Next: Fund details/ }).click()
-  await wizard.getByRole('button', { name: /Next: Teams/ }).click()
+  await wizard.getByRole('button', { name: 'Continue' }).click()
+  await wizard.getByRole('button', { name: 'Continue' }).click()
   await wizard.getByRole('textbox', { name: 'Coordinator' }).fill(walletAddress)
   await wizard
     .getByRole('textbox', { name: /Reviewers/ })
@@ -49,7 +49,7 @@ async function fillWizardToReview(page: Page) {
   await wizard
     .getByRole('textbox', { name: /Approvers/ })
     .fill('g1cfjr0j0cgrzgqe8eslae7x546kxf5lj9jtl9g7, g1act22s2s2vwfq44r9nlg0vrwycrud8yucldsq8')
-  await wizard.getByRole('button', { name: /Next: Review/ }).click()
+  await wizard.getByRole('button', { name: 'Continue' }).click()
   return wizard
 }
 
@@ -295,7 +295,7 @@ test('connected hub with no funds shows live fund, micro-grants, stipends, and p
 
   await page.getByRole('button', { name: /Create your first fund/ }).click()
   const wizard = await fillWizardToReview(page)
-  await wizard.getByRole('button', { name: /1 signature/ }).click()
+  await wizard.getByRole('button', { name: 'Sign and open the fund' }).click()
 
   await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
   const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })
@@ -338,7 +338,7 @@ test('guest connecting inside the lobby wizard lands on the new fund with a conn
   await page.getByRole('button', { name: 'Create a fund', exact: true }).click()
   const wizard = await fillWizardToReview(page)
   await wizard.getByRole('button', { name: /Connect Adena to create/ }).click()
-  await wizard.getByRole('button', { name: /1 signature/ }).click()
+  await wizard.getByRole('button', { name: 'Sign and open the fund' }).click()
 
   await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
   const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })

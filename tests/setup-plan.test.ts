@@ -96,7 +96,7 @@ test('parseSetupAmount converts GNOT decimals to ugnot and validates non-ugnot i
   assert.equal(parseSetupAmount('1.5', 'uother'), null)
 })
 
-test('SETUP_TEMPLATES includes all 6 templates in wizard order with audience labels and builds exact release 6 calls', () => {
+test('SETUP_TEMPLATES includes all 6 templates in wizard order and builds exact release 6 calls', () => {
   assert.deepEqual(
     SETUP_TEMPLATES.map((t) => t.id),
     [
@@ -108,18 +108,6 @@ test('SETUP_TEMPLATES includes all 6 templates in wizard order with audience lab
       'sub-dao-ai-agent',
     ],
   )
-  assert.deepEqual(
-    SETUP_TEMPLATES.map((t) => [t.id, t.audience]),
-    [
-      ['hackathon-prize-pool', 'Hackathon organizers'],
-      ['hackathon-team', 'Hackathon teams'],
-      ['oss-project-budget', 'Open-source maintainers'],
-      ['gno-grant-program', 'DAOs and grant programs'],
-      ['open-micro-grants', 'Open grant programs'],
-      ['sub-dao-ai-agent', 'Sub-DAOs with an AI agent'],
-    ],
-  )
-
   const expectedCounts: Record<SetupTemplateId, number> = {
     'hackathon-prize-pool': 6,
     'hackathon-team': 6,
@@ -457,7 +445,7 @@ test('createProgram routes release 6 to the setup wizard and keeps older release
   assert.equal(createProgram('2').setupWizard, undefined)
 })
 
-test('SetupWizard renders for guests with all 6 templates, audience eyebrows, and no jargon', () => {
+test('SetupWizard renders for guests with all 6 templates, one short line each, and no jargon', () => {
   const html = renderToStaticMarkup(createElement(SetupWizard, { onClose: () => {} }))
   assert.match(html, /Create a fund/)
   assert.match(html, /Hackathon prize pool/)
@@ -466,14 +454,10 @@ test('SetupWizard renders for guests with all 6 templates, audience eyebrows, an
   assert.match(html, /Gno Grant Program/)
   assert.match(html, /Open Micro-Grants Pool/)
   assert.match(html, /Sub-DAO \+ AI Agent/)
-  assert.match(html, /Hackathon organizers/)
-  assert.match(html, /Hackathon teams/)
-  assert.match(html, /Open-source maintainers/)
-  assert.match(html, /DAOs and grant programs/)
-  assert.match(html, /Open grant programs/)
-  assert.match(html, /Sub-DAOs with an AI agent/)
-  assert.match(html, /1 signature · 6 messages/)
-  assert.match(html, /1 signature · 4 messages/)
+  for (const template of SETUP_TEMPLATES) {
+    assert.ok(template.summary.length <= 45, `${template.id} keeps its card to one short line`)
+    assert.ok(html.includes(template.summary))
+  }
   assert.doesNotMatch(html, /ugnot/i)
   assert.doesNotMatch(html, /Dana Darurat/i)
   assert.doesNotMatch(html, /\blane\b/i)

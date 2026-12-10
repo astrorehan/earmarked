@@ -126,9 +126,8 @@ export type SetupPlan = {
 
 export type SetupTemplate = {
   id: SetupTemplateId
-  audience: string
   label: string
-  tagline: string
+  /** One short line for the template card. */
   summary: string
   plan: SetupPlan
 }
@@ -141,33 +140,33 @@ export type SetupTeamRuleCopy = {
 
 export const TEAM_KIND_COPY: Record<SetupTeamKind, SetupTeamRuleCopy> = {
   maintenance: {
-    label: 'Maintenance (quorum)',
-    ruleSentence: 'A coordinator submits milestones; a quorum of reviewers approves before payout.',
+    label: 'Maintenance',
+    ruleSentence: 'Reviewers vote on each milestone.',
     defaultLane: 'maintenance',
   },
   reimbursements: {
-    label: 'Reimbursements (finance approver)',
-    ruleSentence: 'A requester submits expenses; a separate finance approver decides in full or in part.',
+    label: 'Reimbursements',
+    ruleSentence: 'One person files an expense, another approves it.',
     defaultLane: 'reimbursements',
   },
   escalation: {
-    label: 'Operations (3-tier matrix)',
-    ruleSentence: 'Small payments need one approver; larger or split payments to the same person escalate to a committee.',
+    label: 'Operations',
+    ruleSentence: 'Bigger payments need more approvals.',
     defaultLane: 'operations',
   },
   optimistic: {
-    label: 'Guarded / AI agent (challenge window)',
-    ruleSentence: 'Proposals pay out after a review window unless a guardian vetoes them in time.',
+    label: 'AI agent',
+    ruleSentence: 'Pays after a waiting period unless a guardian vetoes.',
     defaultLane: 'agent',
   },
   open_grants: {
-    label: 'Open grants (public applications)',
-    ruleSentence: 'Anyone on Gno.land can apply; a review committee decides by quorum and nobody reviews their own application.',
+    label: 'Open grants',
+    ruleSentence: 'Anyone can apply, a committee decides.',
     defaultLane: 'grants',
   },
   stipends: {
-    label: 'Stipends (recurring payments)',
-    ruleSentence: 'Approvers agree to a recurring payment once; each payment then comes due on its own and anyone can run it.',
+    label: 'Stipends',
+    ruleSentence: 'Approved once, then paid every period.',
     defaultLane: 'stipends',
   },
 }
@@ -236,10 +235,8 @@ const openMicroGrantsPreset = presetById('open-micro-grants')
 export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   {
     id: 'hackathon-prize-pool',
-    audience: 'Hackathon organizers',
     label: 'Hackathon prize pool',
-    tagline: '2 teams · Open applications + Milestone payouts',
-    summary: 'Open applications for initial hackathon awards plus a judge-reviewed milestone team for month 3 and month 6 payouts.',
+    summary: 'Judges approve awards and milestones.',
     plan: {
       templateId: 'hackathon-prize-pool',
       title: 'Hackathon prize pool',
@@ -277,10 +274,8 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   },
   {
     id: 'hackathon-team',
-    audience: 'Hackathon teams',
     label: 'Hackathon team fund',
-    tagline: '2 teams · Expenses + Prize split',
-    summary: "A team fund instead of one teammate's wallet: a cost a teammate fronted is paid back once a second teammate approves it, and each prize share is approved by two teammates, then anyone can run the payment.",
+    summary: 'Pay back costs and split the prize.',
     plan: {
       templateId: 'hackathon-team',
       title: 'Hackathon team fund',
@@ -315,10 +310,8 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   },
   {
     id: 'oss-project-budget',
-    audience: 'Open-source maintainers',
     label: 'Open-source project budget',
-    tagline: '2 teams · Maintenance 2-of-3 + Maintainer stipends',
-    summary: 'Monthly open-source budget: a 2-of-3 maintainer committee approves milestones, and maintainer stipends are approved once and then paid on schedule.',
+    summary: 'Pay for milestones and maintainers.',
     plan: {
       templateId: 'oss-project-budget',
       title: 'Open-source project budget',
@@ -354,10 +347,8 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   },
   {
     id: 'gno-grant-program',
-    audience: 'DAOs and grant programs',
     label: gnoGrantPreset.label,
-    tagline: '2 teams · Maintenance 2-of-3 + Reimbursements',
-    summary: 'Shared grant treasury with milestone review by a 2-of-3 committee and finance-approved reimbursements.',
+    summary: 'Fund milestones and repay expenses.',
     plan: {
       templateId: 'gno-grant-program',
       title: gnoGrantPreset.title,
@@ -393,10 +384,8 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   },
   {
     id: 'open-micro-grants',
-    audience: 'Open grant programs',
     label: openMicroGrantsPreset.label,
-    tagline: '1 team · Open grants committee',
-    summary: 'Public micro-grants pool where anyone on Gno.land can apply and a committee approves in full or in part.',
+    summary: 'Anyone applies, a committee decides.',
     plan: {
       templateId: 'open-micro-grants',
       title: openMicroGrantsPreset.title,
@@ -424,10 +413,8 @@ export const SETUP_TEMPLATES: readonly SetupTemplate[] = [
   },
   {
     id: 'sub-dao-ai-agent',
-    audience: 'Sub-DAOs with an AI agent',
     label: subDaoPreset.label,
-    tagline: '2 teams · 3-tier Operations + Guarded AI agent',
-    summary: 'Escalating approvals for Sub-DAO operations alongside a tightly capped AI agent team with guardian veto.',
+    summary: 'An AI agent that a guardian can veto.',
     plan: {
       templateId: 'sub-dao-ai-agent',
       title: subDaoPreset.title,
