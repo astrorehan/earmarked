@@ -70,7 +70,7 @@ function Hero() {
       <div className="hero-bottom wrap">
         <p className="hero-description">
           Built for hackathons, open-source projects, Gno DAOs and the AI agents that work for them. Donors earmark GNOT
-          directly or via a plain-transfer deposit address—send from any wallet or DAO realm, and leftovers return pro
+          directly or via a plain-transfer deposit address&#8288;—send from any wallet or DAO realm, and leftovers return pro
           rata at close.
         </p>
 
@@ -132,13 +132,6 @@ function SharedBalance() {
       />
       <div className="wrap">
         <div className="flow-poster">
-          <Image
-            src="/landing/pastel-field.jpg"
-            alt=""
-            fill
-            sizes="(min-width: 1152px) 1152px, 100vw"
-            className="flow-poster-bg"
-          />
           <div className="flow-poster-head">
             <h2 className="text-title" id="shared-balance-title">
               Every team’s rules, one shared balance.
