@@ -95,6 +95,67 @@ test('FAQ and Guarantees animate height smoothly and Built on cards are opaque',
   await expect(faq.locator('.faq-trigger').nth(1)).toHaveAttribute('aria-expanded', 'true')
 })
 
+test('Who it is for scenes light up approval by approval, and stay lit with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const card = page.locator('.use-case-card[data-scene="hackathon"]')
+  const lights = card.locator('.uc-light[data-on]')
+  const lanterns = card.locator('.uc-pip[data-on]')
+
+  // Out of sight the scene waits in the dark; once seen, two lanterns light the prize, then months 3 and 6 follow.
+  await expect(lights).toHaveCount(0)
+  await card.scrollIntoViewIfNeeded()
+  await expect(card).toHaveAttribute('data-released', 'true', { timeout: 15_000 })
+  await expect(lanterns).toHaveCount(2)
+  await expect(lights).toHaveCount(5, { timeout: 15_000 })
+
+  // Every picture of every scene exists.
+  const pictures = page.locator('#use-cases img')
+  await expect(pictures).toHaveCount(18)
+  await expect.poll(() => pictures.evaluateAll((list) => list.filter((image) => !(image as HTMLImageElement).naturalWidth).length)).toBe(0)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await expect(page.locator('#use-cases .use-case-card[data-released="true"]')).toHaveCount(4)
+  await expect(page.locator('#use-cases .uc-light[data-on]')).toHaveCount(14)
+})
+
+test('the shared balance lights one lane at a time, holds the lane pointed at, and rests with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const panel = page.locator('.flow-poster')
+  const active = panel.locator('.diagram-node[data-active]')
+  await expect(active).toHaveCount(0)
+  await panel.scrollIntoViewIfNeeded()
+  // A lane is one way in and its matching way out, with coins running between them.
+  await expect(active).toHaveText([/^Donors/, /^Donor refunds/])
+  await expect(panel.locator('.diagram-coins i')).toHaveCount(5)
+
+  await panel.getByText('Approved payouts').hover()
+  await expect(active).toHaveText([/^Reimbursements/, /^Approved payouts/])
+  await page.waitForTimeout(5_000)
+  await expect(active).toHaveText([/^Reimbursements/, /^Approved payouts/])
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await panel.scrollIntoViewIfNeeded()
+  await expect(panel.locator('.diagram-stream')).toHaveCount(8)
+  await expect(active).toHaveCount(0)
+  await expect(panel.locator('.diagram-coins')).toHaveCount(0)
+})
+
+test('the hero phone fades out before the copy below it at every width', async ({ page }) => {
+  for (const width of [1440, 800, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    const button = await page.locator('.phone-cta-bar').boundingBox()
+    const copy = await page.locator('.hero-bottom .hero-description').boundingBox()
+    expect(button!.y + button!.height, `${width}px`).toBeLessThan(copy!.y)
+  }
+})
+
 test('Who it is for section shows four use cases, deep-links into the setup wizard, and drops setup on close', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')

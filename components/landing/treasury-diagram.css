@@ -1,0 +1,441 @@
+/* ==========================================================================
+   "Every team's rules, one shared balance" (treasury-diagram.tsx).
+   Morning pastel in the light theme; in the dark theme a night pool that the active lane lights up.
+   ========================================================================== */
+
+.flow-poster {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(2.75rem, 5.2vw, 4.5rem) clamp(1.25rem, 4.5vw, 3.75rem) clamp(3rem, 5.6vw, 5rem);
+  border-radius: var(--radius-panel);
+  background:
+    radial-gradient(34rem 21rem at 50% 68%, light-dark(rgb(255 255 255 / 0.5), rgb(22 163 108 / 0.4)), transparent 74%),
+    radial-gradient(42% 78% at 26% 26%, light-dark(#e2d7fb, transparent), transparent 100%),
+    radial-gradient(38% 80% at 84% 22%, light-dark(#ffd9a0, transparent), transparent 100%),
+    radial-gradient(30% 60% at 58% 8%, light-dark(#f8dbe0, transparent), transparent 100%),
+    radial-gradient(64% 70% at 48% 100%, light-dark(#c8f2da, transparent), transparent 100%),
+    radial-gradient(32rem 26rem at 3% 46%, light-dark(transparent, rgb(98 70 214 / 0.24)), transparent 72%),
+    radial-gradient(32rem 26rem at 98% 56%, light-dark(transparent, rgb(214 138 48 / 0.17)), transparent 72%),
+    light-dark(#fffdf2, #0a1714);
+  box-shadow: var(--shadow-float), var(--surface-rim);
+}
+
+.flow-poster-head {
+  display: flex;
+  max-width: 34rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 auto clamp(2.25rem, 4.4vw, 3.5rem);
+  text-align: center;
+}
+
+.diagram-stage {
+  --diagram-flow: horizontal;
+  position: relative;
+  display: grid;
+  width: min(100%, 58rem);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin-inline: auto;
+}
+
+/* ---------- Lanes ---------- */
+
+.diagram-side {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.diagram-node {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.4rem 0;
+}
+
+.diagram-side-in .diagram-node {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.diagram-label {
+  display: grid;
+  line-height: 1.25;
+  transition: opacity 320ms ease;
+}
+
+.diagram-label strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.diagram-label small {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.diagram-tile {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  width: 3.4rem;
+  height: 3.4rem;
+  flex: none;
+  place-items: center;
+  border-radius: 1.1rem;
+  background: light-dark(#fffefa, color-mix(in srgb, var(--tone) 9%, #14211d));
+  box-shadow:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.12)),
+    0 12px 26px -14px light-dark(rgb(18 40 30 / 0.34), rgb(0 0 0 / 0.8));
+  color: light-dark(color-mix(in srgb, var(--tone) 74%, #0b1a14), color-mix(in srgb, var(--tone) 76%, #fff));
+  transition:
+    color 260ms ease,
+    transform 520ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+/* The lit face of a tile. Gradients do not transition, so it fades in on top. */
+.diagram-tile::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(215deg, color-mix(in srgb, var(--tone) 78%, #fff), var(--tone) 70%);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.5),
+    0 0 0 0.4rem color-mix(in srgb, var(--tone) 15%, transparent),
+    0 0.75rem 2.5rem -0.4rem color-mix(in srgb, var(--tone) 80%, transparent);
+  content: '';
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+
+.diagram-node[data-active] .diagram-tile {
+  color: #fff;
+  transform: scale(1.06);
+}
+
+.diagram-node[data-active] .diagram-tile::before {
+  opacity: 1;
+}
+
+/* A payout tile waits for the money to reach it. */
+.diagram-side-out .diagram-node[data-active] .diagram-tile,
+.diagram-side-out .diagram-node[data-active] .diagram-tile::before {
+  transition-delay: 2350ms;
+}
+
+/* ---------- The shared balance ---------- */
+
+.diagram-hub {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-self: center;
+  place-items: center;
+}
+
+/* Still water around the treasury: faint rings that fade into the panel. */
+.diagram-hub::before {
+  position: absolute;
+  z-index: -1;
+  width: 25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0 2.3rem,
+    light-dark(rgb(255 255 255 / 0.62), rgb(140 240 196 / 0.15)) 2.36rem 2.42rem,
+    transparent 2.5rem
+  );
+  content: '';
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 94%);
+  mask-image: radial-gradient(closest-side, #000 20%, transparent 94%);
+  pointer-events: none;
+}
+
+.diagram-hub::after {
+  position: absolute;
+  z-index: -1;
+  width: 17rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--lane) 52%, transparent), transparent);
+  content: '';
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.diagram-core {
+  display: grid;
+  place-items: center;
+  gap: 0.55rem;
+  padding: 1.05rem 1.15rem 0.9rem;
+  border-radius: 1.85rem;
+  background: light-dark(#fffefa, #11201b);
+  box-shadow:
+    inset 0 1px 0 light-dark(#fff, rgb(255 255 255 / 0.16)),
+    0 0 0 0.45rem color-mix(in srgb, var(--lane) 14%, transparent),
+    0 1.5rem 3rem -1rem light-dark(rgb(10 60 42 / 0.42), rgb(0 0 0 / 0.85)),
+    0 0 4rem -0.6rem color-mix(in srgb, var(--lane) 62%, transparent);
+  transition: box-shadow 600ms ease;
+}
+
+.diagram-hub-caption {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+/* The balance answers when the coins arrive. */
+.diagram-ripple,
+.diagram-ripple::after {
+  position: absolute;
+  z-index: -1;
+  width: 8.5rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 1.1rem color-mix(in srgb, var(--lane) 70%, transparent),
+    0 0 1.1rem color-mix(in srgb, var(--lane) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: diagram-ripple 1700ms cubic-bezier(0.2, 0.6, 0.3, 1) 1180ms both;
+}
+
+.diagram-ripple::after {
+  inset: 0;
+  width: auto;
+  content: '';
+  animation-delay: 1420ms;
+}
+
+@keyframes diagram-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  18% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.5);
+  }
+}
+
+/* ---------- Streams ---------- */
+
+.diagram-streams {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.diagram-track {
+  opacity: 0.4;
+  stroke-width: 1.6;
+}
+
+.diagram-glow,
+.diagram-light {
+  opacity: 0;
+  stroke-dasharray: 1 1;
+  transition: opacity 700ms ease;
+}
+
+.diagram-glow {
+  stroke-width: 9;
+}
+
+.diagram-light {
+  stroke-width: 2.6;
+}
+
+.diagram-stream[data-active] :is(.diagram-glow, .diagram-light) {
+  opacity: 1;
+  transition-duration: 0s;
+  animation: diagram-draw 1150ms cubic-bezier(0.45, 0, 0.3, 1) 40ms both;
+}
+
+.diagram-stream[data-active] .diagram-glow {
+  opacity: 0.6;
+}
+
+.diagram-stream[data-side='out'][data-active] :is(.diagram-glow, .diagram-light) {
+  animation-delay: 1520ms;
+}
+
+@keyframes diagram-draw {
+  from {
+    stroke-dashoffset: 1.02;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The same GNOT coin that pays out in the use-case scenes. */
+.diagram-coins {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.diagram-coins i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.65rem;
+  aspect-ratio: 1;
+  offset-rotate: 0deg;
+  opacity: 0;
+  animation: diagram-coin 1180ms cubic-bezier(0.45, 0, 0.3, 1) both;
+}
+
+.diagram-coins b {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url('/landing/scenes/gnot-coin.webp') 0 0 / 2400% 100% no-repeat;
+  filter: drop-shadow(0 0 7px rgb(114 224 173 / 0.75));
+  animation: diagram-spin 760ms steps(23) infinite;
+}
+
+@keyframes diagram-coin {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  14%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes diagram-spin {
+  to {
+    background-position-x: 100%;
+  }
+}
+
+/* ---------- Narrow: one spine down the middle, two lanes on each side ---------- */
+
+@media (max-width: 780px) {
+  .flow-poster {
+    padding-inline: 0.7rem;
+    background:
+      radial-gradient(20rem 17rem at 50% 62%, light-dark(rgb(255 255 255 / 0.5), rgb(22 163 108 / 0.42)), transparent 76%),
+      radial-gradient(90% 46% at 10% 18%, light-dark(#e2d7fb, transparent), transparent 100%),
+      radial-gradient(90% 46% at 100% 34%, light-dark(#ffdcaa, transparent), transparent 100%),
+      radial-gradient(110% 46% at 40% 100%, light-dark(#c8f2da, transparent), transparent 100%),
+      radial-gradient(16rem 18rem at 0% 34%, light-dark(transparent, rgb(98 70 214 / 0.26)), transparent 74%),
+      radial-gradient(16rem 18rem at 100% 84%, light-dark(transparent, rgb(214 138 48 / 0.2)), transparent 74%),
+      light-dark(#fffdf2, #0a1714);
+  }
+
+  .diagram-stage {
+    --diagram-flow: vertical;
+    max-width: 34rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+  }
+
+  .diagram-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem 2.4rem;
+  }
+
+  .diagram-node {
+    padding: 0;
+  }
+
+  .diagram-side .diagram-node:nth-child(odd) {
+    flex-direction: row-reverse;
+    text-align: right;
+  }
+
+  .diagram-side .diagram-node:nth-child(even) {
+    flex-direction: row;
+    text-align: left;
+  }
+
+  .diagram-hub::before {
+    width: 18rem;
+  }
+
+  .diagram-hub::after {
+    width: 13rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .diagram-side {
+    gap: 1rem 1.7rem;
+  }
+
+  .diagram-node {
+    gap: 0.55rem;
+  }
+
+  .diagram-tile {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.8rem;
+  }
+
+  .diagram-tile::before {
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.5),
+      0 0 0 0.28rem color-mix(in srgb, var(--tone) 16%, transparent),
+      0 0.5rem 2rem -0.3rem color-mix(in srgb, var(--tone) 85%, transparent);
+  }
+
+  .diagram-tile svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .diagram-label strong {
+    font-size: 0.8125rem;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+
+  .diagram-label small {
+    font-size: 0.6875rem;
+  }
+
+  .diagram-coins i {
+    width: 1.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diagram-glow,
+  .diagram-light {
+    opacity: 1;
+    transition: none;
+  }
+
+  .diagram-glow {
+    opacity: 0.4;
+  }
+
+  .diagram-tile,
+  .diagram-tile::before {
+    transition: none;
+  }
+}

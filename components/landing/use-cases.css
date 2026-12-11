@@ -1,0 +1,941 @@
+/* ==========================================================================
+   Who it's for: four night scenes lit by shared money (use-cases.tsx, use-case-scene.tsx).
+   Each light is its own picture, screened over the moonlit base. The cards stay dark in both themes.
+   ========================================================================== */
+
+.use-cases-section {
+  display: grid;
+  gap: clamp(1.75rem, 3vw, 2.5rem);
+  margin-top: clamp(3.75rem, 6.5vw, 5.5rem);
+}
+
+.use-cases-head {
+  max-width: 46rem;
+}
+
+.use-cases-lead {
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.use-cases-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.35rem;
+}
+
+@media (min-width: 44rem) {
+  .use-cases-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .use-case-card[data-scene='hackathon'] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 66rem) {
+  .use-cases-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+}
+
+/* ---------- The card ---------- */
+
+.use-case-card {
+  --mx: 50%;
+  --my: 40%;
+  --tilt-x: 0;
+  --tilt-y: 0;
+  position: relative;
+  display: grid;
+  min-width: 0;
+  transition: transform 420ms var(--ease);
+}
+
+/* Once the money is released, the scene's light spills past its own card onto the page. */
+.use-case-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: 6% 5% 12%;
+  border-radius: var(--radius-panel);
+  box-shadow: 0 0 5.5rem 2.6rem var(--uc-glow);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 900ms ease;
+}
+
+.use-case-card[data-released]::before {
+  opacity: var(--uc-halo);
+}
+
+.use-cases-section {
+  --uc-halo: 0.42;
+}
+
+:root[data-theme='dark'] .use-cases-section {
+  --uc-halo: 0.2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .use-cases-section {
+    --uc-halo: 0.2;
+  }
+}
+
+.uc-frame {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--uc-ground);
+  box-shadow:
+    0 1px 2px light-dark(rgb(18 17 17 / 0.1), rgb(0 0 0 / 0.3)),
+    0 30px 60px -30px light-dark(rgb(8 30 24 / 0.6), rgb(0 0 0 / 0.9));
+  color: var(--paper);
+  isolation: isolate;
+}
+
+/* A lit top edge instead of a border. */
+.uc-frame::after {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  content: '';
+  pointer-events: none;
+}
+
+/* ---------- The scene ---------- */
+
+.uc-scene {
+  position: relative;
+  z-index: -1;
+  flex: none;
+  overflow: hidden;
+  aspect-ratio: 920 / 850;
+  -webkit-mask-image: linear-gradient(#000 74%, transparent 99%);
+  mask-image: linear-gradient(#000 74%, transparent 99%);
+  contain: paint;
+}
+
+.uc-lens {
+  position: absolute;
+  inset: 0;
+  background: center / 100% 100% no-repeat;
+  container-type: size;
+  transform: translate3d(calc(var(--tilt-x) * 14px), calc(var(--tilt-y) * 10px), 0) scale(1.045);
+  transition: transform 700ms var(--ease);
+}
+
+.uc-base,
+.uc-light,
+.uc-cast {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.uc-base img,
+.uc-light img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.uc-light {
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 520ms ease-out;
+}
+
+.uc-light[data-on] {
+  opacity: 1;
+  animation:
+    uc-strike 620ms linear both,
+    uc-flicker 5.2s 620ms linear infinite;
+}
+
+.uc-light[data-light='lamp-2'][data-on] {
+  animation-duration: 620ms, 6.1s;
+}
+
+.uc-light[data-light='fund'][data-on] {
+  animation:
+    uc-release 1100ms cubic-bezier(0.3, 0, 0.2, 1) both,
+    uc-breathe 5.6s 1100ms ease-in-out infinite;
+}
+
+.uc-light[data-light^='month'][data-on] {
+  animation:
+    uc-release 900ms cubic-bezier(0.3, 0, 0.2, 1) both,
+    uc-breathe 6.4s 900ms ease-in-out infinite;
+}
+
+/* A wick catches: a first flash, a dip, then it holds. */
+@keyframes uc-strike {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.85;
+  }
+  24% {
+    opacity: 0.25;
+  }
+  44% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes uc-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  9% {
+    opacity: 0.9;
+  }
+  13% {
+    opacity: 0.98;
+  }
+  31% {
+    opacity: 0.93;
+  }
+  47% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 0.87;
+  }
+  63% {
+    opacity: 0.97;
+  }
+  82% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes uc-release {
+  0% {
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.86;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes uc-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.86;
+  }
+}
+
+/* A light in the visitor's hand. Colour dodge brightens what the picture already shows, so dark stays dark. It fades to
+   black, not to transparent: dodging with a saturated colour at low alpha would turn near-black pixels blotchy. */
+.uc-torch {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle 17rem at var(--mx) var(--my), color-mix(in srgb, var(--uc-glow) 44%, #000), color-mix(in srgb, var(--uc-glow) 16%, #000) 42%, #000 76%);
+  mix-blend-mode: color-dodge;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms ease;
+}
+
+/* ---------- Faces ---------- */
+
+.uc-cast {
+  overflow: visible;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+/* No eyes without a face: they wait for the picture. */
+.use-case-card[data-loading] .uc-cast {
+  opacity: 0;
+}
+
+.uc-eye {
+  fill: #0b0f0d;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: uc-blink var(--blink) var(--wait) linear infinite;
+}
+
+.uc-glint {
+  fill: #fff;
+  opacity: 0.9;
+}
+
+.uc-open {
+  transform: translate(calc(var(--look-x, 0) * var(--reach)), calc(var(--look-y, 0) * var(--reach)));
+  transition: transform 140ms ease-out;
+}
+
+.uc-smile {
+  fill: none;
+  stroke: #0b0f0d;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.uc-face-robot .uc-eye {
+  fill: #7dffd0;
+  filter: drop-shadow(0 0 5px #35e0a0);
+}
+
+.uc-face-robot .uc-smile {
+  stroke: #7dffd0;
+  filter: drop-shadow(0 0 5px #35e0a0);
+}
+
+@keyframes uc-blink {
+  0%,
+  95.5%,
+  100% {
+    transform: scaleY(1);
+  }
+  97.6% {
+    transform: scaleY(0.08);
+  }
+}
+
+/* Everyone smiles for a moment when the money comes through. */
+.use-case-card[data-released] .uc-open {
+  animation: uc-eyes-back 2.9s steps(1) both;
+}
+
+.use-case-card[data-released] .uc-smile {
+  animation: uc-eyes-smile 2.9s steps(1) both;
+}
+
+@keyframes uc-eyes-back {
+  0%,
+  10% {
+    opacity: 1;
+  }
+  11%,
+  99% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes uc-eyes-smile {
+  0%,
+  10% {
+    opacity: 0;
+  }
+  11%,
+  99% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Motes and coins ---------- */
+
+.uc-motes {
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+.use-case-card[data-released] .uc-motes {
+  opacity: 1;
+}
+
+.uc-motes i {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 6px 1px var(--uc-glow),
+    0 0 16px 3px color-mix(in srgb, var(--uc-glow) 55%, transparent);
+  opacity: 0;
+  animation: uc-mote 5.4s linear infinite;
+}
+
+.uc-motes i:nth-child(2n) {
+  animation-duration: 6.8s;
+}
+
+.uc-motes i:nth-child(3n) {
+  animation-duration: 7.9s;
+}
+
+@keyframes uc-mote {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 1.6rem, 0) scale(0.5);
+  }
+  22% {
+    opacity: 0.95;
+  }
+  55% {
+    transform: translate3d(0.5rem, -0.6rem, 0) scale(1);
+  }
+  78% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-0.3rem, -3rem, 0) scale(0.6);
+  }
+}
+
+.uc-coin {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  animation: uc-coin-x 1150ms var(--after) linear both;
+}
+
+.uc-coin i {
+  position: absolute;
+  animation: uc-coin-y 1150ms var(--after) both;
+}
+
+.uc-coin b {
+  position: absolute;
+  width: clamp(1.5rem, 8cqw, 2.1rem);
+  aspect-ratio: 1;
+  background: url('/landing/scenes/gnot-coin.webp') 0 0 / 2400% 100% no-repeat;
+  filter: drop-shadow(0 0 9px rgb(114 224 173 / 0.85));
+  translate: -50% -50%;
+  animation: uc-coin-spin 620ms steps(23) infinite;
+}
+
+.use-case-card[data-scene='hackathon'] .uc-coin b {
+  width: clamp(1.1rem, 3cqw, 2.1rem);
+}
+
+@keyframes uc-coin-x {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  8%,
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(var(--dx));
+  }
+}
+
+@keyframes uc-coin-y {
+  0% {
+    transform: translateY(0) scale(0.6);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  42% {
+    transform: translateY(var(--up)) scale(1);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.5);
+  }
+  100% {
+    transform: translateY(var(--down)) scale(1);
+  }
+}
+
+@keyframes uc-coin-spin {
+  to {
+    background-position-x: 100%;
+  }
+}
+
+/* ---------- Words ---------- */
+
+.uc-audience {
+  position: absolute;
+  z-index: 2;
+  top: 1.35rem;
+  left: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: rgb(251 250 244 / 0.86);
+  text-shadow: 0 1px 12px rgb(4 14 16 / 0.7);
+}
+
+.uc-wire {
+  flex: none;
+  overflow: visible;
+  color: #dde3dc;
+}
+
+.uc-spark {
+  fill: color-mix(in srgb, var(--uc-glow) 12%, transparent);
+  stroke: rgb(251 250 244 / 0.55);
+  transition:
+    fill 500ms ease,
+    stroke 500ms ease,
+    filter 500ms ease;
+}
+
+.use-case-card[data-released] .uc-spark {
+  fill: var(--uc-glow);
+  stroke: var(--uc-glow);
+  filter: drop-shadow(0 0 5px var(--uc-glow)) drop-shadow(0 0 12px var(--uc-glow));
+}
+
+.uc-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: -2.9rem;
+  padding: 0 1.5rem 1.6rem;
+}
+
+.uc-story {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+  padding: 0.42rem 0.85rem 0.42rem 0.65rem;
+  border-radius: 999px;
+  background: rgb(9 22 22 / 0.58);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 10px 24px -14px rgb(0 0 0 / 0.8);
+  color: rgb(251 250 244 / 0.94);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+}
+
+.uc-pips {
+  display: inline-flex;
+  flex: none;
+  gap: 0.2rem;
+  color: rgb(251 250 244 / 0.5);
+}
+
+.uc-pip {
+  overflow: visible;
+  transition: color 260ms ease;
+}
+
+.uc-pip-glass {
+  fill: transparent;
+  transition: fill 260ms ease;
+}
+
+.uc-pip-glow {
+  fill: #ffb45c;
+  opacity: 0;
+  filter: blur(4px);
+  transition: opacity 260ms ease;
+}
+
+.uc-pip[data-on] {
+  color: #ffe0ad;
+}
+
+.uc-pip[data-on] .uc-pip-glass {
+  fill: rgb(255 168 66 / 0.72);
+}
+
+.uc-pip-flame {
+  fill: #fff4d8;
+  opacity: 0;
+  transform: scale(0.2);
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  transition:
+    opacity 160ms ease,
+    transform 420ms cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+.uc-pip[data-on] .uc-pip-flame {
+  opacity: 1;
+  transform: none;
+}
+
+.uc-pip[data-on] .uc-pip-glow {
+  opacity: 0.75;
+}
+
+.uc-line {
+  animation: uc-line-in 420ms var(--ease) both;
+}
+
+@keyframes uc-line-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(0.45em);
+  }
+}
+
+.use-case-title {
+  font-size: clamp(1.45rem, 1.2rem + 0.8vw, 1.7rem);
+  font-weight: 560;
+  letter-spacing: -0.032em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.use-case-body {
+  color: rgb(251 250 244 / 0.7);
+  font-size: 0.95rem;
+  line-height: 1.52;
+  text-wrap: pretty;
+}
+
+.use-case-footer {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
+
+.use-case-cta {
+  --fx-bg: var(--uc-glow);
+  --fx-ink: #0d1f19;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.1rem 0.55rem 1.2rem;
+  border: 0;
+  background: rgb(251 250 244 / 0.1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 14px 26px -18px rgb(0 0 0 / 0.9);
+  color: var(--paper);
+  font-size: 0.925rem;
+  text-align: left;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.uc-frame .use-case-cta {
+  --fx-bg: var(--uc-glow);
+  --fx-ink: #0d1f19;
+}
+
+.uc-arrow {
+  overflow: visible;
+}
+
+.uc-arrow-spark {
+  color: var(--uc-glow);
+  transition: color 200ms ease;
+}
+
+.use-case-cta[data-fx-on] .uc-arrow-spark {
+  color: currentColor;
+}
+
+.use-case-proof {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 22rem;
+  color: rgb(251 250 244 / 0.72);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  transition: color 180ms ease;
+}
+
+.uc-ink {
+  stroke-dasharray: 1;
+}
+
+/* ---------- The hackathon card ---------- */
+
+.uc-month {
+  position: absolute;
+  padding: 0.2rem 0.45rem;
+  border-radius: 999px;
+  background: rgb(9 22 22 / 0.62);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  color: rgb(251 250 244 / 0.72);
+  font-size: 0.625rem;
+  font-weight: 560;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+  transition:
+    background 600ms ease,
+    color 600ms ease,
+    box-shadow 600ms ease;
+}
+
+.uc-month[data-on] {
+  background: #ffd699;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    0 0 22px rgb(255 190 100 / 0.65);
+  color: #2b1a05;
+}
+
+/* Below the wide layout the picture is cropped to its judges and cups, and the cups stand close together. */
+@media (max-width: 43.99rem) {
+  .uc-month[data-label='month-6'] {
+    margin-top: -0.65rem;
+  }
+
+  /* The party lights hang right behind the label, so they dim there. */
+  .use-case-card[data-scene='hackathon'] .uc-scene::after {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--uc-ground) 82%, transparent) 12%, transparent 74%) top / 100% 24% no-repeat;
+    -webkit-mask-image: linear-gradient(#000 15%, transparent 24%);
+    mask-image: linear-gradient(#000 15%, transparent 24%);
+    content: '';
+    pointer-events: none;
+  }
+}
+
+.use-case-card[data-scene='hackathon'] .uc-scene {
+  aspect-ratio: 1.371;
+}
+
+.use-case-card[data-scene='hackathon'] .uc-lens {
+  right: auto;
+  left: -59.7%;
+  width: 161.3%;
+}
+
+@media (min-width: 44rem) {
+  .use-case-card[data-scene='hackathon'] .uc-frame {
+    min-height: clamp(27.5rem, 50vw, 32.5rem);
+  }
+
+  .use-case-card[data-scene='hackathon'] .uc-scene {
+    position: absolute;
+    inset: 0 0 auto;
+    aspect-ratio: 1920 / 868;
+    -webkit-mask-image: linear-gradient(#000 84%, transparent 100%);
+    mask-image: linear-gradient(#000 84%, transparent 100%);
+  }
+
+  .use-case-card[data-scene='hackathon'] .uc-lens {
+    inset: 0;
+    width: auto;
+    /* The last cup stands close to the edge, so the overscan goes to the left. */
+    transform-origin: 82% 50%;
+  }
+
+  /* The words stand in the shade of the trees. */
+  .use-case-card[data-scene='hackathon'] .uc-scene::after {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, color-mix(in srgb, var(--uc-ground) 88%, transparent) 6%, color-mix(in srgb, var(--uc-ground) 62%, transparent) 26%, transparent 43%),
+      linear-gradient(0deg, color-mix(in srgb, var(--uc-ground) 70%, transparent), transparent 34%);
+    content: '';
+    pointer-events: none;
+  }
+
+  .use-case-card[data-scene='hackathon'] .uc-audience {
+    top: 2rem;
+    left: 2.25rem;
+  }
+
+  .use-case-card[data-scene='hackathon'] .uc-copy {
+    position: static;
+    width: max(37%, 17.5rem);
+    justify-content: flex-end;
+    gap: 0.9rem;
+    margin: 0;
+    padding: 5rem 0 2.25rem 2.25rem;
+  }
+
+  .use-case-card[data-scene='hackathon'] .use-case-title {
+    font-size: clamp(1.9rem, 3.1vw, 2.75rem);
+    letter-spacing: -0.04em;
+    line-height: 1.02;
+  }
+
+  .use-case-card[data-scene='hackathon'] .use-case-body {
+    max-width: min(23rem, 29vw);
+    font-size: clamp(0.95rem, 1.35vw, 1.0625rem);
+  }
+
+  .use-case-card[data-scene='hackathon'] .use-case-footer {
+    margin-top: 0;
+  }
+
+  .use-case-card[data-scene='hackathon'] .use-case-cta {
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .use-case-card[data-scene='hackathon'] .uc-story {
+    position: absolute;
+    right: 1.75rem;
+    bottom: 1.75rem;
+    margin: 0;
+  }
+
+}
+
+@media (min-width: 66rem) {
+  .uc-month {
+    padding: 0.3rem 0.75rem;
+    font-size: 0.78rem;
+  }
+}
+
+/* Two columns leave the fourth card on a row of its own, so it lies down: words left, hall right. */
+@media (min-width: 44rem) and (max-width: 65.99rem) {
+  .use-case-card[data-scene='dao'] {
+    grid-column: 1 / -1;
+  }
+
+  .use-case-card[data-scene='dao'] .uc-frame {
+    min-height: 25rem;
+  }
+
+  .use-case-card[data-scene='dao'] .uc-scene {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    aspect-ratio: 920 / 850;
+    -webkit-mask-image: linear-gradient(270deg, #000 70%, transparent);
+    mask-image: linear-gradient(270deg, #000 70%, transparent);
+  }
+
+  .use-case-card[data-scene='dao'] .uc-copy {
+    width: 46%;
+    justify-content: flex-end;
+    margin: 0;
+    padding-top: 5rem;
+  }
+
+  .use-case-card[data-scene='dao'] .use-case-footer {
+    margin-top: 0;
+  }
+}
+
+/* ---------- Pointer ---------- */
+
+@media (hover: hover) {
+  .use-case-card:hover {
+    transform: translateY(-4px);
+  }
+
+  .use-case-card:hover .uc-torch {
+    opacity: 1;
+  }
+
+  .use-case-proof:hover {
+    color: var(--paper);
+  }
+
+  .use-case-proof:hover .uc-ink {
+    animation: uc-sign 1100ms cubic-bezier(0.5, 0, 0.3, 1) both;
+  }
+
+  .use-case-cta:hover .uc-arrow-spark {
+    animation: uc-arrow-run 900ms var(--ease) infinite;
+  }
+}
+
+.use-case-proof:focus-visible .uc-ink {
+  animation: uc-sign 1100ms cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+.use-case-cta:focus-visible .uc-arrow-spark {
+  animation: uc-arrow-run 900ms var(--ease) infinite;
+}
+
+@keyframes uc-sign {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes uc-arrow-run {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(13px);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translateX(15px);
+  }
+}
+
+/* Nothing moves in a card nobody can see. */
+.use-case-card[data-asleep] :is(.uc-light, .uc-eye, .uc-motes i) {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .use-case-card,
+  .uc-lens,
+  .uc-light,
+  .uc-light[data-on],
+  .uc-eye,
+  .uc-open,
+  .uc-smile,
+  .uc-motes i,
+  .uc-line,
+  .uc-pip-flame {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .uc-lens {
+    transform: none;
+  }
+
+  .uc-motes,
+  .uc-payout {
+    display: none;
+  }
+}
