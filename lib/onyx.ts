@@ -11,6 +11,7 @@ import {
   isPositiveInt64,
   knownPolicyKind,
   normalizeHash,
+  programPolicies,
   realms,
   transactionLink,
   type ActivityPage,
@@ -24,6 +25,7 @@ import {
   type DonorReceipt,
   type DynamicRelease,
   type EarmarkRelease,
+  type Fund,
   type ItemDetails,
   type ItemFilter,
   type ItemStatus,
@@ -41,6 +43,7 @@ import {
   type PolicyKind,
   type PolicyLane,
   type Program,
+  type ProgramRoles,
   type ProgramStatus,
   type ProofAttribute,
   type ProofDetails,
@@ -54,11 +57,11 @@ import {
   type Workspace,
   PAGE_SIZE,
   RELEASES,
-  RPC_URL,
   SPEND_CONSTRAINTS,
   STIPEND_SCHEDULE_LIMIT,
   STIPEND_STATUSES,
 } from './budget'
+import { NODE_URL, readNode } from './node-read'
 import { eventTransfers, realmAddress, tokenOrigin } from './transfer-proof'
 import type { TokenFundingState } from './wallet'
 
@@ -87,6 +90,11 @@ export class OnyxError extends Error {
 
 class RuntimeScopeError extends OnyxError {}
 
+type AbciQueryReply = {
+  result?: { response?: { ResponseBase?: { Error?: { '@type'?: string; value?: unknown } | null; Data?: string | null } } }
+}
+type StatusReply = { result?: { sync_info?: { latest_block_height?: string | number } } }
+
 const inFlightQueries = new Map<string, Promise<string>>()
 const realmsWithoutScopedRuntime = new Set<string>()
 
@@ -105,14 +113,13 @@ async function queryOnyx(path: string, input: string, fresh = false) {
 }
 
 async function fetchOnyx(path: string, input: string) {
-  const url = new URL('/abci_query', RPC_URL)
+  const url = new URL('/abci_query', NODE_URL)
   url.searchParams.set('path', JSON.stringify(path))
   url.searchParams.set('data', `0x${Buffer.from(input, 'utf8').toString('hex')}`)
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+  const response = await readNode(url)
   if (!response.ok) throw new OnyxError('Onyx is temporarily unavailable.')
-  const body = await response.json()
-  const query = body.result?.response
-  const reply = query?.ResponseBase
+  const body = response.body as AbciQueryReply | undefined
+  const reply = body?.result?.response?.ResponseBase
   const error = reply?.Error
   const detail = typeof error?.value === 'string' ? error.value : ''
   if (detail.includes('unknown policy lane')) {
@@ -632,13 +639,10 @@ async function getChainHeight(fresh = false) {
   if (runtimeHeight !== '0') return runtimeHeight
 
   try {
-    const response = await fetch(new URL('/status', RPC_URL), {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5_000),
-    })
+    const response = await readNode(new URL('/status', NODE_URL), {}, { timeoutMs: 5_000 })
     if (!response.ok) return '0'
-    const body = await response.json()
-    const height = String(body.result?.sync_info?.latest_block_height ?? '')
+    const body = response.body as StatusReply | undefined
+    const height = String(body?.result?.sync_info?.latest_block_height ?? '')
     return isPositiveInt64(height) ? height : '0'
   } catch {
     return '0'
@@ -1206,13 +1210,22 @@ export async function checkPolicyAdapter(path: string, lane: PolicyLane, release
     throw new OnyxError('This realm does not expose the expected policy interface.', 400)
 }
 
+type TransactionReply = {
+  error?: unknown
+  result?: {
+    tx_result?: {
+      ResponseBase?: {
+        Error?: { value?: string } | null
+        Events?: { type: string; pkg_path: string; attrs: { key: string; value: string }[] }[] | null
+      }
+    }
+  }
+}
+
 async function readTransaction(hash: string) {
-  const response = await fetch(new URL(transactionLink(hash)), {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!response.ok) throw new OnyxError('Onyx is temporarily unavailable.')
-  return response.json()
+  const response = await readNode(transactionLink(hash, NODE_URL))
+  if (!response.ok || !response.body) throw new OnyxError('Onyx is temporarily unavailable.')
+  return response.body as TransactionReply
 }
 
 export async function getTransaction(hash: string) {
@@ -1225,9 +1238,7 @@ export async function getTransaction(hash: string) {
       id: null,
       error: receipt.Error.value ?? 'Onyx rejected the transaction.',
     }
-  const events: { type: string; pkg_path: string; attrs: { key: string; value: string }[] }[] =
-    receipt.Events ?? []
-  const event = events.find(
+  const event = (receipt.Events ?? []).find(
     (item) =>
       item.type === 'ProgramCreated' &&
       RELEASES.some((release) => item.pkg_path === realms(release).treasury),
@@ -1339,9 +1350,17 @@ export async function getPolicyDetails(
   id: string,
   lane: PolicyLane,
 ): Promise<PolicyDetails> {
-  const program = await getProgram(release, id)
-  const policy = findPolicy(program, lane)
+  const policy = findPolicy(await getProgram(release, id), lane)
   if (!policy) throw new OnyxError('This spending policy does not exist.', 404)
+  return readPolicyDetails(release, id, lane, policy)
+}
+
+async function readPolicyDetails(
+  release: Release,
+  id: string,
+  lane: PolicyLane,
+  policy: Pick<Policy, 'path' | 'registered'>,
+): Promise<PolicyDetails> {
   if (hasDynamicLanes(release)) {
     const kind = await dynamicPolicyKind(release, policy.path, lane)
     if (!policy.registered || kind === 'custom') return { kind, submitter: '', reviewers: [] }
@@ -1350,6 +1369,42 @@ export async function getPolicyDetails(
   if (!policy.registered) throw new OnyxError('This policy is still awaiting setup.', 404)
   if (!isLane(lane)) throw new OnyxError('This legacy policy lane is invalid.', 400)
   return readLegacyPolicyRoles(policy.path, id, lane)
+}
+
+type TeamRule = Pick<LanePolicy, 'lane' | 'path' | 'registered'>
+
+const MAX_KNOWN_TEAM_RULES = 200
+const knownTeamRules = new Map<string, TeamRule[]>()
+
+async function readRoles(release: Release, id: string, rules: TeamRule[]) {
+  const ready = rules.filter(({ registered }) => registered)
+  const answers = await Promise.allSettled(
+    ready.map((rule) => readPolicyDetails(release, id, rule.lane, rule)),
+  )
+  const roles: ProgramRoles = Object.create(null)
+  let rolesError: string | undefined
+  for (const [index, answer] of answers.entries()) {
+    if (answer.status === 'fulfilled') roles[ready[index].lane] = answer.value
+    else rolesError ??= answer.reason instanceof OnyxError ? answer.reason.message : 'Onyx is temporarily unavailable. Try again.'
+  }
+  return { roles, ...(rolesError && { rolesError }) }
+}
+
+/**
+ * Reads a fund and its teams' people together. Which realm rules a team rarely changes, so when this process has seen
+ * the fund before it asks for the people at the same time as the fund, and only asks again if the teams did change.
+ */
+export async function getFund(release: Release, id: string): Promise<Fund> {
+  const key = `${release}:${id}`
+  const expected = knownTeamRules.get(key)
+  const early = expected && readRoles(release, id, expected)
+  const workspace = await getWorkspace(release, id)
+  const rules = programPolicies(workspace.program).map(({ lane, path, registered }) => ({ lane, path, registered }))
+  knownTeamRules.delete(key)
+  knownTeamRules.set(key, rules)
+  if (knownTeamRules.size > MAX_KNOWN_TEAM_RULES) knownTeamRules.delete(knownTeamRules.keys().next().value!)
+  const unchanged = expected && JSON.stringify(expected) === JSON.stringify(rules)
+  return { ...workspace, ...(await (early && unchanged ? early : readRoles(release, id, rules))) }
 }
 
 async function readLegacyPolicyRoles(path: string, id: string, lane: Lane): Promise<PolicyDetails> {

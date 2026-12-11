@@ -11,9 +11,8 @@ import {
   formatAttachedCoins,
   formatSignAmount,
   formatSignArgumentValue,
-  parseSignRecord,
+  parseSignLink,
   requiresSpendCheck,
-  searchParamsFromRecord,
   signAmountUnit,
   signArgumentLabel,
   signGroupLabel,
@@ -32,19 +31,17 @@ import {
 const recipient = 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6'
 const digest = 'a'.repeat(64)
 
-test('searchParamsFromRecord preserves repeated keys and drops undefined entries', () => {
-  const params = searchParamsFromRecord({
-    release: '5',
-    itemID: ['3', '4'],
-    unused: undefined,
-  })
-  assert.equal(params.get('release'), '5')
-  assert.deepEqual(params.getAll('itemID'), ['3', '4'])
-  assert.equal(params.has('unused'), false)
-})
+/** Reads a sign link with this query, in which a key can repeat. */
+function parseLink(query: Record<string, string | string[]>) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of [value].flat()) params.append(key, item)
+  }
+  return parseSignLink(params)
+}
 
-test('parseSignRecord validates links and rejects repeated parameters', () => {
-  const valid = parseSignRecord({
+test('parseSignLink validates links and rejects repeated parameters', () => {
+  const valid = parseLink({
     release: '5',
     realm: 'treasury',
     func: 'Withdraw',
@@ -58,7 +55,7 @@ test('parseSignRecord validates links and rejects repeated parameters', () => {
     assert.deepEqual(valid.request.call.args, ['1', 'maintenance', '3'])
   }
 
-  const repeated = parseSignRecord({
+  const repeated = parseLink({
     release: '5',
     realm: 'treasury',
     func: 'Withdraw',
@@ -73,7 +70,7 @@ test('parseSignRecord validates links and rejects repeated parameters', () => {
 })
 
 test('sign helpers format amounts, attached coins, and arguments cleanly', () => {
-  const fund = parseSignRecord({
+  const fund = parseLink({
     release: '5',
     realm: 'treasury',
     func: 'Fund',
@@ -87,7 +84,7 @@ test('sign helpers format amounts, attached coins, and arguments cleanly', () =>
   assert.equal(signAmountUnit(fund.request), 'ugnot')
   // A deposit shows the coins it attaches, never the fund's asset.
   assert.equal(signAmountUnit(fund.request, { release: '5', asset: 'uother' }), 'ugnot')
-  const cancel = parseSignRecord({ release: '5', realm: 'treasury', func: 'Expire', programID: '1', lane: 'ops', itemID: '2' })
+  const cancel = parseLink({ release: '5', realm: 'treasury', func: 'Expire', programID: '1', lane: 'ops', itemID: '2' })
   assert.equal(cancel.ok, true)
   if (cancel.ok) {
     assert.equal(signAmountUnit(cancel.request), undefined)
@@ -109,7 +106,7 @@ test('sign helpers format amounts, attached coins, and arguments cleanly', () =>
 })
 
 test('requiresSpendCheck and signGroupNote handle every sign group', () => {
-  const submit = parseSignRecord({
+  const submit = parseLink({
     release: '5',
     realm: 'reimbursements',
     func: 'SubmitExpense',
@@ -128,7 +125,7 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
     assert.equal(signGroupNote(submit.request).tone, 'neutral')
   }
 
-  const cancel = parseSignRecord({
+  const cancel = parseLink({
     release: '5',
     realm: 'reimbursements',
     func: 'CancelExpense',
@@ -141,7 +138,7 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
     assert.equal(requiresSpendCheck(cancel.request), false)
   }
 
-  const keeper = parseSignRecord({
+  const keeper = parseLink({
     release: '5',
     realm: 'optimistic',
     func: 'Settle',
@@ -155,7 +152,7 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
   }
 
   // deposit.Return is refundTo-only while the team's exit window is open, so the note must not say "anyone".
-  const depositReturn = parseSignRecord({
+  const depositReturn = parseLink({
     release: '6',
     realm: 'deposit',
     func: 'Return',
@@ -168,7 +165,7 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
     assert.match(signGroupNote(depositReturn.request).text, /only the refund address/)
   }
 
-  const governance = parseSignRecord({
+  const governance = parseLink({
     release: '5',
     realm: 'treasury',
     func: 'FreezeLane',
@@ -181,7 +178,7 @@ test('requiresSpendCheck and signGroupNote handle every sign group', () => {
     assert.match(signGroupNote(governance.request).text, /Caution/i)
   }
 
-  const review = parseSignRecord({
+  const review = parseLink({
     release: '5',
     realm: 'maintenance',
     func: 'Vote',
@@ -268,7 +265,7 @@ test('depositRefusal mirrors the treasury/v5 Open and Fund refusals', () => {
     } as unknown as Program
   }
   const link = (record: Record<string, string>) => {
-    const parsed = parseSignRecord({ release: '5', realm: 'treasury', programID: '2', ...record })
+    const parsed = parseLink({ release: '5', realm: 'treasury', programID: '2', ...record })
     if (!parsed.ok) throw new Error(`${JSON.stringify(record)}: ${parsed.error}`)
     return parsed.request
   }
@@ -296,7 +293,7 @@ test('depositRefusal mirrors the treasury/v5 Open and Fund refusals', () => {
   assert.match(depositRefusal(open, program({ status: 'draft', policyList: [policy('ops', { registered: false })] as Program['policyList'] }))!, /all registered/)
 })
 
-test('parseSignRecord and SignBatchWorkbench handle multi-message create-fund batches', () => {
+test('parseSignLink and SignBatchWorkbench handle multi-message create-fund batches', () => {
   const a1 = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
   const a2 = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
   const a3 = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
@@ -329,7 +326,7 @@ test('parseSignRecord and SignBatchWorkbench handle multi-message create-fund ba
   const url = buildBatchSignUrl(built.calls)
   assert.ok(url)
   const record = Object.fromEntries(new URL(url).searchParams.entries())
-  const parsed = parseSignRecord(record)
+  const parsed = parseLink(record)
   assert.equal(parsed.ok, true)
   if (!parsed.ok || parsed.kind !== 'batch') return
 

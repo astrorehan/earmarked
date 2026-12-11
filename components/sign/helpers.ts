@@ -11,29 +11,13 @@ import {
 } from '@/lib/budget'
 import { parseSignPayload, type SignBatchRequest, type SignGroup, type SignRequest } from '@/lib/sign-link'
 
-export type RawSearchParams = Record<string, string | string[] | undefined>
-
 export type ParsedSignLink =
   | { ok: true; kind: 'single'; request: SignRequest }
   | { ok: true; kind: 'batch'; batch: SignBatchRequest; request: SignRequest }
   | { ok: false; error: string }
 
-/** Converts Next.js page searchParams into URLSearchParams while preserving repeated keys. */
-export function searchParamsFromRecord(record: RawSearchParams): URLSearchParams {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(record)) {
-    if (Array.isArray(value)) {
-      for (const entry of value) params.append(key, entry)
-    } else if (value !== undefined) {
-      params.append(key, value)
-    }
-  }
-  return params
-}
-
-/** Parses Next.js searchParams through the sign-link validator without throwing. */
-export function parseSignRecord(record: RawSearchParams): ParsedSignLink {
-  const params = searchParamsFromRecord(record)
+/** Reads the transaction in a sign link through the sign-link validator without throwing. */
+export function parseSignLink(params: URLSearchParams): ParsedSignLink {
   if (params.size === 0) {
     return {
       ok: false,

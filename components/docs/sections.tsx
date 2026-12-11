@@ -8,7 +8,7 @@ import { CHAPTERS } from './chapters'
 /** Why Earmarked exists, with the chain and the lanes as small inline pills. The last clause is the promise. */
 export function StoryLine() {
   return (
-    <section className="docs-story" aria-labelledby="story-title">
+    <section className="docs-story below-fold" aria-labelledby="story-title">
       <p className="docs-kicker" id="story-title">/ Why it exists</p>
       <p className="docs-story-line">
         Open-source teams split one grant between maintainers, expenses, operations and emergencies. On{' '}
@@ -29,7 +29,7 @@ export function StoryLine() {
 /** The five parts of the reader, each with its sections. The intro stays in view on wide screens. */
 export function Contents() {
   return (
-    <section className="docs-contents" aria-labelledby="contents-title">
+    <section className="docs-contents below-fold" aria-labelledby="contents-title">
       <div className="docs-contents-intro">
         <p className="docs-kicker">/ Contents</p>
         <h2 className="docs-heading" id="contents-title">{CHAPTERS.length} parts. Start anywhere.</h2>
@@ -68,7 +68,7 @@ export function Contents() {
 /** The way out of the docs: open a real treasury, rehearse in the sandbox, or read the code. */
 export function TryIt({ site = '' }: { site?: string }) {
   return (
-    <section className="docs-try" aria-labelledby="try-title">
+    <section className="docs-try below-fold" aria-labelledby="try-title">
       <div className="docs-try-glow" aria-hidden />
       <div className="docs-try-copy">
         <p className="docs-kicker">/ Try it</p>

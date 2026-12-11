@@ -106,7 +106,7 @@ export function Footer({ scene = false, site = '' }: {
   site?: string
 }) {
   return (
-    <footer className={`site-footer${scene ? ' site-footer-scene' : ''}`}>
+    <footer className={`site-footer below-fold${scene ? ' site-footer-scene' : ''}`}>
       <div className="footer-top wrap">
         <div className="footer-brand">
           <SiteLink site={site} path="/" className="brand" aria-label="Earmarked home">

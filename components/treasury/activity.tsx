@@ -5,6 +5,7 @@ import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
 import {
+  compareRequests,
   hasDynamicLanes,
   hasEarmarks,
   isExitWindowOpen,
@@ -23,11 +24,10 @@ import {
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
-import { ItemStatus } from './details'
-import { useTreasuryRead } from './read'
+import { itemQuery } from '@/lib/treasury-queries'
+import { ItemStatus } from './item-status'
+import { prepareOnIntent, useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
-
-const statusOrder: Record<Reservation['status'], number> = { reserved: 0, approved: 1, rejected: 2, expired: 3, canceled: 4 }
 
 const filterLabels: Record<ItemFilter, string> = {
   all: 'All requests',
@@ -105,6 +105,7 @@ export function Activity({
       ? null
       : `view=activity&${base}&lane=${lane}&offset=${offset}&filter=${constraint}${forWallet ? `&address=${address}` : ''}`,
     revision + retry,
+    { remember: true },
   )
   const records = fromWorkspace && lane ? activity[lane] : page.data
   const next = records?.next
@@ -142,10 +143,7 @@ export function Activity({
   const merged = allTeams
     ? lanes
       .flatMap((entry) => (activity[entry.lane]?.items ?? []).map((item) => ({ item, entry })))
-      .sort((a, b) =>
-        statusOrder[a.item.status] - statusOrder[b.item.status] ||
-        Number(a.item.paid) - Number(b.item.paid) ||
-        Number(BigInt(b.item.id) - BigInt(a.item.id)))
+      .sort((a, b) => compareRequests(a.item, b.item))
     : []
   const moreInTeams = allTeams && lanes.some((entry) => activity[entry.lane]?.next != null)
   const showRefund = allTeams || constraint === 'all' ||
@@ -159,6 +157,7 @@ export function Activity({
       key={`${entry.lane}:${item.id}`}
       aria-haspopup="dialog"
       onClick={() => onItem(item)}
+      {...prepareOnIntent(itemQuery(program, item))}
     >
       <PolicyTile lane={entry.lane} kind={entry.kind} />
       <span className="activity-info">

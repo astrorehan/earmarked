@@ -243,7 +243,7 @@ export function EcosystemFan() {
     <section
       ref={ref}
       id="built-on"
-      className="ecosystem-section"
+      className="ecosystem-section below-fold"
       data-state={phase}
       style={{ '--tint': front.tint } as CSSProperties}
       onPointerEnter={() => setPaused(true)}

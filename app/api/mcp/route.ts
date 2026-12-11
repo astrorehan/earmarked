@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { createEarmarkedMcpServer } from '@/lib/mcp/server'
+import '@/lib/server-cache'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

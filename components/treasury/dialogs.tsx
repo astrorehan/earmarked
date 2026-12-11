@@ -45,6 +45,7 @@ import {
 } from '@/lib/wallet'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftover-preview'
 import { actionStorageDepositHint } from '@/lib/storage-deposit'
+import { directoryQuery } from '@/lib/treasury-queries'
 import { formatBlocksPreview, FUND_PRESETS, fundPresetValues, isCreateFundAction } from '@/lib/fund-presets'
 import { readTreasury, useTreasuryRead } from './read'
 import { DurationChips } from './duration-chips'
@@ -95,14 +96,16 @@ export function SelectProgramDialog({
   const [error, setError] = useState('')
   const showcaseId = useId()
   const directory = useTreasuryRead<Directory>(
-    !mine ? `view=directory&release=${selected}${before ? `&before=${before}` : ''}` : null,
+    !mine ? `${directoryQuery(selected)}${before ? `&before=${before}` : ''}` : null,
     refresh,
+    { remember: true },
   )
   const wallet = useTreasuryRead<WalletPrograms>(
     mine && address
       ? `view=wallet-programs&release=${selected}&address=${address}${cursor ? `&height=${cursor.height}&index=${cursor.index}` : ''}`
       : null,
     refresh,
+    { remember: true },
   )
   const listing = mine ? wallet : directory
 
@@ -150,7 +153,7 @@ export function SelectProgramDialog({
           </button>
         </div>
       )}
-      {listing.loading && <Skeleton label="Reading funds…" />}
+      {listing.loading && !listing.data && <Skeleton label="Reading funds…" />}
       {listing.error && (
         <p className="form-error" role="alert">
           {listing.error}{' '}

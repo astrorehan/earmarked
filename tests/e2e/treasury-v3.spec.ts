@@ -347,10 +347,12 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
     await amount.pressSequentially('0.15', { delay: 20 })
     await expect.poll(() => checks).toEqual(['reimbursements:200000', 'reimbursements:150000'])
     await expect(check.getByText('Updating on Onyx…')).toBeVisible()
-    // The last verdict stays, with the amount it was for, until Onyx answers for the new one.
-    await expect(check.getByText('Short by 0.10 GNOT')).toBeVisible()
-    await expect(check.locator('.spend-value')).toHaveText('0.20 GNOT')
-    await expect(check.locator('.spend-value')).toHaveAttribute('title', '200,000 ugnot')
+    // The page works the new amount out itself, and says so, until Onyx answers for it.
+    await expect(check.getByText('Short by 0.05 GNOT')).toBeVisible()
+    await expect(check.locator('.spend-value')).toHaveText('0.15 GNOT')
+    await expect(check.locator('.spend-value')).toHaveAttribute('title', '150,000 ugnot')
+    await expect(check.getByText(/^Worked out on this page from block/)).toBeVisible()
+    await expect(check.locator('.spend-observed')).toHaveCount(0)
     await expect(check.getByText('Checking spending limits on Onyx…')).toHaveCount(0)
   } finally {
     releaseHeldCheck()

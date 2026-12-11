@@ -1,9 +1,7 @@
 'use client'
 
 import { useState, type KeyboardEvent } from 'react'
-import { useSearchParams } from 'next/navigation'
-import { PlayIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { usePageQuery } from '@/components/page-query'
 import { Icon } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { Sandbox } from '../sandbox'
@@ -14,13 +12,14 @@ import '../story/story.css'
 type PlaygroundTab = 'story' | 'sandbox'
 
 export function PlaygroundPage() {
-  const params = useSearchParams()
+  const params = usePageQuery()
   const initialTab: PlaygroundTab =
     params.get('mode') === 'sandbox' || params.get('tab') === 'free-play' ? 'sandbox' : 'story'
   const storyParam = params.get('story')
   const initialEdition: StoryEdition =
     storyParam === 'release5' || storyParam === 'earmarks' || storyParam === 'r5' ? 'release5' : 'core'
-  const [tab, setTab] = useState<PlaygroundTab>(initialTab)
+  const [chosen, setTab] = useState<PlaygroundTab>()
+  const tab = chosen ?? initialTab
 
   function openFreePlay() {
     setTab('sandbox')
@@ -59,7 +58,7 @@ export function PlaygroundPage() {
             onClick={() => setTab('story')}
             onKeyDown={onTabKeyDown}
           >
-            <HugeiconsIcon icon={PlayIcon} size={15} strokeWidth={2.2} aria-hidden />
+            <Icon name="play" size={15} strokeWidth={2.2} />
             Watch a treasury run
           </button>
           <button
@@ -81,7 +80,7 @@ export function PlaygroundPage() {
     >
       {tab === 'story' ? (
         <div role="tabpanel" id="panel-story" aria-labelledby="tab-story">
-          <TreasuryStory initialEdition={initialEdition} onTryYourself={openFreePlay} />
+          <TreasuryStory key={initialEdition} initialEdition={initialEdition} onTryYourself={openFreePlay} />
         </div>
       ) : (
         <div role="tabpanel" id="panel-sandbox" aria-labelledby="tab-sandbox">

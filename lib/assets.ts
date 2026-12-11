@@ -40,3 +40,17 @@ export function formatReadableAmount(value: string, unit: string) {
 export function formatProgramAmount(value: string, program: Pick<Program, 'release' | 'asset'>) {
   return formatAssetAmount(value, programAssetUnit(program))
 }
+
+/** Formats a raw integer amount as a spreadsheet-ready decimal string in the fund's unit. */
+export function formatDecimalAmount(raw: string | undefined, denom: string): string {
+  if (raw === undefined || raw === '') return ''
+  if (denom !== 'ugnot') return raw
+  if (!/^-?\d+$/.test(raw)) return raw
+  const value = BigInt(raw)
+  const negative = value < 0n
+  const abs = negative ? -value : value
+  const whole = abs / 1_000_000n
+  const frac = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  const sign = negative ? '-' : ''
+  return frac ? `${sign}${whole}.${frac}` : `${sign}${whole}`
+}

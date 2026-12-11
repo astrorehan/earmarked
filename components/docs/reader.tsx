@@ -267,7 +267,7 @@ export function Reader({ site = '' }: { site?: string }) {
         : `${visible.size} matching ${visible.size === 1 ? 'section' : 'sections'}`
 
   return (
-    <section className="dx-reader" id="reader" aria-labelledby="reader-title">
+    <section className="dx-reader below-fold" id="reader" aria-labelledby="reader-title">
       <div className="dx-reader-head">
         <p className="docs-kicker">/ Documentation</p>
         <h2 className="docs-heading" id="reader-title">The full reference, on one page.</h2>

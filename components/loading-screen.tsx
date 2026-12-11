@@ -1,18 +1,12 @@
 import { EarmarkedMark } from './brand-mark'
 
 /**
- * Minimal brand loading screen: animated Earmarked icon and a sleek progress bar.
- * Used for Next.js route loading (`app/loading.tsx`), workspace fallbacks, and initial boot.
+ * The animated Earmarked mark and a progress bar, in the place of a fund or a transaction that is not here yet.
+ * A stored page never waits behind one: its content is already in the page.
  */
-export function LoadingScreen({
-  label = 'Loading Earmarked…',
-  inline = false,
-}: {
-  label?: string
-  inline?: boolean
-}) {
+export function LoadingScreen({ label }: { label: string }) {
   return (
-    <div className={`loading-screen${inline ? ' loading-screen-inline' : ''}`} role="status" aria-live="polite">
+    <div className="loading-screen" role="status" aria-live="polite">
       <div className="loading-screen-inner">
         <div className="loading-mark-wrap" aria-hidden>
           <EarmarkedMark size={64} className="loading-mark" sheen />

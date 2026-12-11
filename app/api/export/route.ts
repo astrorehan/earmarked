@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { isPositiveInt64, isRelease } from '@/lib/budget'
 import { exportProgramHistory, MAX_EXPORT_ROWS } from '@/lib/export'
 import { OnyxError } from '@/lib/onyx'
+import '@/lib/server-cache'
 
 export const dynamic = 'force-dynamic'
 

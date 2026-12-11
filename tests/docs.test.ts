@@ -5,6 +5,7 @@ import { CHAPTERS, SECTIONS, chapterMarkdown, matchSections, sectionFromHash, ty
 import { LIVE_CHECKS, LIVE_CHECKS_V5, LIVE_CHECKS_V6, RECORDED, V4_PACKAGES, V5_PACKAGES, V6_PACKAGES, type RecordedTx } from '../components/docs/evidence'
 import { FLOWS } from '../components/docs/flows'
 import { inlineTokens, linkKind, mapLinks, plainText } from '../components/docs/inline'
+import nextConfig from '../next.config'
 import { transactionLink } from '../lib/budget'
 import { PREPARE_TOOL_NAMES, PROMPT_NAMES, READ_TOOL_NAMES, SIGNER_TOOL_NAMES } from '../lib/mcp/server'
 
@@ -51,6 +52,12 @@ function pageRoutes(url: URL, path = ''): string[] {
     })
 }
 const ROUTES = new Set(['/', ...pageRoutes(new URL('../app/', import.meta.url))])
+
+// A page can be stored under another address than the one visitors use, so the addresses the config maps count too.
+test.before(async () => {
+  const { beforeFiles } = await nextConfig.rewrites!() as { beforeFiles: { source: string }[] }
+  for (const { source } of beforeFiles) if (!source.includes(':')) ROUTES.add(source)
+})
 
 test('section ids are unique, URL-safe and never collide with the page’s own ids', () => {
   const ids = SECTIONS.map((section) => section.id)

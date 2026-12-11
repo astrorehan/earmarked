@@ -183,7 +183,7 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
   })
   const response = await request(`view=proof&hash=${DEMO.payoutTx.toUpperCase()}`)
   assert.equal(response.status, 200)
-  assert.equal(response.headers.get('cache-control'), 'public, max-age=300')
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=300, s-maxage=86400')
   const result = await response.json()
   assert.equal(result.status, 'success')
   assert.equal(result.hash, DEMO.payoutTx)
@@ -484,7 +484,7 @@ test('proof endpoint validates the hash and reports missing and rejected transac
     },
   }))
   const rejected = await request(`view=proof&hash=${hash}`)
-  assert.equal(rejected.headers.get('cache-control'), 'public, max-age=300')
+  assert.equal(rejected.headers.get('cache-control'), 'public, max-age=300, s-maxage=86400')
   const body = await rejected.json()
   assert.equal(body.status, 'error')
   assert.equal(body.error, 'shared balance exceeded')
@@ -680,7 +680,8 @@ test('v3 workspace decodes the complete ProgramView, dynamic reservation pages, 
   })
   const response = await request('release=3&program=9')
   assert.equal(response.status, 200)
-  assert.equal(response.headers.get('cache-control'), 'no-store')
+  // Everyone gets the same answer, so the edge may hand it out again for about one block. A browser may not keep it.
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=0, s-maxage=4')
   const result = await response.json()
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(result.height, '175')
@@ -1284,7 +1285,8 @@ test('concurrent identical VM reads share fetches and a failed read can be retri
   fetch.mock.mockImplementation(async () => qeval(gnoNumber(9)))
   assert.deepEqual(await (await request('view=latest&release=3')).json(), { id: '9' })
   assert.deepEqual(await (await request('view=latest&release=3')).json(), { id: '9' })
-  assert.equal(fetch.mock.callCount(), 4)
+  // The failed read was asked three times before it was reported.
+  assert.equal(fetch.mock.callCount(), 6)
 })
 
 test('API rejects malformed view parameters before querying Onyx', async (t) => {

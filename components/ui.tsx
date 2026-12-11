@@ -1,141 +1,37 @@
-import {
-  Alert02Icon,
-  ArrowRight01Icon,
-  ArrowUpRight01Icon,
-  BankIcon,
-  BookOpen01Icon,
-  Cancel01Icon,
-  CheckmarkBadge01Icon,
-  CheckListIcon,
-  CheckmarkCircle02Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  Clock01Icon,
-  CodeIcon,
-  Coins01Icon,
-  Copy01Icon,
-  Delete02Icon,
-  Download04Icon,
-  DashboardSquare01Icon,
-  FileEditIcon,
-  FileValidationIcon,
-  FlashIcon,
-  FlaskConicalIcon,
-  Globe02Icon,
-  Home01Icon,
-  HandCoinsIcon,
-  InboxIcon,
-  InformationCircleIcon,
-  Layers01Icon,
-  KanbanIcon,
-  LeftToRightListBulletIcon,
-  Link01Icon,
-  LockKeyIcon,
-  Menu01Icon,
-  Moon02Icon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
-  PlayIcon,
-  PlusSignIcon,
-  ReceiptDollarIcon,
-  RefreshIcon,
-  Search01Icon,
-  SafeIcon,
-  Settings01Icon,
-  Share08Icon,
-  Shield01Icon,
-  ShieldKeyIcon,
-  Sun01Icon,
-  Table01Icon,
-  Tick02Icon,
-  UnfoldMoreIcon,
-  Upload04Icon,
-  UserIcon,
-  UserMultiple02Icon,
-  Wallet01Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import Image from 'next/image'
 import { isLane, policyInfo, type PolicyKind, type PolicyLane } from '@/lib/budget'
+import { ICON_PATHS } from './icon-paths'
 
-const icons = {
-  alert: Alert02Icon,
-  arrow: ArrowRight01Icon,
-  badgeCheck: CheckmarkBadge01Icon,
-  bank: BankIcon,
-  book: BookOpen01Icon,
-  check: CheckmarkCircle02Icon,
-  checklist: CheckListIcon,
-  chevron: ChevronDownIcon,
-  chevronRight: ChevronRightIcon,
-  chevronUpDown: UnfoldMoreIcon,
-  clock: Clock01Icon,
-  close: Cancel01Icon,
-  code: CodeIcon,
-  coins: Coins01Icon,
-  copy: Copy01Icon,
-  dashboard: DashboardSquare01Icon,
-  download: Download04Icon,
-  edit: FileEditIcon,
-  external: ArrowUpRight01Icon,
-  fileCheck: FileValidationIcon,
-  flash: FlashIcon,
-  flask: FlaskConicalIcon,
-  globe: Globe02Icon,
-  handCoins: HandCoinsIcon,
-  home: Home01Icon,
-  inbox: InboxIcon,
-  info: InformationCircleIcon,
-  kanban: KanbanIcon,
-  layers: Layers01Icon,
-  link: Link01Icon,
-  list: LeftToRightListBulletIcon,
-  lock: LockKeyIcon,
-  menu: Menu01Icon,
-  moon: Moon02Icon,
-  panelClose: PanelLeftCloseIcon,
-  panelOpen: PanelLeftOpenIcon,
-  play: PlayIcon,
-  plus: PlusSignIcon,
-  receipt: ReceiptDollarIcon,
-  refresh: RefreshIcon,
-  safe: SafeIcon,
-  search: Search01Icon,
-  settings: Settings01Icon,
-  share: Share08Icon,
-  shield: Shield01Icon,
-  shieldKey: ShieldKeyIcon,
-  sun: Sun01Icon,
-  table: Table01Icon,
-  trash: Delete02Icon,
-  tick: Tick02Icon,
-  upload: Upload04Icon,
-  user: UserIcon,
-  users: UserMultiple02Icon,
-  wallet: Wallet01Icon,
-}
-
-export type IconName = keyof typeof icons
+export type IconName = keyof typeof ICON_PATHS
 
 export function Icon({
   name,
   size = 18,
   strokeWidth = 1.65,
+  color,
   className,
 }: {
   name: IconName
   size?: number
   strokeWidth?: number
+  color?: string
   className?: string
 }) {
   return (
-    <HugeiconsIcon
-      icon={icons[name]}
-      size={size}
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
       strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      color={color}
       className={className}
       aria-hidden
-    />
+    >
+      <path d={ICON_PATHS[name]} />
+    </svg>
   )
 }
 
@@ -205,14 +101,7 @@ export function BrandImage({
   size?: number
 }) {
   return (
-    <Image
-      src={`/brand/${brand}.svg`}
-      alt=""
-      width={size}
-      height={size}
-      className="brand-image"
-      unoptimized
-    />
+    <img src={`/brand/${brand}.svg`} alt="" width={size} height={size} className="brand-image" decoding="async" />
   )
 }
 

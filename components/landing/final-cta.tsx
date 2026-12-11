@@ -49,7 +49,7 @@ export function FinalCta() {
   }, [])
 
   return (
-    <section className="wrap landing-section">
+    <section className="wrap landing-section below-fold">
       <div ref={ref} className="final-cta-frame" data-reveal={reveal} data-live={live || undefined}>
         <div className="final-cta dark-surface">
           <div className="final-cta-watermark" aria-hidden>

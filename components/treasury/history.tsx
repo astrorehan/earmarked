@@ -25,8 +25,9 @@ import {
   type Reservation,
 } from '@/lib/budget'
 import { actorRole, eventLabel } from '@/lib/history-format'
+import { historyQuery, itemQuery, periodQuery, proofQuery } from '@/lib/treasury-queries'
 import { Dialog } from './dialog'
-import { useTreasuryRead } from './read'
+import { prepareOnIntent, useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
 
 export { actorRole, eventLabel }
@@ -68,8 +69,10 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
 
-export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: {
+export function HistoryPanel({ program, newest, revision, roles, onInspect, itemHref }: {
   program: Program
+  /** The first page as it came with the page. */
+  newest?: HistoryPage
   revision: number
   roles: ProgramRoles
   /** Where a request link goes. Defaults to the program overview with the request open. */
@@ -84,8 +87,9 @@ export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: 
   const cursor = pages.at(-1)
   const unit = programAssetUnit(program)
   const { data, loading, error } = useTreasuryRead<HistoryPage>(
-    `view=history&release=${program.release}&program=${program.id}${cursor ? `&height=${cursor.height}&index=${cursor.index}` : ''}`,
+    historyQuery(program, cursor),
     revision + retry,
+    { keepStale: true, remember: true, initial: cursor ? undefined : newest },
   )
 
   async function downloadAllCsv() {
@@ -203,7 +207,13 @@ export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: 
             <div className="history-meta">
               <span className="label-mono">Block {formatAmount(String(tx.height))}</span>
               <div className="history-links">
-                <button className="button button-small button-outline" type="button" aria-haspopup="dialog" onClick={() => onInspect(tx.hash)}>
+                <button
+                  className="button button-small button-outline"
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => onInspect(tx.hash)}
+                  {...prepareOnIntent(proofQuery(tx.hash))}
+                >
                   <Icon name="receipt" size={15} /> Inspect receipt
                 </button>
                 <a className="quiet-link" href={transactionLink(tx.hash)} target="_blank" rel="noreferrer">
@@ -227,6 +237,7 @@ export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: 
                           className="quiet-link"
                           scroll={false}
                           href={(itemHref ?? ((item) => programURL(program.release, program.id, item)))({ lane, id: event.item })}
+                          {...prepareOnIntent(itemQuery(program, { lane, id: event.item }))}
                         >
                           {info.title} {info.item.toLowerCase()} #{event.item}
                         </Link>
@@ -275,6 +286,7 @@ export function HistoryPanel({ program, revision, roles, onInspect, itemHref }: 
             onClick={() => {
               if (data?.next) setPages((current) => [...current, data.next!])
             }}
+            {...data?.next && prepareOnIntent(historyQuery(program, data.next))}
           >
             Older
           </button>
@@ -318,9 +330,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
   const [selected, setSelected] = useState(program.period)
   const [input, setInput] = useState(program.period)
   const [invalid, setInvalid] = useState(false)
-  const { data, loading, error } = useTreasuryRead<PeriodReport>(
-    `view=period&release=${program.release}&program=${program.id}&period=${selected}`,
-  )
+  const { data, loading, error } = useTreasuryRead<PeriodReport>(periodQuery(program, selected), 0, { remember: true })
   const unit = programAssetUnit(program)
   const report = data?.period === selected ? data : undefined
 
@@ -415,6 +425,7 @@ export function PeriodDialog({ program, onClose }: { program: Program; onClose: 
           className="button button-small button-outline"
           disabled={selected === '0'}
           onClick={() => change((BigInt(selected) - 1n).toString())}
+          {...selected !== '0' && prepareOnIntent(periodQuery(program, (BigInt(selected) - 1n).toString()))}
         >
           Previous period
         </button>

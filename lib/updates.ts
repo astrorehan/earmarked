@@ -28,6 +28,27 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'faster-app',
+    version: 'App update',
+    title: 'Faster pages, and funds that stay readable when Onyx is down',
+    dateLabel: '11 December 2026',
+    updatedIso: '2026-12-11T12:00:00Z',
+    blocks: 'Web app · Release 6 contracts unchanged',
+    summary:
+      'Every page now arrives with its figures already in it, the next step is loaded before you click, and a fund that has been opened before still opens when the Onyx node does not answer.',
+    bullets: [
+      'Fund pages are stored near the visitor and refreshed from Onyx every 30 seconds, then read live as soon as they open. The loading screen at the start of a visit is gone.',
+      'Transactions, requests, teams and receipts are fetched while you point at them, so they open without a wait.',
+      'The spending check works out its answer on the page at once and then shows Onyx’s own answer with its block.',
+      'Transaction history keeps the blocks it has already read, so it no longer reads the whole chain on every visit.',
+      'Reads are retried on another connection when the public node hangs or returns an error, and respect its rate limit.',
+    ],
+    links: [
+      { label: 'Open live Fund #3', href: '/treasury?program=3&release=6' },
+      { label: 'Try the spending check', href: '/treasury/check?program=3&release=6' },
+    ],
+  },
+  {
     slug: 'use-cases-and-team-fund-template',
     version: 'App update',
     title: 'Use cases on the landing page, Hackathon team fund template and wizard deep links',

@@ -16,9 +16,10 @@ import {
   STATUS_LABELS,
 } from '@/lib/budget'
 import type { WalletInbox } from '@/lib/inbox'
-import type { WalletAccount } from '@/lib/wallet'
+import { inboxQuery } from '@/lib/treasury-queries'
 import { useTreasuryRead } from './read'
 import { Skeleton } from './states'
+import { useTreasury } from './workspace'
 
 const DEMO_URL = '/treasury/playground?story=release5'
 
@@ -108,21 +109,15 @@ function AnimatedHeading({ text }: { text: string }) {
   )
 }
 
-export function TreasuryLobby({
-  account,
-  signer,
-  revision,
-  onOpenWallet,
-  onBrowseFunds,
-  onCreateFund,
-}: {
-  account?: WalletAccount
-  signer?: string
-  revision: number
-  onOpenWallet: () => void
-  onBrowseFunds: () => void
-  onCreateFund: () => void
-}) {
+export function TreasuryLobby() {
+  const {
+    account,
+    signer,
+    revision,
+    openWallet: onOpenWallet,
+    openProgramPicker: onBrowseFunds,
+    openSetup: onCreateFund,
+  } = useTreasury()
   const dark = useDarkTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const [inboxRetry, setInboxRetry] = useState(0)
@@ -130,9 +125,9 @@ export function TreasuryLobby({
   const [hoveredNote, setHoveredNote] = useState<GuaranteeKey | null>(null)
   const [artHovered, setArtHovered] = useState(false)
   const inbox = useTreasuryRead<WalletInbox>(
-    signer ? `view=inbox&release=${CURRENT_RELEASE}&address=${signer}` : null,
+    signer ? inboxQuery(CURRENT_RELEASE, signer) : null,
     revision + inboxRetry,
-    { keepStale: true },
+    { keepStale: true, remember: true },
   )
 
   const needsYou = inbox.data?.needsYou ?? []

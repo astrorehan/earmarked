@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NextRequest } from 'next/server'
 import { GET as exportGet } from '../app/api/export/route'
+import { formatDecimalAmount } from '../lib/assets'
 import { realms, type HistoryTransaction, type Program } from '../lib/budget'
 import {
   buildExportRows,
   escapeCsvCell,
   EXPORT_COLUMNS,
   fetchBlockTimes,
-  formatDecimalAmount,
   serializeExportCsv,
 } from '../lib/export'
 
@@ -190,30 +190,35 @@ test('buildExportRows maps all columns, separates actor vs recipient, and respec
   )
 })
 
-test('fetchBlockTimes deduplicates heights, caches results, and tolerates failed RPC block lookups', async (t) => {
-  const seenHeights: string[] = []
-  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    const url = new URL(input)
-    const height = url.searchParams.get('height') ?? ''
-    seenHeights.push(height)
-    if (height === '100') {
-      return Response.json({
-        result: { block: { header: { height: '100', time: '2026-12-07T12:00:00Z' } } },
-      })
-    }
-    return new Response('unavailable', { status: 502 })
+/** The heights an index request asks the time of, or undefined when it asks for something else. */
+function askedHeights(init?: RequestInit) {
+  const { query } = JSON.parse(String(init?.body)) as { query: string }
+  if (!query.includes('getBlocks')) return
+  return [...query.matchAll(/height: \{eq: (\d+)\}/g)].map((match) => Number(match[1]))
+}
+
+const blockTimes = (heights: number[], time: string) =>
+  Response.json({ data: Object.fromEntries(heights.map((height, i) => [`b${i}`, [{ height, time }]])) })
+
+test('fetchBlockTimes asks for every unknown block in one read, caches results, and tolerates failures', async (t) => {
+  const reads: number[][] = []
+  t.mock.method(globalThis, 'fetch', async (_input: URL | string, init?: RequestInit) => {
+    const heights = askedHeights(init)!
+    reads.push(heights)
+    return blockTimes(heights.filter((height) => height !== 101), '2026-12-07T12:00:00.877972171Z')
   })
 
   const cache = new Map<number, string>()
-  const first = await fetchBlockTimes([100, 100, 101], { cache })
-  assert.equal(first.get(100), '2026-12-07T12:00:00.000Z')
-  assert.equal(first.has(101), false)
-  assert.deepEqual(seenHeights, ['100', '101'])
+  const first = await fetchBlockTimes([100, 100, 101, 102], cache)
+  assert.deepEqual([...first], [[100, '2026-12-07T12:00:00.877Z'], [102, '2026-12-07T12:00:00.877Z']])
+  assert.deepEqual(reads, [[100, 101, 102]])
 
-  // Second call reuses the cache for block 100
-  const second = await fetchBlockTimes([100], { cache })
-  assert.equal(second.get(100), '2026-12-07T12:00:00.000Z')
-  assert.deepEqual(seenHeights, ['100', '101'])
+  // Known blocks are not asked for again.
+  assert.equal((await fetchBlockTimes([100], cache)).get(100), '2026-12-07T12:00:00.877Z')
+  assert.equal(reads.length, 1)
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ errors: [{ message: 'no' }] }, { status: 400 }))
+  assert.deepEqual([...(await fetchBlockTimes([100, 103], cache)).keys()], [100])
 })
 
 function gnoNumber(value: number | bigint, type = '1024') {
@@ -288,15 +293,11 @@ test('GET /api/export validates inputs, pages through history with cursors, and 
   })
 
   let graphqlCalls = 0
-  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init?: RequestInit) => {
     const url = new URL(input)
     if (url.pathname === '/abci_query') return qeval(v2ProgramRecord())
-    if (url.pathname === '/block') {
-      const h = url.searchParams.get('height')
-      return Response.json({
-        result: { block: { header: { height: h, time: '2026-12-07T08:30:00Z' } } },
-      })
-    }
+    const heights = askedHeights(init)
+    if (heights) return blockTimes(heights, '2026-12-07T08:30:00Z')
     graphqlCalls++
     if (graphqlCalls === 1) {
       // Return 16 records (TRANSACTIONS_PER_PAGE + 1) so getHistory returns a cursor for page 2

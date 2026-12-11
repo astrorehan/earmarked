@@ -29,7 +29,7 @@
   color: var(--foreground);
 }
 
-.ws-app--rail {
+:is(.ws-app--rail, :where([data-rail]) .ws-app) {
   --ws-sidebar-w: 84px;
 }
 
@@ -489,12 +489,14 @@
 
 /* ----------------------------------------------------------- collapsed rail */
 
-.ws-sidebar-body--rail,
-.ws-sidebar > .ws-sidebar-body--rail {
+/* `data-rail` stands in for the class from the first paint until React has read the saved choice. */
+
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body),
+.ws-sidebar > :is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) {
   padding-inline: 9px;
 }
 
-.ws-sidebar-body--rail :is(
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) :is(
   .ws-brand-name,
   .ws-shell-card-text,
   .ws-shell-card-trailing,
@@ -506,27 +508,27 @@
   transition: opacity 100ms ease;
 }
 
-.ws-sidebar-body--rail .ws-section-label {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-section-label {
   color: transparent;
   transition-duration: 100ms;
   transition-delay: 0ms;
 }
 
-.ws-sidebar-body--rail .ws-section-label::after {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-section-label::after {
   opacity: 1;
   transition-delay: 110ms;
 }
 
-.ws-sidebar-body--rail .ws-section-empty {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-section-empty {
   display: none;
 }
 
-.ws-sidebar-body--rail .ws-brand {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-brand {
   width: 44px;
   padding: 4px 6px;
 }
 
-.ws-sidebar-body--rail .ws-shell-card {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-shell-card {
   width: 44px;
   height: 42px;
   min-height: 42px;
@@ -537,17 +539,17 @@
   border-radius: 12px;
 }
 
-.ws-sidebar-body--rail .ws-shell-card-title {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-shell-card-title {
   display: block;
   white-space: nowrap;
 }
 
-.ws-sidebar-body--rail .ws-shell-card:hover {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-shell-card:hover {
   border-color: var(--border);
   background: var(--muted);
 }
 
-.ws-sidebar-body--rail .ws-nav-link {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-nav-link {
   width: 44px;
   min-height: 36px;
   margin-inline: auto;
@@ -555,15 +557,15 @@
   overflow: hidden;
 }
 
-.ws-sidebar-body--rail .ws-nav-link[aria-current='page'] {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-nav-link[aria-current='page'] {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
 }
 
-.ws-sidebar-body--rail .ws-nav-link[aria-current='page']::before {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-nav-link[aria-current='page']::before {
   display: none;
 }
 
-.ws-sidebar-body--rail .ws-nav-badge {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-nav-badge {
   position: absolute;
   top: 2px;
   right: 2px;
@@ -574,7 +576,7 @@
   box-shadow: 0 0 0 1.5px var(--card);
 }
 
-.ws-sidebar-body--rail .ws-sidebar-head {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-sidebar-head {
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -582,7 +584,7 @@
   padding-inline: 0;
 }
 
-.ws-sidebar-body--rail .ws-sidebar-head .ws-rail-toggle {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-sidebar-head .ws-rail-toggle {
   width: 40px;
   height: 34px;
   border-color: transparent;
@@ -590,13 +592,13 @@
   color: var(--foreground);
 }
 
-.ws-sidebar-body--rail .ws-sidebar-head .ws-rail-toggle:hover {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-sidebar-head .ws-rail-toggle:hover {
   border-color: transparent;
   background: var(--brand-tint);
   color: var(--primary);
 }
 
-.ws-sidebar-body--rail .ws-sidebar-head .ws-rail-toggle:focus-visible {
+:is(.ws-sidebar-body--rail, :where([data-rail]) .ws-sidebar-body) .ws-sidebar-head .ws-rail-toggle:focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
 }

@@ -25,6 +25,7 @@ import {
   getDonor,
   getDonors,
   getExposure,
+  getFund,
   getItemDetails,
   getLatestProgram,
   getOpenApplicationOf,
@@ -41,10 +42,20 @@ import {
   OnyxError,
 } from '@/lib/onyx'
 import { getCapHistory, getHistory, getWalletPrograms } from '@/lib/onyx-indexer'
+import '@/lib/server-cache'
 import { isAddress } from '@/lib/wallet'
 
 function dynamicJson(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+}
+
+/**
+ * An answer that is the same for everyone. The edge hands it out again for about as long as a block takes, so a busy
+ * fund costs Onyx one read per block and not one per visitor. Browsers do not keep it, and a tab that just changed
+ * something adds a `live` parameter, which the edge has no answer for yet.
+ */
+function sharedJson(data: unknown) {
+  return NextResponse.json(data, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=4' } })
 }
 
 const offsetPattern = /^\d{1,9}$/
@@ -76,8 +87,9 @@ export async function GET(request: NextRequest) {
       if (!/^[a-f0-9]{64}$/i.test(hash)) throw new OnyxError('Enter a 64-character transaction hash.', 400)
       const normalized = hash.toLowerCase()
       if (view === 'transaction') return dynamicJson(await getTransaction(normalized))
+      // A transaction in a block never changes.
       return NextResponse.json(await getProof(normalized), {
-        headers: { 'Cache-Control': 'public, max-age=300' },
+        headers: { 'Cache-Control': 'public, max-age=300, s-maxage=86400' },
       })
     }
     if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
@@ -98,7 +110,7 @@ export async function GET(request: NextRequest) {
       if (before !== undefined && !isPositiveInt64(before)) {
         throw new OnyxError('Enter a valid directory cursor.', 400)
       }
-      return dynamicJson(await getDirectory(release, before))
+      return sharedJson(await getDirectory(release, before))
     }
     const validLane = hasDynamicLanes(release) ? isPolicyLane(lane, release) : isLane(lane)
     if (view === 'adapter') {
@@ -129,7 +141,7 @@ export async function GET(request: NextRequest) {
       if (!hasEarmarks(release) || !validEarmark || !offsetPattern.test(offset)) {
         throw new OnyxError('Choose a v5 or newer program, a valid earmark, and an offset.', 400)
       }
-      return dynamicJson(await getDonors(id, earmark, Number(offset), release))
+      return sharedJson(await getDonors(id, earmark, Number(offset), release))
     }
     if (view === 'deposit') {
       const earmark = query.get('earmark') ?? ''
@@ -141,10 +153,10 @@ export async function GET(request: NextRequest) {
       if (refundErr) throw new OnyxError(refundErr, 400)
       return dynamicJson(await getDeposit(id, earmark, address, release))
     }
-    if (!view) return dynamicJson(await getWorkspace(release, id))
+    if (!view) return sharedJson(await (query.has('roles') ? getFund : getWorkspace)(release, id))
     if (view === 'history') {
       const cursor = readCursor(query)
-      return dynamicJson(await getHistory(await getProgram(release, id), cursor))
+      return sharedJson(await getHistory(await getProgram(release, id), cursor))
     }
     if (view === 'period') {
       const period = query.get('period')
@@ -157,7 +169,7 @@ export async function GET(request: NextRequest) {
             resolvePeriodCap(row, history, report.startHeight, report.endHeight))
         }
       }
-      return dynamicJson(report)
+      return sharedJson(report)
     }
     if (!validLane) throw new OnyxError('Choose a spending policy.', 400)
     if (view === 'check') {
@@ -173,9 +185,8 @@ export async function GET(request: NextRequest) {
       isItemFilter(filter) &&
       ((filter !== 'mine' && filter !== 'review') || isAddress(address))
     ) {
-      return dynamicJson(
-        await getActivity(release, id, lane, Number(offset), filter, address),
-      )
+      const page = await getActivity(release, id, lane, Number(offset), filter, address)
+      return address ? dynamicJson(page) : sharedJson(page)
     }
     if (view === 'exposure') {
       if (!hasEarmarks(release) || !isAddress(address)) {
@@ -193,9 +204,9 @@ export async function GET(request: NextRequest) {
       }
       return dynamicJson({ openApplications: await getOpenApplications(id, lane, release) })
     }
-    if (view === 'policy') return dynamicJson(await getPolicyDetails(release, id, lane))
+    if (view === 'policy') return sharedJson(await getPolicyDetails(release, id, lane))
     if (view === 'item' && isPositiveInt64(item))
-      return dynamicJson(await getItemDetails(release, id, lane, item))
+      return sharedJson(await getItemDetails(release, id, lane, item))
     throw new OnyxError('Enter a valid activity request.', 400)
   } catch (error) {
     if (error instanceof OnyxError) return dynamicJson({ error: error.message }, error.status)

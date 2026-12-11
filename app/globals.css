@@ -1,6 +1,27 @@
+/* Stands in for Figtree until it arrives, at Figtree's own width and height, so no line moves when it does.
+   Arial and the fonts cut to its measure cover Windows, Apple and Linux; Roboto covers Android. */
+@font-face {
+  font-family: 'Figtree Stand-in';
+  font-weight: 300 599;
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Helvetica'), local('Roboto'), local('Roboto-Regular');
+  size-adjust: 101.6%;
+  ascent-override: 93.5%;
+  descent-override: 24.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Figtree Stand-in';
+  font-weight: 600 900;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Helvetica Bold'), local('Helvetica-Bold'), local('Roboto Bold'), local('Roboto-Bold');
+  size-adjust: 95.9%;
+  ascent-override: 99.1%;
+  descent-override: 26.1%;
+  line-gap-override: 0%;
+}
+
 :root {
   color-scheme: light dark;
-  --font-sans: 'Figtree Variable', Figtree, sans-serif;
+  --font-sans: 'Figtree Variable', Figtree, 'Figtree Stand-in', sans-serif;
   --font-mono: 'Geist Mono Variable', 'Geist Mono', monospace;
   --paper: #fbfaf4;
   --ink: #14221c;
@@ -1213,6 +1234,7 @@ button.policy-row:active {
   font-size: 0.8125rem;
 }
 .spend-observed,
+.spend-estimate,
 .spend-previous,
 .spend-route {
   margin: 0;
@@ -2121,40 +2143,19 @@ button.policy-row:active {
   display: none;
 }
 
+/* What is far below the first screen. Until the page has loaded (app/layout.tsx) it is laid out only if it comes near
+   the screen, so the first frame waits for nothing but itself. */
+[data-first-screen] .below-fold {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60rem;
+}
+
 /* ---------- Brand Loading Screen ---------- */
-.loading-screen,
-.app-loader {
+.loading-screen {
   display: grid;
   place-items: center;
   padding: 2rem;
-  background: var(--page);
-}
-
-.loading-screen {
-  min-height: 100dvh;
-}
-
-.loading-screen-inline {
   min-height: min(46dvh, 24rem);
-  background: transparent;
-}
-
-.app-loader {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  display: none;
-  opacity: 1;
-  transition: opacity 340ms var(--ease);
-}
-
-html[data-app-loading] .app-loader {
-  display: grid;
-}
-
-.app-loader[data-phase='finishing'] {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .loading-screen-inner {
@@ -2223,13 +2224,6 @@ html[data-app-loading] .app-loader {
   background: linear-gradient(90deg, var(--emerald), var(--mint));
   box-shadow: 0 0 12px color-mix(in srgb, var(--primary) 50%, transparent);
   animation: loading-bar-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.app-loader[data-phase='finishing'] .loading-bar-fill {
-  width: 100%;
-  transform: none;
-  animation: none;
-  transition: width 260ms var(--ease);
 }
 
 @keyframes loading-glow {
@@ -2301,9 +2295,6 @@ html[data-app-loading] .app-loader {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-loader {
-    display: none !important;
-  }
   .loading-bar-fill {
     width: 60%;
     transform: none;

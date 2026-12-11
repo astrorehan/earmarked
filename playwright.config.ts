@@ -13,6 +13,9 @@ export default defineConfig({
     command: 'npm run dev -- --hostname localhost --port 3100',
     url: 'http://localhost:3100',
     reuseExistingServer: !process.env.CI,
+    // A fund's page is made on the server, which the tests cannot mock. With no node to ask it holds no figures, and
+    // the browser reads the ones each test provides.
+    env: { ONYX_RPC_URL: 'http://127.0.0.1:9', ONYX_INDEXER_URL: 'http://127.0.0.1:9' },
     timeout: 120_000,
   },
 })

@@ -23,9 +23,6 @@ export const RECORDED_LANES = {
   },
 } as const
 
-/** The keys a recorded check reads from a URL. */
-export const RECORDED_CHECK_KEYS = ['amount', 'lane', 'reserve', 'program', 'release', 'block'] as const
-
 /** Reads a shared check link. Anything malformed, or pinned to another program or block, is `null`. */
 export function parseRecordedCheck(query: Query): RecordedCheck | null {
   const amount = query.amount ?? '200000'

@@ -461,6 +461,8 @@ export function WorkspaceShell({
   const drawerId = useId()
 
   const rail = !desktop || folded
+  // The class below now says what the attribute said before the first paint (app/layout.tsx).
+  useLayoutEffect(() => document.documentElement.removeAttribute('data-rail'), [])
   const drawerOpen = !desktop && drawerPath === pathname
 
   useLayoutEffect(() => {

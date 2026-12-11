@@ -181,6 +181,17 @@ export function evaluatePolicySpend(program: Program, policy: Policy, amount: bi
   })
 }
 
+/** The page's own answer under the names Onyx gives its limits, so they stay put when Onyx confirms it. */
+export function estimatedSpendView(check: SpendCheck): SpendCheck {
+  if (check.bindingConstraint === 'earmarked_elsewhere') return check
+  const named = (key: Limit): Limit => (key === 'earmarked_elsewhere' ? 'shared_balance' : key)
+  return {
+    ...check,
+    limits: check.limits.map(({ key, room }) => ({ key: named(key), room })),
+    highlight: named(check.highlight),
+  }
+}
+
 export function onChainSpendView(result: SpendCheckResult, protectedPool: boolean, available?: string): SpendCheck {
   const bindingConstraint = result.bindingConstraint || null
   const earmarkFields = result.earmarkRoom !== undefined && result.generalRoom !== undefined
