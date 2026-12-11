@@ -1615,21 +1615,21 @@
 
 /* The money path: four steps beside a sticky stage that swaps its picture as each step reaches the middle. */
 
-@property --story-tint {
+@property --money-path-tint {
   syntax: '<color>';
   inherits: true;
   initial-value: #0f7a52;
 }
 
-.story {
+.money-path {
   position: relative;
   display: grid;
   gap: 2rem;
   margin-top: 3.25rem;
-  transition: --story-tint 800ms var(--ease);
+  transition: --money-path-tint 800ms var(--ease);
 }
 
-.story-steps {
+.money-path-steps {
   position: relative;
   display: grid;
   gap: 3.25rem;
@@ -1638,29 +1638,29 @@
   list-style: none;
 }
 
-.story-step {
+.money-path-step {
   position: relative;
   display: grid;
 }
 
-.story-step-num {
+.money-path-step-num {
   display: none;
 }
 
-.story-kicker {
+.money-path-kicker {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   color: var(--mint);
 }
 
-.story-step-copy {
+.money-path-step-copy {
   display: grid;
   max-width: 29rem;
   gap: 0.8rem;
 }
 
-.story-step-copy h3 {
+.money-path-step-copy h3 {
   font-size: clamp(1.55rem, 2.3vw, 2.05rem);
   font-weight: 500;
   line-height: 1.12;
@@ -1668,14 +1668,14 @@
   text-wrap: balance;
 }
 
-.story-step-copy p {
+.money-path-step-copy p {
   color: rgb(251 250 244 / 0.64);
   font-size: 1.04rem;
   line-height: 1.6;
 }
 
 /* Phones and tablets: each step carries its own picture. */
-.story-step-visual {
+.money-path-step-visual {
   position: relative;
   height: 20rem;
   margin-bottom: 1.5rem;
@@ -1685,17 +1685,17 @@
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 
-.story-stage {
+.money-path-stage {
   display: none;
 }
 
-.story-evidence {
+.money-path-evidence {
   position: absolute;
   inset: 0;
   overflow: hidden;
 }
 
-.story-commit {
+.money-path-commit {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1706,7 +1706,7 @@
   translate: -50% -50%;
 }
 
-.story-commit-file {
+.money-path-commit-file {
   display: flex;
   width: 100%;
   align-items: center;
@@ -1719,39 +1719,39 @@
   rotate: -3deg;
 }
 
-.story-commit-file svg {
+.money-path-commit-file svg {
   color: #007a52;
 }
 
-.story-commit-file span {
+.money-path-commit-file span {
   display: grid;
   line-height: 1.3;
 }
 
-.story-commit-file strong {
+.money-path-commit-file strong {
   font-size: 0.92rem;
 }
 
-.story-commit-file small {
+.money-path-commit-file small {
   color: #54625a;
   font-size: 0.7rem;
 }
 
-.story-commit-arrow {
+.money-path-commit-arrow {
   width: 2px;
   height: 2.2rem;
   background: repeating-linear-gradient(to bottom, var(--mint) 0 6px, transparent 6px 12px);
   background-size: 2px 12px;
-  animation: story-flow 900ms linear infinite;
+  animation: money-path-flow 900ms linear infinite;
 }
 
-@keyframes story-flow {
+@keyframes money-path-flow {
   to {
     background-position: 0 12px;
   }
 }
 
-.story-commit-hash {
+.money-path-commit-hash {
   display: grid;
   width: 100%;
   gap: 0.7rem;
@@ -1766,41 +1766,41 @@
   rotate: 2deg;
 }
 
-.story-commit .bento-evidence-chip {
+.money-path-commit .bento-evidence-chip {
   position: static;
   width: fit-content;
 }
 
-.story-commit-hash dl {
+.money-path-commit-hash dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.5rem 1.25rem;
 }
 
-.story-commit-hash dt {
+.money-path-commit-hash dt {
   color: rgb(251 250 244 / 0.5);
   font-size: 0.66rem;
 }
 
-.story-commit-hash dd {
+.money-path-commit-hash dd {
   font-size: 0.8rem;
 }
 
 @media (min-width: 64rem) {
-  .story {
+  .money-path {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     align-items: start;
     gap: clamp(2rem, 4vw, 4rem);
   }
 
-  .story-steps {
+  .money-path-steps {
     gap: 0;
     padding-left: 3.75rem;
   }
 
   /* The rail and how far along it the reader is. */
-  .story-steps::before,
-  .story-steps::after {
+  .money-path-steps::before,
+  .money-path-steps::after {
     position: absolute;
     top: 30vh;
     bottom: 30vh;
@@ -1810,23 +1810,23 @@
     content: '';
   }
 
-  .story-steps::before {
+  .money-path-steps::before {
     background: rgb(255 255 255 / 0.1);
   }
 
-  .story-steps::after {
-    background: linear-gradient(var(--mint), var(--story-tint));
-    transform: scaleY(var(--story-progress, 0.25));
+  .money-path-steps::after {
+    background: linear-gradient(var(--mint), var(--money-path-tint));
+    transform: scaleY(var(--money-path-progress, 0.25));
     transform-origin: top;
     transition: transform 700ms var(--ease);
   }
 
-  .story-step {
+  .money-path-step {
     min-height: 62vh;
     align-content: center;
   }
 
-  .story-step-num {
+  .money-path-step-num {
     position: absolute;
     top: 50%;
     left: -3.75rem;
@@ -1848,22 +1848,22 @@
       transform 500ms var(--ease);
   }
 
-  .story-step[data-state='past'] .story-step-num {
+  .money-path-step[data-state='past'] .money-path-step-num {
     background: #1f2b25;
     color: var(--mint);
   }
 
-  .story-step[data-state='on'] .story-step-num {
-    background: var(--story-tint);
+  .money-path-step[data-state='on'] .money-path-step-num {
+    background: var(--money-path-tint);
     color: #fff;
     box-shadow:
-      0 0 0 6px color-mix(in srgb, var(--story-tint) 26%, transparent),
-      0 10px 24px -8px var(--story-tint);
+      0 0 0 6px color-mix(in srgb, var(--money-path-tint) 26%, transparent),
+      0 10px 24px -8px var(--money-path-tint);
     transform: scale(1.12);
   }
 
   /* Steps not in focus stay readable (4.5:1 for the body text); the focused one is lit and slides in. */
-  .story-step-copy {
+  .money-path-step-copy {
     opacity: 0.76;
     transform: translateX(-8px);
     transition:
@@ -1871,23 +1871,23 @@
       transform 600ms var(--ease);
   }
 
-  .story-step[data-state='on'] .story-step-copy {
+  .money-path-step[data-state='on'] .money-path-step-copy {
     opacity: 1;
     transform: none;
   }
 
-  .story-step-visual {
+  .money-path-step-visual {
     display: none;
   }
 
-  .story-stage {
+  .money-path-stage {
     position: sticky;
     top: max(6rem, calc(50vh - 17.5rem));
     display: block;
     height: 35rem;
   }
 
-  .story-frame {
+  .money-path-frame {
     position: relative;
     isolation: isolate;
     height: 100%;
@@ -1898,15 +1898,15 @@
     perspective: 1200px;
   }
 
-  .story-frame-glow {
+  .money-path-frame-glow {
     position: absolute;
     z-index: -1;
     inset: -20%;
-    background: radial-gradient(42% 38% at 50% 46%, color-mix(in srgb, var(--story-tint) 60%, transparent), transparent 72%);
+    background: radial-gradient(42% 38% at 50% 46%, color-mix(in srgb, var(--money-path-tint) 60%, transparent), transparent 72%);
     opacity: 0.6;
   }
 
-  .story-layer {
+  .money-path-layer {
     position: absolute;
     inset: 0;
     opacity: 0;
@@ -1919,29 +1919,29 @@
       transform 900ms var(--ease);
   }
 
-  .story-layer[data-state='past'] {
+  .money-path-layer[data-state='past'] {
     transform: translateY(-14%) rotateX(-12deg) scale(0.94);
   }
 
-  .story-layer[data-state='on'] {
+  .money-path-layer[data-state='on'] {
     opacity: 1;
     filter: none;
     transform: none;
   }
 
-  .story-layer .bento-cream-sheet {
+  .money-path-layer .bento-cream-sheet {
     top: 50%;
     width: min(80%, 29rem);
     transform: translate(-48%, -50%) rotate(-6deg);
   }
 
-  .story-layer .bento-payout-stage {
+  .money-path-layer .bento-payout-stage {
     position: absolute;
     inset: 16% 0 0;
     height: auto;
   }
 
-  .story-frame-meta {
+  .money-path-frame-meta {
     position: absolute;
     bottom: 1.25rem;
     left: 1.5rem;
@@ -1951,7 +1951,7 @@
     text-transform: uppercase;
   }
 
-  .story-frame-meta span {
+  .money-path-frame-meta span {
     color: #fff;
   }
 }

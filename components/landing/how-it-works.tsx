@@ -121,19 +121,19 @@ function PayoutVisual() {
 
 function EvidenceVisual() {
   return (
-    <div className="story-evidence">
+    <div className="money-path-evidence">
       <img src="/landing/emerald-dawn.webp" alt="" className="bento-evidence-art" loading="lazy" decoding="async" />
       <div className="bento-evidence-scrim" aria-hidden />
-      <div className="story-commit">
-        <div className="story-commit-file">
+      <div className="money-path-commit">
+        <div className="money-path-commit-file">
           <Icon name="fileCheck" size={22} />
           <span>
             <strong>Milestone proof</strong>
             <small className="mono">file + nonce · stays off-chain</small>
           </span>
         </div>
-        <span className="story-commit-arrow" aria-hidden />
-        <div className="story-commit-hash">
+        <span className="money-path-commit-arrow" aria-hidden />
+        <div className="money-path-commit-hash">
           <span className="bento-evidence-chip mono"><span className="amount-dot dot-green" /> SHA-256 commitment</span>
           <dl>
             <div><dt>Fund</dt><dd className="mono">#{LIVE_PROGRAM.id}</dd></div>
@@ -234,20 +234,20 @@ export function HowItWorks() {
           </div>
         </div>
 
-        <div className="story" style={{ '--story-progress': (active + 1) / STEPS.length, '--story-tint': STEPS[active].tint } as CSSProperties}>
-          <ol className="story-steps" role="list">
+        <div className="money-path" style={{ '--money-path-progress': (active + 1) / STEPS.length, '--money-path-tint': STEPS[active].tint } as CSSProperties}>
+          <ol className="money-path-steps" role="list">
             {STEPS.map((step, index) => (
               <li
                 key={step.id}
                 ref={(element) => { steps.current[index] = element }}
                 data-step={index}
-                className="story-step"
+                className="money-path-step"
                 data-state={index < active ? 'past' : index === active ? 'on' : 'next'}
               >
-                <span className="story-step-num mono" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
-                <div className="story-step-visual" aria-hidden>{step.visual}</div>
-                <div className="story-step-copy">
-                  <p className="story-kicker label-mono"><Icon name={step.icon} size={15} /> {step.kicker}</p>
+                <span className="money-path-step-num mono" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
+                <div className="money-path-step-visual" aria-hidden>{step.visual}</div>
+                <div className="money-path-step-copy">
+                  <p className="money-path-kicker label-mono"><Icon name={step.icon} size={15} /> {step.kicker}</p>
                   <h3>{step.title}</h3>
                   <p>{step.body}</p>
                   {step.link}
@@ -256,19 +256,19 @@ export function HowItWorks() {
             ))}
           </ol>
 
-          <div className="story-stage" aria-hidden>
-            <div className="story-frame">
-              <div className="story-frame-glow" />
+          <div className="money-path-stage" aria-hidden>
+            <div className="money-path-frame">
+              <div className="money-path-frame-glow" />
               {STEPS.map((step, index) => (
                 <div
                   key={step.id}
-                  className="story-layer"
+                  className="money-path-layer"
                   data-state={index < active ? 'past' : index === active ? 'on' : 'next'}
                 >
                   {step.visual}
                 </div>
               ))}
-              <div className="story-frame-meta mono">
+              <div className="money-path-frame-meta mono">
                 <span>{String(active + 1).padStart(2, '0')}</span> / {String(STEPS.length).padStart(2, '0')} · {STEPS[active].kicker}
               </div>
             </div>
