@@ -16,9 +16,11 @@ import {
   encodePlan, importPlan, MAX_PLAN_LINES, newLineId, PLAN_STATUS_LABELS, planToCSV, planTotals, requestStatus,
   type ImportResult, type PlanLine, type PlanMatch, type PlanStatus,
 } from '@/lib/plan'
+import { itemQuery } from '@/lib/treasury-queries'
 import { isAddress } from '@/lib/wallet'
 import { Dialog } from '../dialog'
 import { usePlan, type PlanSource } from '../plan-store'
+import { prepareOnIntent } from '../read'
 import { useTreasury, type Team } from '../workspace'
 import { NoTeams, PanelHeading, ProgramMeta, ProgramPage } from './common'
 
@@ -88,7 +90,7 @@ function personLabel(owner: string | undefined, signer?: string) {
 }
 
 export function PlanPage() {
-  const { program, teams, roles, signer, href, requestAction, openItem, programKey, workspace } = useTreasury()
+  const { program, teams, roles, signer, href, requestAction, openItem, programKey, workspace, id, release } = useTreasury()
   const plan = usePlan(programKey, workspace, teams, roles)
   const [scope, setScope] = useState<Scope>('now')
   const [importing, setImporting] = useState(false)
@@ -241,7 +243,13 @@ export function PlanPage() {
                     return (
                       <li key={`${item.lane}:${item.id}`} className="plan-unplanned-row">
                         <PolicyTile lane={team.lane} kind={team.kind} />
-                        <button type="button" className="plan-unplanned-name" aria-haspopup="dialog" onClick={() => openItem(item)}>
+                        <button
+                          type="button"
+                          className="plan-unplanned-name"
+                          aria-haspopup="dialog"
+                          onClick={() => openItem(item)}
+                          {...prepareOnIntent(itemQuery({ id, release }, item))}
+                        >
                           <strong>{item.memo || `${team.item} #${item.id}`}</strong>
                           <small>{team.title} · {periodLabel(Number(item.period), period).toLowerCase()}</small>
                         </button>
@@ -514,6 +522,7 @@ function PlanRow({ match, period, unit, readOnly, focus, onFocused, onChange, on
   signer?: string
 }) {
   const { line, status, request } = match
+  const { id, release } = useTreasury()
   const [badAmount, setBadAmount] = useState(false)
   const inGnot = unit === 'ugnot'
   const unitLabel = readableUnit(unit)
@@ -620,7 +629,14 @@ function PlanRow({ match, period, unit, readOnly, focus, onFocused, onChange, on
           {ask?.replacesStatus ? (
             <span className="sr-only">{PLAN_STATUS_LABELS[status]}.</span>
           ) : request ? (
-            <button type="button" className="plan-request" aria-haspopup="dialog" onClick={() => onOpenRequest(request)} title={`Open request #${request.id}`}>
+            <button
+              type="button"
+              className="plan-request"
+              aria-haspopup="dialog"
+              onClick={() => onOpenRequest(request)}
+              title={`Open request #${request.id}`}
+              {...prepareOnIntent(itemQuery({ id, release }, request))}
+            >
               <Status tone={STATUS_TONE[status]}>{PLAN_STATUS_LABELS[status]}</Status>
               <span className="mono">#{request.id}</span>
             </button>

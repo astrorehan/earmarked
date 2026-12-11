@@ -3,7 +3,6 @@
 // How it works: one request's path through the treasury, told as four steps beside a sticky stage. As each step
 // reaches the middle of the screen the stage swaps to its picture: the ledger that reserves, the policy coins that
 // approve, the evidence commitment, and the payout. Phones show each picture inline above its step.
-import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Amount } from '@/components/budget-card'
@@ -123,7 +122,7 @@ function PayoutVisual() {
 function EvidenceVisual() {
   return (
     <div className="story-evidence">
-      <Image src="/landing/emerald-dawn.jpg" alt="" fill sizes="(min-width: 1024px) 640px, 100vw" className="bento-evidence-art" />
+      <img src="/landing/emerald-dawn.webp" alt="" className="bento-evidence-art" loading="lazy" decoding="async" />
       <div className="bento-evidence-scrim" aria-hidden />
       <div className="story-commit">
         <div className="story-commit-file">
@@ -218,7 +217,7 @@ export function HowItWorks() {
   }, [])
 
   return (
-    <section id="how" className="dark-chapter dark-surface">
+    <section id="how" className="dark-chapter dark-surface below-fold">
       <div className="chapter-inner">
         <div className="chapter-header">
           <h2 className="text-title">

@@ -1,17 +1,20 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { later, whenIdle } from '@/components/later'
+import { usePageQuery } from '@/components/page-query'
 import { ShellCard, WorkspaceShell, type WorkspaceNavItem, type WorkspaceNavSection } from '@/components/workspace/shell'
 import { BrandImage, Icon, PolicyTile, Status, type IconName } from '@/components/ui'
 import { addPolicy, canFundProgram, createProgram, fundProgram, queueAddPolicy, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
@@ -36,15 +39,18 @@ import {
   programURL,
   shortenAddress,
   transactionLink,
+  type Fund,
   type PolicyKind,
   type PolicyLane,
   type Program,
   type ProgramRoles,
   type Release,
+  type RequestDetails,
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
 import { getSetupTemplate, type SetupTemplateId } from '@/lib/setup-plan'
+import { directoryQuery, fundQuery, inboxQuery, itemQuery } from '@/lib/treasury-queries'
 import {
   adena,
   isWalletRemembered,
@@ -57,16 +63,27 @@ import {
   type WalletAccount,
 } from '@/lib/wallet'
 import { onyxStatusPill } from './attention'
-import { ItemDialog, PolicyDialog, ProgramDialog, RefundDialog } from './details'
-import { ActionDialog, SelectProgramDialog, WalletDialog } from './dialogs'
-import { FollowDialog } from './follow-dialog'
-import { PeriodDialog } from './history'
-import { TreasuryLobby } from './lobby'
 import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
-import { useProgramRoles, useTreasuryRead } from './read'
-import { SetupWizardWithRouter } from './setup-wizard'
+import { forgetAnswers, prepareTreasuryRead, readLive, rememberSeed, useFund } from './read'
+import { usePagePath } from './route'
 import { useReceipts } from './transactions'
+import { setWalletAccount, useWalletAccount } from './wallet-account'
+
+const ItemDialog = later(() => import('./details').then((module) => module.ItemDialog))
+const PolicyDialog = later(() => import('./details').then((module) => module.PolicyDialog))
+const ProgramDialog = later(() => import('./details').then((module) => module.ProgramDialog))
+const RefundDialog = later(() => import('./details').then((module) => module.RefundDialog))
+const ActionDialog = later(() => import('./dialogs').then((module) => module.ActionDialog))
+const SelectProgramDialog = later(() => import('./dialogs').then((module) => module.SelectProgramDialog))
+const WalletDialog = later(() => import('./dialogs').then((module) => module.WalletDialog))
+const FollowDialog = later(() => import('./follow-dialog').then((module) => module.FollowDialog))
+const PeriodDialog = later(() => import('./history').then((module) => module.PeriodDialog))
+const SetupWizard = later(() => import('./setup-wizard').then((module) => module.SetupWizardWithRouter))
+const DIALOGS = [
+  ItemDialog, PolicyDialog, ProgramDialog, RefundDialog, ActionDialog, SelectProgramDialog, WalletDialog, FollowDialog,
+  PeriodDialog, SetupWizard,
+]
 
 type Overlay =
   | { type: 'select' }
@@ -159,38 +176,62 @@ export function teamsOf(program: Program, roles: ProgramRoles): Team[] {
   })
 }
 
-export function TreasuryWorkspace({ children }: { children: ReactNode }) {
+/**
+ * The frame around every treasury page: the fund's data, the wallet and the dialogs.
+ * `fund` is the fund named by the link, or undefined in the lobby and the demo. `seed` is the copy of it that came with
+ * the page, and `requests` are its latest requests with their decisions. The lobby fills the window, and every other
+ * page sits inside the sidebar.
+ */
+export function TreasuryWorkspace({ fund, seed, requests, children }: {
+  fund?: { release: string; id: string }
+  seed?: Fund
+  requests?: RequestDetails[]
+  children: ReactNode
+}) {
   const router = useRouter()
-  const pathname = usePathname()
-  const params = useSearchParams()
-  const hasExplicitProgram =
-    params.has('program') || params.has('release') || params.has('item') || params.has('lane')
-  const lobby = pathname === '/treasury' && !hasExplicitProgram
-  const id = params.get('program') ?? DEFAULT_PROGRAM
-  const version = params.get('release') ?? CURRENT_RELEASE
+  const pathname = usePagePath()
+  const params = usePageQuery()
+  const playground = pathname.startsWith('/treasury/playground')
+  const lobby = !fund && !playground
+  const id = fund?.id ?? DEFAULT_PROGRAM
+  const version = fund?.release ?? CURRENT_RELEASE
   const release = isRelease(version) ? version : CURRENT_RELEASE
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
   const itemLane = params.get('lane') ?? ''
   const hasItem = isPositiveInt64(itemId) && (hasDynamicLanes(release) ? isPolicyLane(itemLane) : isLane(itemLane))
   const programKey = `${release}:${id}`
-  const playground = pathname.startsWith('/treasury/playground')
   const [revision, setRevision] = useState(0)
-  const refresh = useCallback(() => setRevision((current) => current + 1), [])
+  const poll = useCallback(() => setRevision((current) => current + 1), [])
+  const refresh = useCallback(() => {
+    readLive()
+    poll()
+  }, [poll])
   const {
     data: workspace,
     loading,
     error,
     status: errorStatus,
-    // The lobby and playground do not read a default program from Onyx until the user opens one.
-  } = useTreasuryRead<Workspace>(validId && !playground && !lobby ? `program=${id}&release=${release}` : null, revision, { keepStale: true })
+    roles,
+    rolesLoading,
+    rolesError,
+  } = useFund(fund && validId ? fundQuery({ id, release }) : null, revision, seed)
+  // Before any dialog renders, so a link straight to a request also opens with everything in it.
+  useMemo(() => {
+    for (const request of requests ?? []) rememberSeed(itemQuery({ id, release }, request.reservation), request)
+  }, [requests, id, release])
   const setupParam = params.get('setup')
   const setupTemplate = lobby && setupParam ? getSetupTemplate(setupParam)?.id : undefined
-  const [account, setAccount] = useState<WalletAccount>()
+  const account = useWalletAccount()
   const [overlay, setOverlay] = useState<Overlay | undefined>(() =>
     setupTemplate ? { type: 'setup', template: setupTemplate } : undefined,
   )
-  const { receipts, track } = useReceipts(refresh)
+  const [settled, setSettled] = useState(0)
+  const { receipts, track } = useReceipts(useCallback(() => {
+    forgetAnswers()
+    refresh()
+    setSettled((current) => current + 1)
+  }, [refresh]))
   const checkWallet = useRef(false)
   const program = workspace?.program
   const policies = program ? programPolicies(program) : []
@@ -198,13 +239,22 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   const sponsorAddress = program?.sponsor
   const sponsorHint = program?.sponsorRealm
   const sponsorRealm = hasMultiAsset(release) && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
-  const { roles, loading: rolesLoading, error: rolesError } = useProgramRoles(program, revision)
   const address = account?.address
   const signer = account?.chainId === CHAIN_ID ? account.address : undefined
   const href = useCallback(
     (path = '/treasury', extra?: Record<string, string>) => workspacePath(release, id, path, extra),
     [release, id],
   )
+
+  // What the visitor is likely to open next is fetched while nothing else is going on. A failed preload is tried again
+  // when its dialog opens.
+  useEffect(() => whenIdle(() => {
+    for (const dialog of DIALOGS) dialog.preload().catch(() => {})
+    if (!playground) prepareTreasuryRead(directoryQuery(release))
+  }), [playground, release])
+  useEffect(() => {
+    if (signer && fund) return whenIdle(() => prepareTreasuryRead(inboxQuery(release, signer, id)))
+  }, [signer, fund, release, id])
 
   useEffect(() => {
     if (!setupTemplate) return
@@ -249,14 +299,14 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
       }
       const current = ++request
       const next = await readWallet().catch(() => undefined)
-      if (mounted && checkWallet.current && current === request) setAccount(next)
+      if (mounted && checkWallet.current && current === request) setWalletAccount(next)
     }
     const update = () => void refreshWallet()
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== WALLET_SESSION_KEY) return
       const remembered = isWalletRemembered()
       checkWallet.current = remembered
-      if (!remembered) setAccount(undefined)
+      if (!remembered) setWalletAccount(undefined)
       else void refreshWallet()
     }
     update()
@@ -275,27 +325,35 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (program?.status !== 'active' && program?.status !== 'issuance_closed') return
     const interval = window.setInterval(() => {
-      if (!document.hidden) refresh()
+      if (!document.hidden) poll()
     }, 15_000)
     return () => window.clearInterval(interval)
-  }, [program?.status, refresh])
+  }, [program?.status, poll])
+
+  // The machine that answers can be a block behind the one that confirmed the transaction, so look again after one.
+  useEffect(() => {
+    if (!settled) return
+    const timers = [2_000, 6_000].map((wait) => window.setTimeout(refresh, wait))
+    return () => { for (const timer of timers) window.clearTimeout(timer) }
+  }, [settled, refresh])
 
   function updateAccount(next?: WalletAccount) {
     checkWallet.current = Boolean(next)
     setWalletRemembered(Boolean(next))
-    setAccount(next)
+    setWalletAccount(next)
   }
 
-  // An open item or setup deep link lives in the URL, so closing it removes the param without scrolling.
+  // An open item or setup deep link lives in the URL, so closing it removes the param. Only the query changes, so this
+  // goes around the router and never waits for the server.
   const closeDialog = () => {
     setOverlay(undefined)
     if (hasItem) {
-      router.replace(href(pathname), { scroll: false })
+      window.history.replaceState(null, '', href(pathname))
     } else if (params.has('setup')) {
       const next = new URLSearchParams(params.toString())
       next.delete('setup')
       const query = next.toString()
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+      window.history.replaceState(null, '', query ? `${pathname}?${query}` : pathname)
     }
   }
 
@@ -411,7 +469,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
     openFollow: () => setOverlay({ type: 'follow', key: programKey }),
     inspect: (hash) => setOverlay({ type: 'proof', hash }),
-    openItem: (item) => router.push(href(pathname, { lane: item.lane, item: item.id }), { scroll: false }),
+    openItem: (item) => window.history.pushState(null, '', href(pathname, { lane: item.lane, item: item.id })),
     openNewRequest: () => setOverlay({ type: 'request', key: programKey }),
     requestAction,
     programActions,
@@ -478,16 +536,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
 
   return (
     <TreasuryContext.Provider value={state}>
-      {lobby ? (
-        <TreasuryLobby
-          account={account}
-          signer={signer}
-          revision={revision}
-          onOpenWallet={openWallet}
-          onBrowseFunds={() => setOverlay({ type: 'select' })}
-          onCreateFund={openSetup}
-        />
-      ) : (
+      {lobby ? children : (
       <WorkspaceShell
         sections={sections}
         resources={resources}
@@ -607,7 +656,7 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
         <SelectProgramDialog current={lobby ? '' : id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
       )}
       {visibleOverlay?.type === 'setup' && (
-        <SetupWizardWithRouter
+        <SetupWizard
           key={visibleOverlay.template ?? 'default'}
           account={account}
           onAccount={updateAccount}
@@ -668,13 +717,15 @@ export function TreasuryWorkspace({ children }: { children: ReactNode }) {
           onClose={closeDialog}
         />
       )}
-      {visibleOverlay?.type === 'policy' && context && <PolicyDialog {...context} lane={visibleOverlay.lane} />}
+      {visibleOverlay?.type === 'policy' && context && <PolicyDialog {...context} roles={roles} lane={visibleOverlay.lane} />}
       {!visibleOverlay && hasItem && context && workspace && (
         <ItemDialog
           key={`${programKey}:${itemLane}:${itemId}`}
           {...context}
+          roles={roles}
           lane={itemLane}
           itemId={itemId}
+          listed={workspace.activity[itemLane]?.items?.find((item) => item.id === itemId)}
           height={workspace.height}
           onWallet={openWallet}
         />

@@ -156,7 +156,7 @@ export function GuaranteesSection() {
   const point = POINTS[active] ?? POINTS[0]
 
   return (
-    <section id="guarantees" className="wrap landing-section ambient-host">
+    <section id="guarantees" className="wrap landing-section ambient-host below-fold">
       <Ambient place="guarantees" />
       <div className="guarantees-grid">
         <div className="guarantees-copy">

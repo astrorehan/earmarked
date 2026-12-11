@@ -2,6 +2,7 @@ import { type NextRequest } from 'next/server'
 import { CURRENT_RELEASE, isPositiveInt64, isRelease, SITE_URL } from '@/lib/budget'
 import { atomResponse, badRequestResponse, buildFundFeed, renderAtomFeed } from '@/lib/feeds'
 import { resolveRequestLocalOrigin } from '@/lib/mcp/format'
+import '@/lib/server-cache'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

@@ -10,6 +10,12 @@ import {
 import type { Receipt } from '@/lib/wallet'
 import { readTreasury } from './read'
 
+/** Onyx makes a block about every 4.5 seconds, so a transaction is usually in one within the first few tries. */
+function pauseBefore(attempt: number) {
+  if (document.hidden) return 15_000
+  return attempt < 10 ? 700 : attempt < 20 ? 2_000 : attempt < 30 ? 7_500 : 15_000
+}
+
 const storageKey = 'earmarked-receipts'
 // Receipts saved before the rename to Earmarked.
 const legacyStorageKey = 'shared-budget-receipts'
@@ -65,15 +71,11 @@ export function useReceipts(onSettled: () => void) {
         setReceipts((current) => current.map((receipt) => byHash.get(receipt.hash) ?? receipt))
         onSettled()
       } else {
-        attempts++
-        timer = window.setTimeout(
-          check,
-          document.hidden || attempts > 8 ? 15_000 : attempts > 3 ? 7_500 : 3_500,
-        )
+        timer = window.setTimeout(check, pauseBefore(attempts++))
       }
     }
 
-    timer = window.setTimeout(check, 1_100)
+    timer = window.setTimeout(check, 0)
     return () => {
       window.clearTimeout(timer)
       controller.abort()

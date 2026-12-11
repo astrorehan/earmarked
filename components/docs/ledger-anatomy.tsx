@@ -72,7 +72,7 @@ export function LedgerAnatomy() {
   const on = (id: PartId) => lit === id || (lit === 'available' && id === 'floor') || lit === 'funded' || undefined
 
   return (
-    <section className="docs-anatomy" aria-labelledby="anatomy-title">
+    <section className="docs-anatomy below-fold" aria-labelledby="anatomy-title">
       <div className="docs-anatomy-head">
         <p className="docs-kicker">/ One ledger</p>
         <h2 className="docs-heading" id="anatomy-title">Every ugnot sits in exactly one place.</h2>

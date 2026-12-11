@@ -289,6 +289,7 @@ export function SetupWizard({
   account: initialAccount,
   onAccount,
   onComplete,
+  onCreated,
   onNavigate,
   onClose,
   initialTemplate = 'oss-project-budget',
@@ -296,6 +297,8 @@ export function SetupWizard({
   account?: WalletAccount
   onAccount?: (account?: WalletAccount) => void
   onComplete?: (receipt: Receipt) => void
+  /** The fund exists now. It opens when the visitor is done with the links to share. */
+  onCreated?: (path: string) => void
   onNavigate?: (path: string) => void
   onClose: () => void
   initialTemplate?: SetupTemplateId
@@ -486,9 +489,7 @@ export function SetupWizard({
       setCreatedProgramId(finalId)
       setStep('done')
 
-      // Navigate the workspace behind the modal to the new fund immediately.
-      const fundPath = buildFundPath(finalId)
-      if (onNavigate) onNavigate(fundPath)
+      onCreated?.(buildFundPath(finalId))
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'The transaction could not be signed.')
     } finally {
@@ -501,11 +502,8 @@ export function SetupWizard({
     if (resultReceipt) {
       onComplete?.(resultReceipt)
     }
-    if (createdProgramId && !onNavigate && typeof window !== 'undefined') {
-      window.location.assign(buildFundPath(createdProgramId))
-      return
-    }
     onClose()
+    if (createdProgramId) onNavigate?.(buildFundPath(createdProgramId))
   }
 
   async function copyText(key: string, value: string) {
@@ -1255,8 +1253,20 @@ export function SetupWizard({
   )
 }
 
-/** App Router wrapper that navigates the workspace to the new fund as soon as creation succeeds. */
-export function SetupWizardWithRouter(props: Omit<Parameters<typeof SetupWizard>[0], 'onNavigate'>) {
+/**
+ * The address names the new fund as soon as it exists, so a reload opens it. Going there replaces the workspace and this
+ * dialog with it, so that waits until the dialog is closed.
+ */
+export function SetupWizardWithRouter(props: Omit<Parameters<typeof SetupWizard>[0], 'onCreated' | 'onNavigate'>) {
   const router = useRouter()
-  return <SetupWizard {...props} onNavigate={(path) => router.push(path, { scroll: false })} />
+  return (
+    <SetupWizard
+      {...props}
+      onCreated={(path) => {
+        window.history.pushState(null, '', path)
+        router.prefetch(path)
+      }}
+      onNavigate={(path) => router.push(path)}
+    />
+  )
 }

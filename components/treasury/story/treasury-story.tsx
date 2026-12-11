@@ -2,8 +2,6 @@
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PauseIcon, PlayIcon, RefreshIcon, ShieldAlertIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { LIVE_PROGRAM_URL } from '@/components/landing/live-program'
@@ -217,7 +215,7 @@ export function TreasuryStory({
                     <span className="story-log-time">{formatStoryClock(entry.startMs)}</span>
                     {isBlocked ? (
                       <Status tone="amber">
-                        <HugeiconsIcon icon={ShieldAlertIcon} size={13} strokeWidth={2.2} aria-hidden />
+                        <Icon name="shieldAlert" size={13} strokeWidth={2.2} />
                         {entry.kind === 'freeze' ? 'Frozen' : entry.kind === 'veto' ? 'Blocked' : 'Refused'}
                       </Status>
                     ) : entry.amount !== undefined ? (
@@ -283,11 +281,10 @@ export function TreasuryStory({
               onClick={togglePlay}
               aria-label={isAtEnd ? 'Replay story' : playing ? 'Pause story' : 'Play story'}
             >
-              <HugeiconsIcon
-                icon={playing && !isAtEnd ? PauseIcon : PlayIcon}
+              <Icon
+                name={playing && !isAtEnd ? 'pause' : 'play'}
                 size={15}
                 strokeWidth={2.2}
-                aria-hidden
               />
               {isAtEnd ? 'Replay' : playing ? 'Pause' : 'Play'}
             </button>
@@ -298,7 +295,7 @@ export function TreasuryStory({
               onClick={restart}
               aria-label="Restart story"
             >
-              <HugeiconsIcon icon={RefreshIcon} size={15} strokeWidth={2} aria-hidden />
+              <Icon name="refresh" size={15} strokeWidth={2} />
               Restart
             </button>
           </div>

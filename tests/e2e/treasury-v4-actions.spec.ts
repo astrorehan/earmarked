@@ -418,7 +418,8 @@ test('v4 spending check, ledger and cap rows use the program asset', async ({ pa
   await expect(verdict).toContainText('100 uother')
   await expect(itemMeter).toHaveAttribute('aria-valuetext', '100 of 100 uother')
   await expect(check).not.toContainText(/ugnot|GNOT/i)
-  expect(checks).toEqual(['125', '100'])
+  // The page answers first, and Onyx is asked to confirm once the typing stops.
+  await expect.poll(() => checks).toEqual(['125', '100'])
 
   await page.getByRole('button', { name: /^(This period|Past periods)/ }).click()
   const period = page.getByRole('dialog', { name: 'Spending by period' })

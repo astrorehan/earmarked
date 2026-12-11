@@ -1,7 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { programPolicies, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import {
+  programPolicies,
+  type Fund,
+  type PolicyDetails,
+  type Program,
+  type ProgramRoles,
+  type Workspace,
+} from '@/lib/budget'
 
 export const TREASURY_READ_TIMEOUT_MS = 12_000
 
@@ -23,6 +30,15 @@ function isAbortError(error: unknown) {
   return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
 }
 
+/** The edge gives everyone the same answer for a few seconds. For this long after a change, a tab asks Onyx itself. */
+const LIVE_MS = 10_000
+let liveUntil = 0
+
+/** Makes the next reads go past the answers the edge keeps. */
+export function readLive() {
+  liveUntil = performance.now() + LIVE_MS
+}
+
 export async function readTreasury<T>(query: string, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController()
   let timedOut = false
@@ -37,7 +53,8 @@ export async function readTreasury<T>(query: string, signal?: AbortSignal): Prom
   }
 
   try {
-    const response = await fetch(`/api/treasury?${query}`, { signal: controller.signal, cache: 'no-store' })
+    const live = performance.now() < liveUntil ? `&live=${Date.now()}` : ''
+    const response = await fetch(`/api/treasury?${query}${live}`, { signal: controller.signal, cache: 'no-store' })
     // A proxy or a crashed route can answer with an HTML or plain-text page instead of JSON.
     const body: unknown = await response.json().catch(() => undefined)
     const message = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
@@ -62,28 +79,97 @@ export async function readTreasury<T>(query: string, signal?: AbortSignal): Prom
   }
 }
 
+/** The latest answer to each query in this tab, so something that was open before opens again at once. */
+const answers = new Map<string, unknown>()
+const MAX_ANSWERS = 80
+const preparing = new Map<string, Promise<unknown>>()
+
+function keepAnswer(query: string, data: unknown) {
+  answers.delete(query)
+  answers.set(query, data)
+  if (answers.size > MAX_ANSWERS) answers.delete(answers.keys().next().value!)
+}
+
+/** Keeps an answer that came with the page, unless this tab has already asked for itself. */
+export function rememberSeed(query: string, data: unknown) {
+  if (typeof window !== 'undefined' && !answers.has(query)) keepAnswer(query, data)
+}
+
+/** Drops every remembered answer. A confirmed transaction can change any of them. */
+export function forgetAnswers() {
+  answers.clear()
+  preparing.clear()
+  readLive()
+}
+
+/** Reads a view the visitor is likely to open next. Only views that are read with `remember` use the answer. */
+export function prepareTreasuryRead(query: string) {
+  if (answers.has(query) || preparing.has(query)) return
+  const read = readTreasury(query)
+  preparing.set(query, read)
+  read.then((data) => { if (preparing.get(query) === read) keepAnswer(query, data) }, () => {})
+    .finally(() => { if (preparing.get(query) === read) preparing.delete(query) })
+}
+
+/** Long enough that sweeping the mouse across a list does not read every row it crosses. */
+const HOVER_MS = 60
+let hover: ReturnType<typeof setTimeout> | undefined
+
 /**
- * Reads one treasury view and re-reads it whenever `revision` changes. With `keepStale`, a failed re-read keeps the
- * last answer for the same query next to the error, so a dashboard that polls does not blank out on one bad poll.
+ * Handlers for a button or link that opens a view. The view is read when the visitor points at it, so it is usually
+ * here before they click.
  */
-export function useTreasuryRead<T>(query: string | null, revision = 0, options?: { keepStale?: boolean }) {
-  return useTreasuryRequest<T>(query, revision, readTreasury, options?.keepStale)
+export function prepareOnIntent(query: string) {
+  const prepare = () => {
+    clearTimeout(hover)
+    prepareTreasuryRead(query)
+  }
+  return {
+    onPointerEnter: (event: PointerEvent) => {
+      clearTimeout(hover)
+      if (event.pointerType === 'mouse') hover = setTimeout(prepare, HOVER_MS)
+      else prepare()
+    },
+    onPointerLeave: () => clearTimeout(hover),
+    onFocus: prepare,
+  }
+}
+
+type ReadOptions<T> = {
+  /** A failed re-read keeps the last answer for the same query next to the error, so a dashboard that polls does not
+   * blank out on one bad poll. */
+  keepStale?: boolean
+  /** Starts from the last answer this tab got to the same query while a fresh one is on its way. Not for figures that
+   * decide whether something can be signed. */
+  remember?: boolean
+  /** The answer the server put in the page. */
+  initial?: T
+}
+
+/** Reads one treasury view and re-reads it whenever `revision` changes. */
+export function useTreasuryRead<T>(query: string | null, revision = 0, options?: ReadOptions<T>) {
+  return useTreasuryRequest<T>(query, revision, readTreasury, options)
 }
 
 function useTreasuryRequest<T>(
   query: string | null,
   revision: number,
   read: (query: string, signal: AbortSignal) => Promise<T>,
-  keepStale = false,
+  { keepStale = false, remember = false, initial }: ReadOptions<T> = {},
 ) {
   const [state, setState] = useState<{
     query: string
     revision: number
     data?: T
+    confirmed?: boolean
     error?: string
     status?: number
   }>()
   const requestToken = useRef(0)
+  const match = state?.query === query ? state : undefined
+  const known = match || query === null ? undefined : remember && answers.has(query) ? answers.get(query) as T : initial
+  const knownRef = useRef(known)
+  knownRef.current = known
 
   useEffect(() => {
     const token = ++requestToken.current
@@ -93,34 +179,40 @@ function useTreasuryRequest<T>(
     }
     const controller = new AbortController()
     const isCurrent = () => !controller.signal.aborted && requestToken.current === token
-    read(query, controller.signal).then(
+    const prepared = remember ? preparing.get(query) as Promise<T> | undefined : undefined
+    const answer = prepared ? prepared.catch(() => read(query, controller.signal)) : read(query, controller.signal)
+    answer.then(
       (data) => {
-        if (isCurrent()) setState({ query, revision, data })
+        if (!isCurrent()) return
+        if (remember) keepAnswer(query, data)
+        setState({ query, revision, data, confirmed: true })
       },
       (error: Error) => {
         if (!isCurrent()) return
         setState((current) => ({
           query,
           revision,
-          data: keepStale && current?.query === query ? current.data : undefined,
+          data: !keepStale ? undefined : current?.query === query ? current.data : knownRef.current,
+          confirmed: keepStale && current?.query === query && current.confirmed,
           error: error.message,
           status: error instanceof TreasuryReadError ? error.status : undefined,
         }))
       },
     )
     return () => controller.abort()
-  }, [query, revision, read, keepStale])
+  }, [query, revision, read, keepStale, remember])
 
-  const match = state?.query === query ? state : undefined
   const loading = query !== null && match?.revision !== revision
   // A stale answer keeps its error through the next re-read, so a page that polls an unreachable Onyx keeps saying
   // so instead of hiding the notice for every request in flight.
   const showError = !loading || (keepStale && match?.data !== undefined)
   return {
-    data: match?.data,
+    data: match ? match.data : known,
     error: showError ? match?.error : undefined,
     status: showError ? match?.status : undefined,
     loading,
+    /** The data is an answer Onyx gave since this view opened, not one that was remembered or came with the page. */
+    confirmed: Boolean(match?.confirmed),
   }
 }
 
@@ -142,7 +234,7 @@ async function readProgramRoles(query: string, signal: AbortSignal) {
   return { roles, error }
 }
 
-export function useProgramRoles(program: Program | undefined, revision: number) {
+function useProgramRoles(program: Program | undefined, revision: number) {
   const lanes = program && programPolicies(program).filter((policy) => policy.registered)
   const query = program && lanes?.length
     ? `view=policy&program=${program.id}&release=${program.release}${lanes.map(({ lane }) => `&lane=${lane}`).join('')}`
@@ -153,4 +245,32 @@ export function useProgramRoles(program: Program | undefined, revision: number) 
     loading,
     error: error ?? data?.error,
   }
+}
+
+/** The fund with the people of every team. `seed` is the copy in the page, which is used until a newer one is known. */
+export function useFund(query: string | null, revision: number, seed?: Fund) {
+  const remembered = query === null ? undefined : answers.get(query) as Fund | undefined
+  const newest = remembered && (!seed || BigInt(remembered.height) >= BigInt(seed.height)) ? remembered : seed
+  const { data, ...read } = useTreasuryRequest<Workspace & Partial<Fund>>(query, revision, readFund, {
+    keepStale: true,
+    initial: newest,
+  })
+  const bundled = data?.roles
+  // A workspace can also come without its people. Then each team is asked separately.
+  const separate = useProgramRoles(bundled ? undefined : data?.program, revision)
+  return {
+    ...read,
+    data,
+    // Team names are free text, so a name like "constructor" must not find something every object has.
+    roles: useMemo(() => (bundled ? Object.assign(Object.create(null), bundled) as ProgramRoles : undefined), [bundled])
+      ?? separate.roles,
+    rolesLoading: !bundled && separate.loading,
+    rolesError: bundled ? data.rolesError : separate.error,
+  }
+}
+
+async function readFund(query: string, signal: AbortSignal) {
+  const fund = await readTreasury<Workspace & Partial<Fund>>(query, signal)
+  keepAnswer(query, fund)
+  return fund
 }

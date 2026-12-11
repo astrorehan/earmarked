@@ -43,7 +43,7 @@ const POLICY_CENTERS = [147, 215, 283, 351, 419, 487]
 
 export function Blueprint() {
   return (
-    <section className="docs-blueprint" aria-labelledby="blueprint-title">
+    <section className="docs-blueprint below-fold" aria-labelledby="blueprint-title">
       <div className="docs-blueprint-head">
         <div>
           <p className="docs-kicker">/ Who calls what</p>

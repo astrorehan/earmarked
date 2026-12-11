@@ -1,7 +1,4 @@
-import Image from 'next/image'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
-import { RECORDED_CHECK_KEYS } from '@/components/check/recorded'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
 import { Ambient } from '@/components/landing/ambient'
@@ -25,14 +22,7 @@ function Hero() {
   return (
     <section className="hero">
       <div className="hero-sky-wrap" aria-hidden>
-        <Image
-          src="/landing/hero-sky.jpg"
-          alt=""
-          fill
-          priority
-          sizes="100vw"
-          className="hero-sky-image"
-        />
+        <img src="/landing/hero-sky.webp" alt="" className="hero-sky-image" decoding="async" fetchPriority="high" />
       </div>
 
       <div className="hero-top wrap">
@@ -125,7 +115,7 @@ function Hero() {
 
 function SharedBalance() {
   return (
-    <section className="shared-balance" aria-labelledby="shared-balance-title">
+    <section className="shared-balance below-fold" aria-labelledby="shared-balance-title">
       <ScrollStatement
         lead="One shared fund for hackathons, open-source projects and Gno DAOs. Each team spends under its own realm rule, earmarks stay ring-fenced, and a reserve floor holds funds for emergencies."
         highlight="Everyone sees what’s available."
@@ -197,16 +187,7 @@ const questions = [
   },
 ]
 
-export default async function LandingPage({ searchParams }: PageProps<'/'>) {
-  const query = await searchParams
-  // Spending checks used to live on this page. Old shared links keep working on /check.
-  if (RECORDED_CHECK_KEYS.some((key) => query[key] !== undefined)) {
-    const params = new URLSearchParams()
-    for (const [key, value] of Object.entries(query)) {
-      for (const item of [value ?? []].flat()) params.append(key, item)
-    }
-    redirect(`/check?${params}`)
-  }
+export default function LandingPage() {
   return (
     <>
       <Header />
@@ -218,7 +199,7 @@ export default async function LandingPage({ searchParams }: PageProps<'/'>) {
         <HowItWorks />
         <GuaranteesSection />
         <EcosystemFan />
-        <section id="faq" className="wrap landing-section faq-section ambient-host">
+        <section id="faq" className="wrap landing-section faq-section ambient-host below-fold">
           <Ambient place="faq" />
           <div className="section-heading faq-heading">
             <p className="label-mono">/ FAQ</p>

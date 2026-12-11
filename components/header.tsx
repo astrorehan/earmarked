@@ -62,7 +62,7 @@ export function Header({
           site={site}
           path="/check"
           className="nav-link nav-optional"
-          aria-current={!site && pathname === '/check' ? 'page' : undefined}
+          aria-current={!site && pathname.startsWith('/check') ? 'page' : undefined}
         >
           Spending check
         </NavLink>

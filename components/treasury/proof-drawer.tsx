@@ -3,8 +3,9 @@
 import { useState, type ReactNode } from 'react'
 import { Icon, Status } from '@/components/ui'
 import { formatAmount, formatGnot, transactionLink, type ProofDetails } from '@/lib/budget'
+import { proofQuery } from '@/lib/treasury-queries'
 import { Address, Dialog } from './dialog'
-import { useTreasuryRead } from './read'
+import { prepareOnIntent, useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
 
 export function ProofLink({ hash, onInspect, children, className }: {
@@ -26,6 +27,7 @@ export function ProofLink({ hash, onInspect, children, className }: {
         event.preventDefault()
         onInspect(hash)
       }}
+      {...prepareOnIntent(proofQuery(hash))}
     >
       {children}
     </a>
@@ -39,7 +41,7 @@ const nativeEventLabels: Record<string, string> = {
 
 export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => void }) {
   const [retry, setRetry] = useState(0)
-  const { data, error, loading } = useTreasuryRead<ProofDetails>(`view=proof&hash=${hash}`, retry)
+  const { data, error, loading } = useTreasuryRead<ProofDetails>(proofQuery(hash), retry, { remember: true })
 
   return (
     <Dialog title="On-chain transaction receipt" className="proof-drawer" onClose={onClose}>

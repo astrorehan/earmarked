@@ -1,6 +1,5 @@
-import { programAssetUnit } from './assets'
+import { formatDecimalAmount, programAssetUnit } from './assets'
 import {
-  RPC_URL,
   type Cursor,
   type HistoryEvent,
   type HistoryTransaction,
@@ -8,12 +7,13 @@ import {
   type Release,
 } from './budget'
 import { getProgram } from './onyx'
+import { readBlockTimes } from './onyx-archive'
 import { getHistory } from './onyx-indexer'
 
 export const MAX_EXPORT_ROWS = 2_000
 export const MAX_EXPORT_PAGES = 200
 const MAX_BLOCK_TIME_CACHE = 5_000
-const BLOCK_TIME_CONCURRENCY = 6
+const BLOCK_TIMES_PER_READ = 250
 
 export const EXPORT_COLUMNS = [
   'date_utc',
@@ -46,20 +46,6 @@ const recipientOnlyTreasuryEvents = new Set([
   'Expired',
   'Canceled',
 ])
-
-/** Formats a raw integer amount as a spreadsheet-ready decimal string in the fund's unit. */
-export function formatDecimalAmount(raw: string | undefined, denom: string): string {
-  if (raw === undefined || raw === '') return ''
-  if (denom !== 'ugnot') return raw
-  if (!/^-?\d+$/.test(raw)) return raw
-  const value = BigInt(raw)
-  const negative = value < 0n
-  const abs = negative ? -value : value
-  const whole = abs / 1_000_000n
-  const frac = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
-  const sign = negative ? '-' : ''
-  return frac ? `${sign}${whole}.${frac}` : `${sign}${whole}`
-}
 
 /** RFC 4180 CSV cell quoting with spreadsheet formula-injection neutralization. */
 export function escapeCsvCell(raw = ''): string {
@@ -140,78 +126,29 @@ export function serializeExportCsv(rows: readonly ExportRow[]): string {
   return `${lines.join('\r\n')}\r\n`
 }
 
-function parseBlockTime(body: unknown): string | undefined {
-  if (!body || typeof body !== 'object') return undefined
-  const result = (body as { result?: unknown }).result
-  if (!result || typeof result !== 'object') return undefined
-  const r = result as {
-    block?: { header?: { time?: unknown } }
-    block_meta?: { header?: { time?: unknown } }
-  }
-  const raw = r.block?.header?.time ?? r.block_meta?.header?.time
-  if (typeof raw !== 'string' || !raw.trim()) return undefined
-  const parsed = Date.parse(raw)
-  if (!Number.isFinite(parsed)) return undefined
-  return new Date(parsed).toISOString()
-}
-
-function setCachedBlockTime(cache: Map<number, string>, height: number, iso: string) {
-  if (cache.size >= MAX_BLOCK_TIME_CACHE) {
-    const oldest = cache.keys().next().value
-    if (oldest !== undefined) cache.delete(oldest)
-  }
-  cache.set(height, iso)
-}
-
-/** Fetches ISO 8601 UTC block times from Onyx RPC `/block?height=` with caching and bounded concurrency. */
+/** Looks up when each block was made, asking the index only for blocks this process has not seen. */
 export async function fetchBlockTimes(
   heights: Iterable<number>,
-  options: {
-    rpcUrl?: string
-    cache?: Map<number, string>
-    concurrency?: number
-  } = {},
+  cache: Map<number, string> = blockTimeCache,
 ): Promise<Map<number, string>> {
-  const rpcUrl = options.rpcUrl ?? RPC_URL
-  const cache = options.cache ?? blockTimeCache
-  const concurrency = Math.max(1, options.concurrency ?? BLOCK_TIME_CONCURRENCY)
+  const wanted = [...new Set(heights)].filter((height) => Number.isInteger(height) && height > 0)
   const resolved = new Map<number, string>()
-  const missing: number[] = []
-  const seen = new Set<number>()
-
-  for (const height of heights) {
-    if (!Number.isInteger(height) || height <= 0 || seen.has(height)) continue
-    seen.add(height)
+  const missing = wanted.filter((height) => {
     const cached = cache.get(height)
     if (cached) resolved.set(height, cached)
-    else missing.push(height)
-  }
-
-  let cursor = 0
-  async function worker() {
-    while (cursor < missing.length) {
-      const height = missing[cursor++]
-      try {
-        const url = new URL('/block', rpcUrl)
-        url.searchParams.set('height', String(height))
-        const response = await fetch(url, {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(8_000),
-        })
-        if (!response.ok) continue
-        const iso = parseBlockTime(await response.json())
-        if (iso) {
-          setCachedBlockTime(cache, height, iso)
-          resolved.set(height, iso)
-        }
-      } catch {
-        /* Leave missing block time blank rather than aborting the whole export. */
-      }
+    return !cached
+  })
+  const batches = Array.from({ length: Math.ceil(missing.length / BLOCK_TIMES_PER_READ) }, (_, i) =>
+    missing.slice(i * BLOCK_TIMES_PER_READ, (i + 1) * BLOCK_TIMES_PER_READ))
+  // A block time that cannot be read stays blank rather than failing the whole export.
+  for (const read of await Promise.allSettled(batches.map(readBlockTimes))) {
+    if (read.status === 'rejected') continue
+    for (const [height, iso] of read.value) {
+      resolved.set(height, iso)
+      if (cache.size >= MAX_BLOCK_TIME_CACHE) cache.delete(cache.keys().next().value!)
+      cache.set(height, iso)
     }
   }
-
-  const workers = Array.from({ length: Math.min(concurrency, missing.length) }, () => worker())
-  await Promise.all(workers)
   return resolved
 }
 
@@ -229,7 +166,6 @@ export async function exportProgramHistory(
   options: {
     maxRows?: number
     maxPages?: number
-    rpcUrl?: string
     cache?: Map<number, string>
   } = {},
 ): Promise<ProgramExportResult> {
@@ -267,10 +203,7 @@ export async function exportProgramHistory(
     cursor = page.next
   }
 
-  const blockTimes = await fetchBlockTimes(
-    transactions.map((tx) => tx.height),
-    { rpcUrl: options.rpcUrl, cache: options.cache },
-  )
+  const blockTimes = await fetchBlockTimes(transactions.map((tx) => tx.height), options.cache)
   const built = buildExportRows(program, transactions, blockTimes, maxRows)
   const isTruncated = truncated || built.truncated
   return {

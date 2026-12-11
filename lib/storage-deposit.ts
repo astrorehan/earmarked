@@ -1,6 +1,6 @@
 import type { Action, Field } from './actions'
+import { formatDecimalAmount } from './assets'
 import { hasEarmarks } from './budget'
-import { formatDecimalAmount } from './export'
 import { gasForCall, type Call } from './wallet'
 
 const PROBE_ADDRESSES = [

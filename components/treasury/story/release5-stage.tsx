@@ -1,8 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { LockKeyIcon, Shield01Icon, ShieldAlertIcon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { GnotCoin } from '@/components/coin'
@@ -321,7 +319,7 @@ export function Release5Stage({
               General free <strong>{shortGnot(generalFree)}</strong>
             </span>
             <span className="story-seg-chip">
-              <HugeiconsIcon icon={Shield01Icon} size={13} strokeWidth={2} color="#f59e0b" aria-hidden />
+              <Icon name="shield" size={13} strokeWidth={2} color="#f59e0b" />
               Reserve <strong>{shortGnot(protectedReserve)}</strong>
             </span>
             <span
@@ -480,7 +478,7 @@ export function Release5Stage({
                   <span>{member.name}</span>
                   {blocked && (
                     <span className="story-person-shield" title="Earmarked elsewhere">
-                      <HugeiconsIcon icon={ShieldAlertIcon} size={11} strokeWidth={2.4} aria-hidden />
+                      <Icon name="shieldAlert" size={11} strokeWidth={2.4} />
                     </span>
                   )}
                 </span>
@@ -490,7 +488,7 @@ export function Release5Stage({
 
           {step.refused && step.lane === 'maintenance' && step.spendCheck ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={ShieldAlertIcon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shieldAlert" size={15} strokeWidth={2} color="#fbbf24" />
               <span>
                 0.70 GNOT refused (earmarked elsewhere): 0.30 GNOT belongs to Reimbursements.
               </span>
@@ -552,7 +550,7 @@ export function Release5Stage({
                   <span>{member.name}</span>
                   {approved && (
                     <span className="story-person-check" title="Partial approval recorded">
-                      <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.6} aria-hidden />
+                      <Icon name="tick" size={11} strokeWidth={2.6} />
                     </span>
                   )}
                 </span>
@@ -562,7 +560,7 @@ export function Release5Stage({
 
           {step.kind === 'partial' && step.split ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>
                 Approved 0.20 of 0.25 GNOT (“{step.split.note}”) · 0.05 GNOT back to earmark.
               </span>
@@ -574,7 +572,7 @@ export function Release5Stage({
             </div>
           ) : reimbItem?.paid ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>
                 0.20 GNOT paid to CloudHost · {shortGnot(reimbEarmark.available)} GNOT free
               </span>
@@ -600,7 +598,7 @@ export function Release5Stage({
             <span className="story-desk-badge">
               {escPolicy.frozen ? (
                 <>
-                  <HugeiconsIcon icon={LockKeyIcon} size={11} strokeWidth={2.4} aria-hidden />
+                  <Icon name="lock" size={11} strokeWidth={2.4} />
                   Frozen
                 </>
               ) : (
@@ -650,12 +648,12 @@ export function Release5Stage({
                   <span>{member.name}</span>
                   {voted && (
                     <span className="story-person-check" title="Approved">
-                      <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.6} aria-hidden />
+                      <Icon name="tick" size={11} strokeWidth={2.6} />
                     </span>
                   )}
                   {blocked && (
                     <span className="story-person-shield" title="Blocked by freeze">
-                      <HugeiconsIcon icon={ShieldAlertIcon} size={11} strokeWidth={2.4} aria-hidden />
+                      <Icon name="shieldAlert" size={11} strokeWidth={2.4} />
                     </span>
                   )}
                 </span>
@@ -665,7 +663,7 @@ export function Release5Stage({
 
           {step.refused && step.lane === 'escalation' ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={ShieldAlertIcon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shieldAlert" size={15} strokeWidth={2} color="#fbbf24" />
               <span>0.04 GNOT stopped — Escalation is frozen.</span>
             </div>
           ) : step.freeze?.timelockWaiting ? (
@@ -675,7 +673,7 @@ export function Release5Stage({
             </div>
           ) : escPolicy.frozen ? (
             <div className="story-desk-status" data-tone="frozen">
-              <HugeiconsIcon icon={LockKeyIcon} size={14} strokeWidth={2.2} color="#38bdf8" aria-hidden />
+              <Icon name="lock" size={14} strokeWidth={2.2} color="#38bdf8" />
               <span>
                 {step.kind === 'collect'
                   ? 'Frozen, yet David still collected 0.08 GNOT.'
@@ -684,12 +682,11 @@ export function Release5Stage({
             </div>
           ) : step.escalation?.tier === 3 ? (
             <div className="story-desk-status" data-tone={step.kind === 'approve' ? 'approved' : 'blocked'}>
-              <HugeiconsIcon
-                icon={step.kind === 'approve' ? Tick02Icon : ShieldAlertIcon}
+              <Icon
+                name={step.kind === 'approve' ? 'tick' : 'shieldAlert'}
                 size={14}
                 strokeWidth={2.3}
                 color={step.kind === 'approve' ? '#34d399' : '#fbbf24'}
-                aria-hidden
               />
               <span>
                 {step.kind === 'approve'
@@ -706,7 +703,7 @@ export function Release5Stage({
             </div>
           ) : step.freeze?.timelockDone ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>Timelock finished · Escalation unfrozen.</span>
             </div>
           ) : null}
@@ -773,7 +770,7 @@ export function Release5Stage({
                     <span>{member.name}</span>
                     {settled && (
                       <span className="story-person-check" title="Settled after review window">
-                        <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.6} aria-hidden />
+                        <Icon name="tick" size={11} strokeWidth={2.6} />
                       </span>
                     )}
                     {blocked && (
@@ -781,11 +778,10 @@ export function Release5Stage({
                         className="story-person-shield"
                         title={role === 'guardian' ? 'Guardian vetoed proposal' : 'Blocked by item cap'}
                       >
-                        <HugeiconsIcon
-                          icon={role === 'guardian' ? Shield01Icon : ShieldAlertIcon}
+                        <Icon
+                          name={role === 'guardian' ? 'shield' : 'shieldAlert'}
                           size={11}
                           strokeWidth={2.4}
-                          aria-hidden
                         />
                       </span>
                     )}
@@ -807,21 +803,21 @@ export function Release5Stage({
 
           {step.refused && step.lane === 'agent' && step.spendCheck ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={ShieldAlertIcon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shieldAlert" size={15} strokeWidth={2} color="#fbbf24" />
               <span>
                 {formatGnot(String(step.spendCheck.amount))} refused at the {formatGnot(String(step.spendCheck.itemRoom))} item cap. Nothing reserved.
               </span>
             </div>
           ) : step.kind === 'veto' && step.veto ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={Shield01Icon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shield" size={15} strokeWidth={2} color="#fbbf24" />
               <span>
                 {step.veto.guardian} vetoed {formatGnot(String(step.veto.returnedAmount))} for {step.veto.payee}: &ldquo;{step.veto.reason}&rdquo; Hold returned to earmark.
               </span>
             </div>
           ) : step.kind === 'settle' ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>
                 30-block review window ended. {step.actorName} settled {formatGnot(String(step.amount ?? 0n))} for CloudHost.
               </span>
@@ -869,7 +865,7 @@ export function Release5Stage({
             </div>
           ) : (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>
                 {agentPolicy.earmark.refunded > 0n
                   ? `${formatGnot(String(agentPayeePaid))} paid to CloudHost · ${formatGnot(String(agentPolicy.earmark.refunded))} redeemed by Nora`

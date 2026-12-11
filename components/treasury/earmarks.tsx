@@ -26,6 +26,7 @@ import {
   type Stake,
   type Workspace,
 } from '@/lib/budget'
+import { donorsQuery } from '@/lib/treasury-queries'
 import { isAddress } from '@/lib/wallet'
 import { DepositAddressesPanel } from './deposit-addresses'
 import { Address } from './dialog'
@@ -309,6 +310,7 @@ export function DonorReceiptPanel({
   const { data, loading, error } = useTreasuryRead<DonorReceipt>(
     valid ? `view=donor&release=${program.release}&program=${program.id}&address=${donorAddress}` : null,
     revision,
+    { remember: true },
   )
   if (!valid) return null
   const unit = programAssetUnit(program)
@@ -475,9 +477,10 @@ export function DonorDirectoryPanel({
   const unit = programAssetUnit(program)
   const { data, loading, error } = useTreasuryRead<DonorListPage>(
     hasEarmarks(program.release)
-      ? `view=donors&release=${program.release}&program=${program.id}&earmark=${encodeURIComponent(earmark)}&offset=${offset}`
+      ? donorsQuery(program, earmark, offset)
       : null,
     revision,
+    { remember: true },
   )
 
   const bucketOptions = [

@@ -257,6 +257,13 @@ export type Reservation = {
   challengeEnd?: string
 }
 
+const STATUS_ORDER: Record<ItemStatus, number> = { reserved: 0, approved: 1, rejected: 2, expired: 3, canceled: 4 }
+
+/** The order of a list of requests: what still needs someone first, then the newest. */
+export function compareRequests(a: Reservation, b: Reservation) {
+  return STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || Number(a.paid) - Number(b.paid) || Number(BigInt(b.id) - BigInt(a.id))
+}
+
 /** True once an open optimistic item's review window has ended and anyone may settle it. */
 export function isSettleReady(item: Pick<Reservation, 'status' | 'canExpire' | 'challengeEnd'>, height: string) {
   return Boolean(
@@ -389,6 +396,9 @@ export type ItemDetails = {
   financeVoter?: string
 }
 
+/** One request with everything that was decided about it. */
+export type RequestDetails = ItemDetails & { reservation: Reservation }
+
 export type DepositState = 'fund' | 'wait' | 'refund'
 
 export type DepositView = {
@@ -450,6 +460,8 @@ export type Workspace = {
   refund: Claim | null
   activity: Record<PolicyLane, ActivityPage>
 }
+/** A fund with the people of every team that is set up, so one answer can draw a whole fund page. */
+export type Fund = Workspace & { roles: ProgramRoles; rolesError?: string }
 
 export type ProgramSummary = Pick<
   Program,
@@ -660,6 +672,9 @@ export const V3_DEMO = {
   pruneTx: '0012baadaa51ed465e24c53600bc367e83c608ea98cc57f389fe85469ba2715e',
 } as const
 
+/** The keys a recorded check reads from its link. */
+export const RECORDED_CHECK_KEYS = ['amount', 'lane', 'reserve', 'program', 'release', 'block'] as const
+
 export function spendingCheckURL(amount: string, lane: Lane = 'reimbursements', protect = false) {
   const { program, release, block } = DEMO
   const params = new URLSearchParams({ program, release, block, amount })
@@ -790,6 +805,6 @@ export function explorerPath(realm: string, suffix?: string) {
   return `${EXPLORER_URL}${realm.slice('gno.land'.length)}${suffix ? `:${suffix}` : ''}`
 }
 
-export function transactionLink(hash: string) {
-  return `${RPC_URL}/tx?hash=0x${hash}`
+export function transactionLink(hash: string, node = RPC_URL) {
+  return `${node}/tx?hash=0x${hash}`
 }

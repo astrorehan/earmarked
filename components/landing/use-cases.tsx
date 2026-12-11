@@ -276,7 +276,7 @@ export function UseCasesSection() {
     <section
       ref={section}
       id="use-cases"
-      className="wrap landing-section use-cases-section ambient-host"
+      className="wrap landing-section use-cases-section ambient-host below-fold"
       aria-labelledby="use-cases-title"
     >
       <Ambient place="use-cases" />

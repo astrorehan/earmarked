@@ -1,17 +1,17 @@
 'use client'
 
-import { useSearchParams } from 'next/navigation'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useHydrated, usePageQuery } from '@/components/page-query'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, knownPolicyKind, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
-import { evaluatePolicySpend, formatGnotInput, initialSpendInput, onChainSpendView, parseSpendInput, PLAIN_SPEND_LIMITS, spendLimitSentence, type SpendCheck } from '@/lib/spending'
+import { estimatedSpendView, evaluatePolicySpend, formatGnotInput, initialSpendInput, onChainSpendView, parseSpendInput, PLAIN_SPEND_LIMITS, spendLimitSentence, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
-import { Skeleton } from './states'
 
 export const LIVE_SPENDING_CHECK_ID = 'live-spending-check'
 
-const amountDebounceMs = 280
+/** Only typing waits, so a half-typed amount is not sent to Onyx. */
+const typingPauseMs = 280
 
 type CheckedSpend = {
   lane: string
@@ -62,30 +62,36 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
   const onChain = hasDynamicLanes(program.release) && program.status === 'active' && policy?.registered === true
   const available = program.balance.available
   const protectedPool = BigInt(program.reserveFloor ?? '0') > 0n && !policy?.canBreachFloor
-  const route = useSearchParams().toString()
-  const context = `${program.release}:${program.id}:${revision}:${route}`
+  const route = usePageQuery().toString()
+  const hydrated = useHydrated()
+  const context = `${program.release}:${program.id}:${route}`
   const request = useMemo(() => onChain && amount && lane ? {
     query: new URLSearchParams({ view: 'check', release: program.release, program: program.id, lane, amount }).toString(),
-    lane, available, protectedPool, context,
-  } : null, [onChain, amount, lane, program.release, program.id, available, protectedPool, context])
+    lane, available, protectedPool, context, revision,
+  } : null, [onChain, amount, lane, program.release, program.id, available, protectedPool, context, revision])
   const [read, setRead] = useState<{
     context: string
     request?: NonNullable<typeof request>
     result?: CheckedSpend
     error?: string
   }>()
-  const requestToken = useRef(0)
+  const typing = useRef(false)
 
   useLayoutEffect(() => {
-    const token = ++requestToken.current
     setRead((previous) => {
       if (!onChain || previous?.context !== context) return undefined
       if (request || !previous.request) return previous
       return previous.result ? { context, result: previous.result } : undefined
     })
-    if (!request) return
+  }, [request, context, onChain])
+
+  useEffect(() => {
+    const pause = typing.current ? typingPauseMs : 0
+    typing.current = false
+    // Until the query is read, this is the check of a page without one.
+    if (!request || !hydrated) return
     const controller = new AbortController()
-    const isCurrent = () => !controller.signal.aborted && requestToken.current === token
+    const isCurrent = () => !controller.signal.aborted
     const timer = window.setTimeout(async () => {
       try {
         const data = await readTreasury<SpendCheckResult>(request.query, controller.signal)
@@ -108,21 +114,24 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           error: error instanceof Error ? error.message : 'Spending limits could not be checked on Onyx.',
         }))
       }
-    }, amountDebounceMs)
+    }, pause)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [request, context, onChain])
+  }, [request, context, hydrated])
 
   if (!policy && initialLane === null && initialAmount === null) return null
   const result = valid && onChain && read?.context === context ? read.result : undefined
   const error = read?.request === request ? read?.error : undefined
   const updating = request !== null && read?.request !== request
-  const check = onChain
-    ? result?.check
-    : amount && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
-  const checkedAmount = result?.amount ?? amount ?? '0'
+  const local = amount && policy ? evaluatePolicySpend(program, policy, BigInt(amount)) : undefined
+  const answered = result?.lane === lane && result?.amount === amount
+  // The page has the figures Onyx decides with, so a new amount gets its answer at once and Onyx confirms it. When Onyx
+  // has not answered anything yet, this is also better than no answer.
+  const estimate = onChain && local && !answered && (updating || (error && !result)) ? estimatedSpendView(local) : undefined
+  const check = onChain ? estimate ?? result?.check : local
+  const checkedAmount = (estimate ? amount : result?.amount ?? amount) ?? '0'
   const limits = PLAIN_SPEND_LIMITS
   const chainLimit = onChain && check?.bindingConstraint && limits[check.bindingConstraint].error
   const closed = !policy?.registered
@@ -179,7 +188,13 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
       <div className="spend-columns">
         <div className="spend-controls">
           <div className="spend-fields">
-            <SpendAmountInput amount={input} onChange={setInput} unit={unit} type={amountType} inGnot={inGnot} />
+            <SpendAmountInput
+              amount={input}
+              onChange={(value) => { typing.current = true; setInput(value) }}
+              unit={unit}
+              type={amountType}
+              inGnot={inGnot}
+            />
             <label className="form-field">
               <span>Team</span>
               <select value={lane ?? ''} onChange={(event) => setLane(event.target.value)} disabled={!policies.length}>
@@ -236,21 +251,24 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
             </p>
           )}
           {error && <p role="alert" className="form-error">{error}</p>}
-          {result && (result.lane !== lane || error) && (
+          {result && !estimate && (result.lane !== lane || error) && (
             <p className="spend-previous muted">
               Last Onyx check · {policyInfo(result.lane).title} · {observation(result)}
             </p>
           )}
-          {!check && updating && <Skeleton label="Checking spending limits on Onyx…" />}
           {check && (
             <>
-              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating} unit={unit} inGnot={inGnot} limits={limits} />
+              <SpendResult check={check} amount={checkedAmount} closed={closed} description={description} updating={updating && Boolean(estimate)} unit={unit} inGnot={inGnot} limits={limits} />
               <SpendMeters check={check} amount={checkedAmount} onChain={onChain} unit={unit} inGnot={inGnot} limits={limits} />
               {payRoute && !closed && <p className="spend-route muted">{payRoute}</p>}
-              {result && result.lane === lane && !error && (
+              {estimate ? (
+                <p className="spend-estimate label-mono">
+                  Worked out on this page{height !== '0' && <> from block {formatAmount(height)}</>}
+                </p>
+              ) : result && result.lane === lane && !error && (
                 <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
               )}
-              {result?.period && result.period !== program.period && (
+              {!estimate && result?.period && result.period !== program.period && (
                 <p className="spend-previous muted">
                   Onyx moved to period {formatAmount(result.period)} after this page loaded. The verdict uses that period.
                 </p>

@@ -186,7 +186,7 @@ export function WhatIfSection() {
   }
 
   return (
-    <section ref={ref} id="what-if" className="wrap landing-section wi ambient-host" data-seen={seen || undefined} aria-labelledby="what-if-title">
+    <section ref={ref} id="what-if" className="wrap landing-section wi ambient-host below-fold" data-seen={seen || undefined} aria-labelledby="what-if-title">
       <Ambient place="what-if" />
       <div className="wi-head">
         <p className="label-mono">

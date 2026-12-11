@@ -67,6 +67,7 @@ function DepositBucketRow({
   const { data, loading, error } = useTreasuryRead<DepositView>(
     `view=deposit&release=${program.release}&program=${program.id}&earmark=${encodeURIComponent(earmark)}&address=${refundTo}`,
     revision,
+    { remember: true },
   )
 
   const stateTone = data?.state === 'fund' ? 'green' : data?.state === 'wait' ? 'amber' : 'muted'

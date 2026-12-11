@@ -6,7 +6,6 @@ import {
   knownPolicyKind,
   policyInfo,
   programURL,
-  RPC_URL,
   SECONDS_PER_BLOCK,
   shortenAddress,
   SITE_URL,
@@ -26,6 +25,7 @@ import {
   type FundNextActionsResult,
   type NextActionEntry,
 } from './mcp/authority'
+import { NODE_URL, readNode } from './node-read'
 import { getWorkspace, OnyxError } from './onyx'
 import { getHistory, getWalletPrograms } from './onyx-indexer'
 import { PROJECT_UPDATES } from './updates'
@@ -135,12 +135,9 @@ export function badRequestResponse(message: string): Response {
 /** Reads the latest Onyx block height and block timestamp from RPC /status. */
 export async function fetchChainClock(): Promise<ChainClock | null> {
   try {
-    const response = await fetch(new URL('/status', RPC_URL), {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5_000),
-    })
+    const response = await readNode(new URL('/status', NODE_URL), {}, { timeoutMs: 5_000 })
     if (!response.ok) return null
-    const body = await response.json()
+    const body = response.body as { result?: { sync_info?: { latest_block_height?: string; latest_block_time?: string } } }
     const sync = body?.result?.sync_info
     const height = Number(sync?.latest_block_height)
     const timeMs = Date.parse(String(sync?.latest_block_time ?? ''))

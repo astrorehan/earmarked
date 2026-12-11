@@ -8,12 +8,14 @@ import { BrandImage, Icon, PolicyTile, policyTile, Status } from '@/components/u
 import { WorkspacePage } from '@/components/workspace/shell'
 import { formatReadableAmount, formatReadableNumber, programAssetUnit, readableUnit } from '@/lib/assets'
 import { submitItem } from '@/lib/actions'
-import { formatBlocksDuration, hasOpenFunding, isOfficialFund, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
+import { compareRequests, formatBlocksDuration, hasOpenFunding, isOfficialFund, percentageOf, STATUS_LABELS, findPolicy, type Policy, type Program, type Reservation, type Workspace } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
+import { itemQuery, periodQuery } from '@/lib/treasury-queries'
 import { isOpenGrantsFund, type Attention } from '../attention'
-import { ItemStatus } from '../details'
 import { PolicyTags } from '../earmarks'
+import { ItemStatus } from '../item-status'
 import { readyOptions, requestOptions } from '../new-request'
+import { prepareOnIntent } from '../read'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, type Team } from '../workspace'
 
@@ -30,7 +32,7 @@ export function ProgramPage({ eyebrow, title, description, meta, actions, loadin
   const { failure, workspace } = useTreasury()
   return (
     <WorkspacePage eyebrow={eyebrow} title={title} description={description} meta={meta} actions={failure ? undefined : actions}>
-      {failure ? <ProgramUnavailable /> : workspace ? children(workspace) : <LoadingScreen label={loading} inline />}
+      {failure ? <ProgramUnavailable /> : workspace ? children(workspace) : <LoadingScreen label={loading} />}
     </WorkspacePage>
   )
 }
@@ -58,7 +60,13 @@ export function ProgramMeta() {
       {program.pruned && <Status>Records cleared</Status>}
       {sponsorRealm && <Status>DAO treasurer</Status>}
       {program.status !== 'draft' && !program.pruned && (
-        <button type="button" className="quiet-link period-shortcut label-mono" aria-haspopup="dialog" onClick={openPeriod}>
+        <button
+          type="button"
+          className="quiet-link period-shortcut label-mono"
+          aria-haspopup="dialog"
+          onClick={openPeriod}
+          {...prepareOnIntent(periodQuery(program, program.period))}
+        >
           {program.status === 'active' ? (() => {
             const left = workspace ? periodTimeLeft(program, workspace.height) : ''
             return left ? `This period · ${left} left` : 'This period'
@@ -274,7 +282,7 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
 }
 
 export function AttentionList({ items, empty, limit }: { items: Attention[]; empty: ReactNode; limit?: number }) {
-  const { openItem, openRefund, openProgram, openPolicy } = useTreasury()
+  const { openItem, openRefund, openProgram, openPolicy, id, release } = useTreasury()
   if (items.length === 0) return <>{empty}</>
   const shown = limit ? items.slice(0, limit) : items
   return (
@@ -288,7 +296,14 @@ export function AttentionList({ items, empty, limit }: { items: Attention[]; emp
         }
         return (
           <li key={entry.key}>
-            <button type="button" className="dash-attention-row" data-tone={entry.tone} aria-haspopup="dialog" onClick={open}>
+            <button
+              type="button"
+              className="dash-attention-row"
+              data-tone={entry.tone}
+              aria-haspopup="dialog"
+              onClick={open}
+              {...entry.open === 'item' && entry.item && prepareOnIntent(itemQuery({ id, release }, entry.item))}
+            >
               <span className="dash-attention-dot" aria-hidden />
               <span className="dash-attention-copy">
                 <strong>{entry.title}</strong>
@@ -307,16 +322,11 @@ export function AttentionList({ items, empty, limit }: { items: Attention[]; emp
   )
 }
 
-const statusOrder: Record<Reservation['status'], number> = { reserved: 0, approved: 1, rejected: 2, expired: 3, canceled: 4 }
-
 /** The first page of every team's reservations, newest decisions first. */
 export function recentRequests(workspace: Workspace, teams: Team[]) {
   return teams
     .flatMap((team) => (workspace.activity[team.lane]?.items ?? []).map((item) => ({ item, team })))
-    .sort((a, b) =>
-      statusOrder[a.item.status] - statusOrder[b.item.status] ||
-      Number(a.item.paid) - Number(b.item.paid) ||
-      Number(BigInt(b.item.id) - BigInt(a.item.id)))
+    .sort((a, b) => compareRequests(a.item, b.item))
 }
 
 export function RequestRows({ rows, unit, empty }: {
@@ -324,12 +334,19 @@ export function RequestRows({ rows, unit, empty }: {
   unit: string
   empty: ReactNode
 }) {
-  const { openItem, address, program, workspace } = useTreasury()
+  const { openItem, address, program, workspace, id, release } = useTreasury()
   if (rows.length === 0) return <>{empty}</>
   return (
     <div className="activity-list dash-request-list">
       {rows.map(({ item, team }) => (
-        <button type="button" className="activity-row" key={`${team.lane}:${item.id}`} aria-haspopup="dialog" onClick={() => openItem(item)}>
+        <button
+          type="button"
+          className="activity-row"
+          key={`${team.lane}:${item.id}`}
+          aria-haspopup="dialog"
+          onClick={() => openItem(item)}
+          {...prepareOnIntent(itemQuery({ id, release }, item))}
+        >
           <PolicyTile lane={team.lane} kind={team.kind} />
           <span className="activity-info">
             {/* The memo is what people called the request, so it leads; the on-chain name follows. */}
@@ -364,4 +381,10 @@ export function NoTeams() {
       <p>The treasurer adds teams while the fund is being set up.</p>
     </EmptyState>
   )
+}
+
+/** The eyebrow on a program sub-page: the open program, since the title already names the page. */
+export function useProgramEyebrow() {
+  const { program, id } = useTreasury()
+  return program?.title || `Fund #${id}`
 }

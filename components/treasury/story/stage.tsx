@@ -1,8 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { Shield01Icon, ShieldAlertIcon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { GnotCoin } from '@/components/coin'
@@ -331,7 +329,7 @@ export function StoryStage({
                 undefined
               }
             >
-              <HugeiconsIcon icon={Shield01Icon} size={13} strokeWidth={2} color="#f59e0b" aria-hidden />
+              <Icon name="shield" size={13} strokeWidth={2} color="#f59e0b" />
               Emergency reserve <strong>{formatGnot(String(protectedReserve)).replace(/ GNOT$/, '')}</strong>
             </span>
             <span className="story-seg-chip">
@@ -413,12 +411,12 @@ export function StoryStage({
                   <span>{member.name}</span>
                   {voted && (
                     <span className="story-person-check" title="Approved">
-                      <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.6} aria-hidden />
+                      <Icon name="tick" size={11} strokeWidth={2.6} />
                     </span>
                   )}
                   {selfBlocked && (
                     <span className="story-person-shield" title="Self-approval blocked">
-                      <HugeiconsIcon icon={ShieldAlertIcon} size={11} strokeWidth={2.4} aria-hidden />
+                      <Icon name="shieldAlert" size={11} strokeWidth={2.4} />
                     </span>
                   )}
                 </span>
@@ -428,7 +426,7 @@ export function StoryStage({
 
           {step.motion.type === 'shake' && step.motion.target === 'maintenance' ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={ShieldAlertIcon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shieldAlert" size={15} strokeWidth={2} color="#fbbf24" />
               <span>Blocked: payees cannot approve their own payment.</span>
             </div>
           ) : maintenanceItem?.status === 'reserved' ? (
@@ -440,7 +438,7 @@ export function StoryStage({
             </div>
           ) : maintenanceItem?.status === 'approved' ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>{maintenanceItem.paid ? '0.50 GNOT paid to Sophie' : '0.50 GNOT ready for Sophie'}</span>
             </div>
           ) : null}
@@ -489,12 +487,12 @@ export function StoryStage({
                   <span>{member.name}</span>
                   {approved && (
                     <span className="story-person-check" title="Approved">
-                      <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.6} aria-hidden />
+                      <Icon name="tick" size={11} strokeWidth={2.6} />
                     </span>
                   )}
                   {blocked && (
                     <span className="story-person-shield" title="Emergency reserve protected">
-                      <HugeiconsIcon icon={ShieldAlertIcon} size={11} strokeWidth={2.4} aria-hidden />
+                      <Icon name="shieldAlert" size={11} strokeWidth={2.4} />
                     </span>
                   )}
                 </span>
@@ -504,7 +502,7 @@ export function StoryStage({
 
           {step.motion.type === 'shake' && step.motion.target === 'reserve' ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={ShieldAlertIcon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shieldAlert" size={15} strokeWidth={2} color="#fbbf24" />
               <span>0.20 GNOT stopped — only 0.10 GNOT free above reserve.</span>
             </div>
           ) : reimbursementItem?.status === 'reserved' ? (
@@ -514,7 +512,7 @@ export function StoryStage({
             </div>
           ) : reimbursementItem?.status === 'approved' ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>{reimbursementItem.paid ? '0.30 GNOT paid to CloudHost' : '0.30 GNOT ready for CloudHost'}</span>
             </div>
           ) : null}
@@ -561,7 +559,7 @@ export function StoryStage({
                   <span>{member.name}</span>
                   {blocked && (
                     <span className="story-person-shield" title="Guardian blocked duplicate">
-                      <HugeiconsIcon icon={Shield01Icon} size={11} strokeWidth={2.4} aria-hidden />
+                      <Icon name="shield" size={11} strokeWidth={2.4} />
                     </span>
                   )}
                 </span>
@@ -571,7 +569,7 @@ export function StoryStage({
 
           {step.kind === 'veto' ? (
             <div className="story-desk-status" data-tone="blocked">
-              <HugeiconsIcon icon={Shield01Icon} size={15} strokeWidth={2} color="#fbbf24" aria-hidden />
+              <Icon name="shield" size={15} strokeWidth={2} color="#fbbf24" />
               <span>Henrik blocked duplicate · 0.125 GNOT returned.</span>
             </div>
           ) : step.kind === 'window' || (emergencyItem?.status === 'reserved') ? (
@@ -592,7 +590,7 @@ export function StoryStage({
             </div>
           ) : emergencyItem?.status === 'approved' ? (
             <div className="story-desk-status" data-tone="approved">
-              <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} color="#34d399" aria-hidden />
+              <Icon name="tick" size={14} strokeWidth={2.4} color="#34d399" />
               <span>{emergencyItem.paid ? '0.125 GNOT paid to NetOps' : 'Finalized · ready for NetOps'}</span>
             </div>
           ) : null}

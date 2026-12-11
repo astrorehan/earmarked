@@ -15,7 +15,6 @@ import {
   SHOWCASES,
   type HistoryEvent,
   type ItemFilter,
-  type PolicyDetails,
   type Release,
   type Reservation,
   type SpendConstraint,
@@ -34,13 +33,12 @@ import {
   getDeposit,
   getDirectory,
   getDonor,
+  getFund,
   getItemDetails,
-  getPolicyDetails,
   getProgram,
   getProgramAtHeight,
   getProof,
   getSpendCheck,
-  getWorkspace,
 } from '../onyx'
 import { getHistory } from '../onyx-indexer'
 import { evaluatePolicySpend } from '../spending'
@@ -64,23 +62,11 @@ const hex64Pattern = /^[a-f0-9]{64}$/
 const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/
 
 export async function loadFundSnapshot(release: Release, id: string) {
-  const workspace = await getWorkspace(release, id)
-  const { program, height, refund } = workspace
+  const { program, height, refund, roles: rolesByLane } = await getFund(release, id)
   const policies = programPolicies(program)
-  const rolesList = await Promise.all(
-    policies.map(async (policy) => {
-      if (!policy.registered) return [policy.lane, null] as const
-      try {
-        return [policy.lane, await getPolicyDetails(release, id, policy.lane)] as const
-      } catch {
-        return [policy.lane, null] as const
-      }
-    }),
-  )
-  const rolesByLane = new Map<string, PolicyDetails | null>(rolesList)
   const governs = program.status === 'active'
   const teams = policies.map((policy) => {
-    const roles = rolesByLane.get(policy.lane) ?? undefined
+    const roles = Object.hasOwn(rolesByLane, policy.lane) ? rolesByLane[policy.lane] : undefined
     const kind = roles?.kind ?? knownPolicyKind(release, policy.lane, policy.path)
     const hasPendingCaps = Boolean(governs && policy.pendingCapsETA && policy.pendingCapsETA !== '0')
     const exitWindowOpen = hasEarmarks(release) && isExitWindowOpen(policy, program.status)

@@ -169,6 +169,8 @@ npm run mcp                     # local stdio MCP server, see docs/mcp.md
 npm run keeper -- --fund 3 --release 6   # sign links for due duties (expire, settle, stipend payments, queued changes, close)
 ```
 
+The server reads the public Onyx node and its index. Set `ONYX_RPC_URL` and `ONYX_INDEXER_URL` to use your own.
+
 To deploy to Onyx and run the showcases, see [`scripts/README-onyx-release6.md`](scripts/README-onyx-release6.md).
 
 ## Before and after the hackathon
