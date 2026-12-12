@@ -1795,8 +1795,53 @@
   .story-shell {
     grid-template-columns: minmax(0, 1fr);
   }
-  .story-rail {
-    position: static;
+  /* Put the playback controls within reach before the long simulation and event log. */
+  .story-rail,
+  .story-rail > .story-card:first-child {
+    display: contents;
+  }
+  .story-edition-switch,
+  .story-controls-row,
+  .story-step-nav {
+    order: -1;
+  }
+  .story-controls-row {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 767px) {
+  .ws-workspace:has(.playground-tabs) .ws-topbar-context {
+    display: none;
+  }
+  .ws-page:has(.playground-tabs) {
+    gap: 12px;
+    padding-top: 10px;
+  }
+  .ws-page-head:has(.playground-tabs) {
+    gap: 10px;
+  }
+  .playground-tabs {
+    width: 100%;
+  }
+  .playground-tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 42px;
+    padding-inline: 0.35rem;
+  }
+}
+
+@media (max-width: 415px) {
+  .playground-tab svg {
+    display: none;
+  }
+}
+
+@media (max-width: 355px) {
+  .playground-tab {
+    font-size: 0.8rem;
+    padding-inline: 0.2rem;
   }
 }
 
@@ -1854,10 +1899,6 @@
   .story-coin-pill[data-lane='reimbursements'],
   .story-coin-pill[data-lane='optimistic'] {
     left: 50%;
-  }
-  .playground-tab {
-    min-height: 42px;
-    padding-inline: 0.78rem;
   }
 }
 

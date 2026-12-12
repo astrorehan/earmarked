@@ -80,12 +80,14 @@ export function SelectProgramDialog({
   release,
   address,
   onSelect,
+  onCreate,
   onClose,
 }: {
   current: string
   release: Release
   address?: string
   onSelect: (release: Release, value: string) => void
+  onCreate: () => void
   onClose: () => void
 }) {
   const [selected, setSelected] = useState(release)
@@ -118,6 +120,9 @@ export function SelectProgramDialog({
 
   return (
     <Dialog title={current ? 'Switch fund' : 'Browse funds'} onClose={onClose}>
+      <button type="button" className="quiet-link" onClick={onCreate}>
+        <Icon name="plus" size={16} /> Create a fund
+      </button>
       <label className="form-field">
         <span>Which funds</span>
         <select

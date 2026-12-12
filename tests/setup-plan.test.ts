@@ -447,6 +447,8 @@ test('createProgram routes release 6 to the setup wizard and keeps older release
 
 test('SetupWizard renders for guests with all 6 templates, one short line each, and no jargon', () => {
   const html = renderToStaticMarkup(createElement(SetupWizard, { onClose: () => {} }))
+  const icons = [...html.matchAll(/class="medallion-face">(<svg.*?<\/svg>)/g)]
+  assert.equal(new Set(icons.map(([, svg]) => svg)).size, SETUP_TEMPLATES.length)
   assert.match(html, /Create a fund/)
   assert.match(html, /Hackathon prize pool/)
   assert.match(html, /Hackathon team fund/)

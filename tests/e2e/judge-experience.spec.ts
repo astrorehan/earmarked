@@ -290,6 +290,29 @@ test('a failed poll keeps the program on screen, says how old it is, and recover
   await expect(page.getByRole('banner').locator('.dash-live')).toHaveAttribute('title', 'Read from Onyx testnet at block 1,468,697')
 })
 
+test('a fund that could not be read fills in by itself once Onyx answers again', async ({ page }) => {
+  await onyxFixture(page, 'active', { release: '4' })
+  const outage = (url: URL) => url.pathname === '/api/treasury' && !url.searchParams.has('view')
+  await page.route(outage, (route) => route.fulfill({ status: 502, json: { error: 'Onyx is temporarily unavailable. Try again.' } }))
+  await page.clock.install()
+  await page.goto('/treasury?program=1&release=4')
+  const problem = page.getByRole('main').getByRole('alert')
+  await expect(problem).toContainText('This fund can\'t be read right now.')
+
+  // The message stays while the page asks again.
+  await page.unroute(outage)
+  const answer = Promise.withResolvers<void>()
+  await page.route(outage, async (route) => {
+    await answer.promise
+    await route.fallback()
+  })
+  await page.clock.runFor(15_000)
+  await expect(problem.getByRole('button', { name: 'Retrying…' })).toBeDisabled()
+  answer.resolve()
+  await expect(page.getByRole('region', { name: 'Fund balance' }).getByText('Total funded')).toBeVisible()
+  await expect(problem).toHaveCount(0)
+})
+
 test('a program Onyx does not have offers another program instead of a retry', async ({ page }) => {
   await page.route('**/api/treasury?*', (route) => {
     const query = new URL(route.request().url()).searchParams
@@ -520,10 +543,11 @@ test('the sandbox story plays the treasury run and free play exercises all guard
     return route.abort()
   })
 
-  // Default /treasury/playground opens the animated "Watch a treasury run" story.
+  // The self-paced guide comes first. Both animated stories remain in Advanced.
   await page.goto('/treasury/playground')
-  await expect(page.getByRole('heading', { level: 1, name: 'Watch a treasury run' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Watch a treasury run' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Guided demo' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: 'Advanced' }).click()
+  await page.getByRole('button', { name: /Shared fund.*6 scenes/ }).click()
   await page.getByRole('button', { name: 'Scene 4: Reserve shield' }).click()
   await expect(page.getByRole('region', { name: 'Animated treasury simulation stage' })).toContainText('0.20 GNOT stopped')
   await page.getByRole('button', { name: 'Scene 6: Final tally' }).click()

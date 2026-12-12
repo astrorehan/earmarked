@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('scrollbars float over the page and the event log as a draggable pill', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 760 })
-  await page.goto('/treasury/playground')
+  await page.goto('/treasury/playground?story=core')
   // The last scene stops the run, so the page keeps one height while it is scrolled.
   await page.getByRole('button', { name: /Scene 6: Final tally/ }).click()
   await expect(page.getByRole('button', { name: 'Replay story' })).toBeVisible()

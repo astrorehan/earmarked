@@ -91,6 +91,21 @@ given to. Leftovers go back to the people who gave them.
    funded, and a deposit address forwards its share to its refund address. Approved payments stay collectable
    forever.
 
+**Navigate a fund.** Open **Teams** for the full list, or use the arrow beside it to jump to a team. The gear
+beside the fund name opens **Settings**. Click the fund name to switch funds or start **Create a fund** from a
+template. **For me** counts work waiting specifically for your connected wallet, not tasks anyone can perform.
+
+**[Guided demo](https://earmarked.space/treasury/playground)** lets you run a community fund at your own pace,
+without a wallet. Follow Nora’s donation, predict whether Maintenance can spend it, try different amounts and
+pay a hosting bill. Close the fund to see what each person gets back. **Advanced** opens the full judge
+walkthrough. **Free play** lets you practice different roles on a separate fund. The sidebar takes you back
+to the fund you came from.
+
+**Explore the Treasury Map.** Open a fund and choose **Treasury Map** below **Overview**. Select a team to check
+a payment without signing, or double-click it to focus on its connections. **Governance** shows who can act;
+**Money flow** separates contributions, unpaid requests and payouts. The map uses recent requests and the first
+page of each donor list. Open **Transactions** for the full history.
+
 **From the GovDAO treasury.** Gno.land's GovDAO treasury (`gno.land/r/gov/dao/treasury/v0`, live on
 [mainnet](https://gno.land/r/gov/dao/treasury/v0) and [Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0)) can
 only send flat payments. Sending a GovDAO payment to an Earmarked deposit address whose refund address is the GovDAO

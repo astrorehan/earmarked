@@ -21,7 +21,7 @@ import { useTreasuryRead } from './read'
 import { Skeleton } from './states'
 import { useTreasury } from './workspace'
 
-const DEMO_URL = '/treasury/playground?story=release5'
+const DEMO_URL = '/treasury/playground'
 
 type GuaranteeKey = 'limits' | 'demo' | 'wallet' | 'create' | 'browse' | 'waiting' | 'keeper'
 
@@ -39,8 +39,8 @@ const RESTING_SLIDES: readonly GuaranteeSlide[] = [
   },
   {
     key: 'demo',
-    title: 'Play every role, zero wallet.',
-    copy: 'Watch earmarks, partial approvals, anti-splitting, and a guardian veto run locally in your browser.',
+    title: 'Take a turn as treasurer.',
+    copy: 'Follow a donation, check a request and see who gets the money back. No wallet needed.',
   },
   {
     key: 'wallet',

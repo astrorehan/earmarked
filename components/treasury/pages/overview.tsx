@@ -9,6 +9,7 @@ import { planTotals } from '@/lib/plan'
 import { programAttention } from '../attention'
 import { DonorReceiptPanel, EarmarksPanel } from '../earmarks'
 import { MoneyFlow, type FlowStep } from '../flow'
+import { MapIcon } from '../map-icon'
 import { usePlan } from '../plan-store'
 import { EmptyState } from '../states'
 import { useTreasury, type Team } from '../workspace'
@@ -155,6 +156,9 @@ export function OverviewPage() {
             <div className="dash-overview-grid">
               <section className="dashboard-panel overview-panel dash-balance" aria-labelledby="balance-title">
                 <PanelHeading id="balance-title" title="Fund balance">
+                  <Link href={href('/treasury/map')} className="quiet-link">
+                    <MapIcon size={15} /> Open map
+                  </Link>
                   <a href={explorerPath(realms(workspace.program.release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
                     View on Onyx <Icon name="external" size={15} />
                   </a>

@@ -121,7 +121,7 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
   await expect(page.getByRole('link', { name: /Explore live Fund #/ })).toHaveAttribute('href', LIVE_PROGRAM_URL)
   await expect(page.getByRole('link', { name: /Try the 2-minute demo/ })).toHaveAttribute(
     'href',
-    '/treasury/playground?story=release5',
+    '/treasury/playground',
   )
   await expect(page.getByRole('button', { name: /Connect Adena wallet/ })).toBeVisible()
 
@@ -130,7 +130,7 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
 
   // Hovering an action card cross-talks with the left guarantee card.
   await page.getByRole('link', { name: /Try the 2-minute demo/ }).hover()
-  await expect(page.getByText('Play every role, zero wallet.')).toBeVisible()
+  await expect(page.getByText('Take a turn as treasurer.')).toBeVisible()
   await page.getByRole('button', { name: /Connect Adena wallet/ }).hover()
   await expect(page.getByText('Your keys never leave Adena.')).toBeVisible()
   await page.getByRole('tab', { name: 'Every limit lives on chain.' }).click()
@@ -248,7 +248,7 @@ test('connected Adena wallet sees Your treasury hub with personal funds and pend
   )
   await expect(page.getByRole('link', { name: /Try the 2-minute demo/ })).toHaveAttribute(
     'href',
-    '/treasury/playground?story=release5',
+    '/treasury/playground',
   )
 })
 
@@ -307,7 +307,7 @@ test('connected hub with no funds shows live fund, micro-grants, stipends, and p
   await expect(page.getByText('Transaction confirmed.')).toBeVisible()
 })
 
-test('guest connecting inside the lobby wizard lands on the new fund with a connected sidebar', async ({ page }) => {
+test('guest connecting inside the lobby wizard lands on the new fund with a connected wallet', async ({ page }) => {
   await mockAdenaForWizard(page, false)
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
@@ -345,8 +345,8 @@ test('guest connecting inside the lobby wizard lands on the new fund with a conn
   await expect(doneDialog).toBeVisible()
   await doneDialog.getByRole('button', { name: /Open Fund #8/ }).click()
 
-  await expect(page.locator('.ws-sidebar')).not.toContainText('Not connected')
-  await expect(page.locator('.ws-sidebar')).toContainText('Connected · Onyx testnet')
+  await expect(page.locator('.ws-topbar .nav-wallet')).toHaveAccessibleDescription('Connected · Onyx testnet')
+  await expect(page.getByRole('button', { name: 'Connect Adena wallet' })).toHaveCount(0)
   await expect(page.getByText('Transaction confirmed.')).toBeVisible()
 })
 

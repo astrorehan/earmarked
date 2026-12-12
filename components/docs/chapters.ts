@@ -165,7 +165,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [sandbox](/treasury/playground) runs the approval workflows in your browser, with no wallet and nothing sent to Onyx. Open the [earmarked walkthrough](/treasury/playground?story=release5) to step through earmarked funding, `earmarked_elsewhere` refusals, partial approval with a note, anti-splitting Tier 3 escalation, instant lane freeze with timelocked unfreeze, pro-rata `Redeem` and donor receipts, or play the core scenarios:',
+            text: 'In the [guided demo](/treasury/playground), follow one donation, predict whether a team can spend it and test different amounts. Approve a bill, then close the fund to see what comes back. The [advanced walkthrough](/treasury/playground?story=release5) shows more rules. In [Free play](/treasury/playground?mode=sandbox), switch roles on a separate fund. All three run locally without a wallet.',
           },
           {
             kind: 'list',

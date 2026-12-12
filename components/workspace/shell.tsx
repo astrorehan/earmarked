@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   createContext,
-  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -33,13 +32,16 @@ export type WorkspaceNavItem = {
   badge?: string | number
   external?: boolean
   dock?: boolean
+  children?: WorkspaceNavItem[]
 }
 
-export type WorkspaceNavSection = {
-  id: string
-  label?: string
-  items: WorkspaceNavItem[]
-  empty?: ReactNode
+export type WorkspaceNavigation = {
+  personal: WorkspaceNavItem
+  switcher: ReactNode
+  settings: WorkspaceNavItem
+  groups: WorkspaceNavItem[][]
+  shortcuts: WorkspaceNavItem[]
+  resources: WorkspaceNavItem[]
 }
 
 const DrawerCloseContext = createContext<(() => void) | null>(null)
@@ -105,20 +107,22 @@ function NavLink({
   onNavigate?: () => void
 }) {
   const className = dock ? 'ws-dock-link' : 'ws-nav-link'
-  const hasBadge = item.badge !== undefined && item.badge !== '' && item.badge !== 0
+  const hasBadge = Boolean(item.badge) && (!dock || typeof item.badge === 'number')
+  const badge = hasBadge && (
+    <span key={item.badge} className={dock ? 'ws-dock-badge' : 'ws-nav-badge'} aria-hidden>
+      {item.badge}
+    </span>
+  )
   const content = dock ? (
     <>
-      <span className="ws-dock-icon">
-        {item.icon}
-        {hasBadge && <span className="ws-dock-badge">{item.badge}</span>}
-      </span>
+      <span className="ws-dock-icon">{item.icon}{badge}</span>
       <span className="ws-dock-label">{item.short ?? item.label}</span>
     </>
   ) : (
     <>
       <span className="ws-nav-icon">{item.icon}</span>
       <span className="ws-nav-label">{item.label}</span>
-      {hasBadge && <span className="ws-nav-badge">{item.badge}</span>}
+      {badge}
       {item.external && (
         <span className="ws-nav-external" aria-hidden>
           <Icon name="external" size={14} />
@@ -146,7 +150,8 @@ function NavLink({
     <Link
       href={item.href}
       className={className}
-      aria-current={current ? 'page' : undefined}
+      aria-current={current ? 'page' : item.children?.some((child) => child.current) ? 'location' : undefined}
+      aria-description={hasBadge ? typeof item.badge === 'number' ? `${item.badge} waiting for you` : item.badge : undefined}
       title={item.label}
       onClick={onNavigate}
     >
@@ -156,10 +161,7 @@ function NavLink({
 }
 
 function SidebarContent({
-  sections,
-  resources,
-  identity,
-  switcher,
+  navigation,
   homeHref,
   homeLabel,
   pathname,
@@ -173,10 +175,7 @@ function SidebarContent({
   onNavigate,
   onToggleTheme,
 }: {
-  sections: WorkspaceNavSection[]
-  resources: WorkspaceNavItem[]
-  identity: ReactNode
-  switcher?: ReactNode
+  navigation: WorkspaceNavigation
   homeHref: string
   homeLabel: string
   pathname: string
@@ -199,26 +198,88 @@ function SidebarContent({
         : 'Collapse sidebar'
   const toggleIcon = drawer ? 'close' : rail ? 'panelOpen' : 'panelClose'
   const themeLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
-  const headingPrefix = useId()
+  const { personal, switcher, settings, groups, shortcuts, resources } = navigation
+  const [panel, setPanel] = useState<string>()
+  const parent = groups.flat().find((item) => item.href === panel)
+  const items = panel === 'resources' ? resources : parent?.children
+  const panelId = useId()
+  const navRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [canScrollDown, setCanScrollDown] = useState(false)
+  const back = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
+  function openPanel(name: string, button: HTMLButtonElement) {
+    opener.current = button
+    setPanel(name)
+  }
+
+  function closePanel() {
+    setPanel(undefined)
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
+  }
+
+  function followPanelLink() {
+    setPanel(undefined)
+    onNavigate?.()
+  }
+
+  useLayoutEffect(() => setPanel(undefined), [pathname, rail])
+
+  useLayoutEffect(() => {
+    if (!panel) return
+    back.current?.focus({ preventScroll: true })
+    const outside = (event: Event) => {
+      if (!navRef.current?.contains(event.target as Node)) setPanel(undefined)
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+    }
+  }, [panel])
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current!
     const update = () => {
-      setCanScrollDown(el.scrollHeight - el.clientHeight - el.scrollTop > 4)
+      const active = scroll.querySelector<HTMLElement>('.ws-nav-link[aria-current]')
+      if (active) {
+        scroll.style.setProperty('--ws-active-top', `${active.offsetTop}px`)
+        scroll.style.setProperty('--ws-active-height', `${active.offsetHeight}px`)
+      }
+      scroll.toggleAttribute('data-marked', Boolean(active))
     }
     update()
-    el.addEventListener('scroll', update, { passive: true })
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    for (const child of el.children) ro.observe(child)
-    return () => {
-      el.removeEventListener('scroll', update)
-      ro.disconnect()
-    }
-  }, [sections, resources, rail])
+    const observer = new ResizeObserver(update)
+    observer.observe(scroll)
+    for (const child of scroll.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [pathname, rail])
+
+  function entry(item: WorkspaceNavItem) {
+    const current = isItemCurrent(item, pathname)
+    const count = item.children?.length
+    const expanded = panel === item.href
+    return (
+      <li className="ws-nav-row" key={item.href}>
+        {(!count || !rail) && <NavLink item={item} current={current} onNavigate={onNavigate} />}
+        {!!count && (
+          <button
+            type="button"
+            className={rail ? 'ws-nav-link' : 'ws-team-picker'}
+            title="Choose a team"
+            aria-label="Choose a team"
+            aria-controls={expanded ? panelId : undefined}
+            aria-expanded={expanded}
+            aria-current={rail && (current || item.children?.some((child) => child.current)) ? 'location' : undefined}
+            onClick={(event) => expanded ? closePanel() : openPanel(item.href, event.currentTarget)}
+          >
+            {rail ? <span className="ws-nav-icon">{item.icon}</span> : <>{count} <Icon name="chevronRight" size={14} /></>}
+          </button>
+        )}
+      </li>
+    )
+  }
 
   return (
     <div className={`ws-sidebar-body${rail ? ' ws-sidebar-body--rail' : ''}`}>
@@ -242,81 +303,89 @@ function SidebarContent({
         </button>
       </div>
 
-      <div className="ws-sidebar-cards">
-        {identity}
-        {switcher}
-      </div>
-
-      <div className="ws-sidebar-scroll-wrap" data-overflow-bottom={canScrollDown ? 'true' : undefined}>
-        <div ref={scrollRef} className="ws-sidebar-scroll">
-          <nav className="ws-nav" aria-label="Workspace">
-            {sections.map((section) => {
-              const labelId = section.label ? `${headingPrefix}-${section.id}` : undefined
-              return (
-                <div
-                  key={section.id}
-                  className="ws-nav-group"
-                  role="group"
-                  aria-labelledby={labelId}
-                >
-                  {section.label && (
-                    <div id={labelId} className="ws-section-label label-mono">
-                      {section.label}
-                    </div>
-                  )}
-                  {section.items.length > 0 ? (
-                    <ul className="ws-nav-list">
-                      {section.items.map((item) => (
-                        <li key={`${section.id}:${item.href}:${item.label}`}>
-                          <NavLink
-                            item={item}
-                            current={isItemCurrent(item, pathname)}
-                            onNavigate={onNavigate}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    section.empty && <div className="ws-section-empty">{section.empty}</div>
-                  )}
-                </div>
-              )
-            })}
-          </nav>
-
-          {resources.length > 0 && (
-            <nav className="ws-nav ws-resources" aria-label="Resources">
-              <div className="ws-section-label label-mono">Resources</div>
-              <ul className="ws-nav-list">
-                {resources.map((item) => (
-                  <li key={`resource:${item.href}:${item.label}`}>
-                    <NavLink
-                      item={item}
-                      current={isItemCurrent(item, pathname)}
-                      onNavigate={onNavigate}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
+      <nav
+        className="ws-nav"
+        aria-label="Workspace"
+        ref={navRef}
+        onKeyDown={(event) => {
+          if (panel && event.key === 'Escape') {
+            event.preventDefault()
+            closePanel()
+          }
+        }}
+      >
+        <div className="ws-sidebar-scroll" ref={scrollRef} inert={Boolean(items && !rail)}>
+          <span className="ws-nav-marker" aria-hidden />
+          <NavLink item={personal} current={isItemCurrent(personal, pathname)} onNavigate={onNavigate} />
+          <div className="ws-switcher">
+            {switcher}
+            <Link
+              className="ws-icon-btn ws-settings"
+              href={settings.href}
+              aria-current={isItemCurrent(settings, pathname) ? 'page' : undefined}
+              title={settings.label}
+              aria-label={settings.label}
+              onClick={onNavigate}
+            >
+              {settings.icon}
+            </Link>
+          </div>
+          {groups.map((group) => (
+            <ul className="ws-nav-list" key={group[0].href}>{group.map(entry)}</ul>
+          ))}
+          <div className="ws-sidebar-foot">
+            {shortcuts.map((item) => (
+              <NavLink key={item.href} item={item} current={isItemCurrent(item, pathname)} onNavigate={onNavigate} />
+            ))}
+            <div className="ws-nav-row">
+              <button
+                type="button"
+                className="ws-nav-link"
+                title="Resources"
+                aria-controls={panel === 'resources' ? panelId : undefined}
+                aria-expanded={panel === 'resources'}
+                onClick={(event) => panel === 'resources' ? closePanel() : openPanel('resources', event.currentTarget)}
+              >
+                <span className="ws-nav-icon"><Icon name="book" /></span>
+                <span className="ws-nav-label">Resources</span>
+                <span className="ws-nav-external"><Icon name="chevronRight" size={14} /></span>
+              </button>
+              <button
+                type="button"
+                className="ws-icon-btn ws-theme"
+                aria-label={themeLabel}
+                title={themeLabel}
+                onClick={onToggleTheme}
+              >
+                <Icon name={dark ? 'sun' : 'moon'} size={18} />
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      <div className="ws-sidebar-foot">
-        <button
-          type="button"
-          className="ws-nav-link"
-          aria-label={themeLabel}
-          title={themeLabel}
-          onClick={onToggleTheme}
-        >
-          <span className="ws-nav-icon">
-            <Icon name={dark ? 'sun' : 'moon'} size={18} />
-          </span>
-          <span className="ws-nav-label">{dark ? 'Light theme' : 'Dark theme'}</span>
-        </button>
-      </div>
+        {items && (
+          <div className="ws-nav-panel" id={panelId} role="group" aria-label={parent?.label ?? 'Resources'}>
+            <button className="ws-nav-link ws-panel-back" type="button" onClick={closePanel} ref={back}>
+              <Icon name="chevronRight" size={16} /> Back to workspace
+            </button>
+            <h2>{parent?.label ?? 'Resources'}</h2>
+            {parent && (
+              <NavLink
+                item={{ ...parent, label: 'All teams', children: undefined }}
+                current={isItemCurrent(parent, pathname)}
+                onNavigate={followPanelLink}
+              />
+            )}
+            {items.map((item) => (
+              <NavLink
+                key={item.href}
+                item={item}
+                current={isItemCurrent(item, pathname)}
+                onNavigate={followPanelLink}
+              />
+            ))}
+          </div>
+        )}
+      </nav>
     </div>
   )
 }
@@ -430,10 +499,7 @@ export function WorkspacePage({
 }
 
 export function WorkspaceShell({
-  sections,
-  resources,
-  identity,
-  switcher,
+  navigation,
   breadcrumb,
   status,
   actions,
@@ -441,10 +507,7 @@ export function WorkspaceShell({
   homeLabel = 'Earmarked home',
   children,
 }: {
-  sections: WorkspaceNavSection[]
-  resources: WorkspaceNavItem[]
-  identity: ReactNode
-  switcher?: ReactNode
+  navigation: WorkspaceNavigation
   breadcrumb: { label: string; href?: string }[]
   status?: ReactNode
   actions?: ReactNode
@@ -485,8 +548,9 @@ export function WorkspaceShell({
   }, [desktop, folded, pathname])
 
   const dockItems = [
-    ...sections.flatMap((section) => section.items),
-    ...resources,
+    ...navigation.groups.flat(),
+    navigation.personal,
+    ...navigation.shortcuts,
   ].filter((item) => item.dock)
 
   const hasDock = dockItems.length > 0
@@ -497,10 +561,7 @@ export function WorkspaceShell({
     >
       <aside className="ws-sidebar" aria-label="Primary sidebar">
         <SidebarContent
-          sections={sections}
-          resources={resources}
-          identity={identity}
-          switcher={switcher}
+          navigation={navigation}
           homeHref={homeHref}
           homeLabel={homeLabel}
           pathname={pathname}
@@ -590,13 +651,7 @@ export function WorkspaceShell({
             }}
           >
             {dockItems.map((item) => (
-              <Fragment key={`dock:${item.href}:${item.label}`}>
-                <NavLink
-                  item={item}
-                  current={isItemCurrent(item, pathname)}
-                  dock
-                />
-              </Fragment>
+              <NavLink key={item.href} item={item} current={isItemCurrent(item, pathname)} dock />
             ))}
           </nav>
         )}
@@ -618,10 +673,7 @@ export function WorkspaceShell({
         {drawerOpen && (
           <DrawerCloseContext.Provider value={closeDrawer}>
             <SidebarContent
-              sections={sections}
-              resources={resources}
-              identity={identity}
-              switcher={switcher}
+              navigation={navigation}
               homeHref={homeHref}
               homeLabel={homeLabel}
               pathname={pathname}

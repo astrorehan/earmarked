@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fundPeople, programAttention } from '../components/treasury/attention'
+import { fundGraph } from '../components/treasury/map/graph'
+import { layoutGraph } from '../components/treasury/map/layout'
 import { readyOptions, requestOptions } from '../components/treasury/new-request'
 import type { Team } from '../components/treasury/workspace'
 import { isSettleReady, realms, type LanePolicy, type ProgramRoles, type Reservation, type Workspace } from '../lib/budget'
@@ -71,6 +73,46 @@ test('fundPeople leaves out payees whose only requests were declined, canceled o
   const items = [request('travel', '2', 'rejected', '50000'), request('maintenance', '3', 'expired', '1000')]
   const people = fundPeople(workspace(policies, items), teams, roles)
   assert.equal(people.some(({ address }) => address === payee), false)
+})
+
+test('the map keeps shared wallets together and separates governance from payments', () => {
+  const current = workspace(policies, [
+    request('maintenance', '1', 'reserved', '200000'),
+    request('travel', '1', 'approved', '300000', true),
+    request('travel', '2', 'rejected', '50000'),
+    request('travel', '3', 'approved', '10000'),
+  ])
+  const donors = [{ earmark: 'travel', donors: [{ donor: sponsor, contributed: '200000', redeemed: '0' }], next: null }]
+  const network = fundGraph(current, teams, roles, donors, 'network')
+  assert.equal(network.nodes.filter((node) => node.kind === 'wallet' && node.address === sponsor).length, 1)
+  assert.deepEqual(network.links.filter((link) => link.kind === 'donation').map(({ to }) => to), ['team:travel'])
+  assert.equal(network.links.filter((link) => link.kind === 'pending').length, 2)
+  const governance = fundGraph(current, teams, roles, donors, 'governance')
+  assert.ok(governance.links.every((link) => link.kind === 'team' || link.kind === 'role'))
+  assert.ok(!governance.nodes.some((node) => node.kind === 'wallet' && node.address === payee))
+  const paid = fundGraph(current, teams, roles, donors, 'money', 'travel', 'paid')
+  assert.deepEqual(paid.links.map((link) => link.kind), ['team', 'donation', 'paid'])
+  const money = fundGraph(current, teams, roles, donors, 'money')
+  const recipient = money.nodes.find((node) => node.kind === 'wallet' && node.address === payee)
+  assert.ok(recipient?.kind === 'wallet')
+  assert.deepEqual(recipient.amounts, ['Unpaid 0.21 GNOT', 'Paid 0.30 GNOT'])
+  const filtered = fundGraph(current, teams, roles, donors, 'money', 'maintenance', 'paid')
+  assert.deepEqual(filtered.nodes.map((node) => node.id), ['fund', 'team:maintenance'])
+})
+
+test('map layout covers a draft and large donor lists without leaving dangling nodes', () => {
+  const draft = fundGraph(workspace([]), [], {}, [], 'money')
+  assert.deepEqual(layoutGraph(draft, 360, 390).points, { fund: { x: 0, y: 0 } })
+  const donors = teams.map(({ lane }) => ({
+    earmark: lane, next: null,
+    donors: Array.from({ length: 10 }, (_, index) => ({ donor: `${lane}-${index}`, contributed: '1', redeemed: '0' })),
+  }))
+  const graph = fundGraph(workspace(policies), teams, roles, donors, 'network')
+  const { points, fit } = layoutGraph(graph, 720, 530)
+  assert.equal(Object.keys(points).length, graph.nodes.length)
+  for (const { x, y } of Object.values(points)) {
+    assert.ok(Math.abs(x * fit) < 360 && Math.abs(y * fit) < 265)
+  }
 })
 
 test('requestOptions marks the teams a wallet can ask now, with the most one request can take', () => {

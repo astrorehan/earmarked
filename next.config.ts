@@ -9,7 +9,7 @@ const program = query('program', '(?<program>[1-9]\\d{0,18})')
 
 const FUND_PAGES = [
   { source: '/treasury', page: '' },
-  { source: '/treasury/:page(plan|teams|requests|transactions|members|check|settings|for-me)', page: '/:page' },
+  { source: '/treasury/:page(map|plan|teams|requests|transactions|members|check|settings|for-me)', page: '/:page' },
   { source: '/treasury/teams/:lane', page: '/teams/:lane' },
 ]
 

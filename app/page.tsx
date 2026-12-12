@@ -66,7 +66,7 @@ function Hero() {
 
         <div className="hero-actions">
           <Link href="/treasury/playground" className="button button-large button-outline button-pill pill-fx">
-            Try the interactive sandbox
+            Try the guided demo
           </Link>
           <Link href={LIVE_PROGRAM_URL} className="quiet-link fx-arrow">
             Inspect live Fund #{LIVE_PROGRAM.id} (no wallet) <Icon name="arrow" size={16} />
