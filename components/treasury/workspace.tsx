@@ -15,8 +15,8 @@ import {
 } from 'react'
 import { later, whenIdle } from '@/components/later'
 import { usePageQuery } from '@/components/page-query'
-import { ShellCard, WorkspaceShell, type WorkspaceNavItem, type WorkspaceNavSection } from '@/components/workspace/shell'
-import { BrandImage, Icon, PolicyTile, Status, type IconName } from '@/components/ui'
+import { ShellCard, WorkspaceShell, type WorkspaceNavigation } from '@/components/workspace/shell'
+import { Icon, Status, type IconName } from '@/components/ui'
 import { addPolicy, canFundProgram, createProgram, fundProgram, queueAddPolicy, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
 import {
   CHAIN_ID,
@@ -49,6 +49,7 @@ import {
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
+import type { WalletInbox } from '@/lib/inbox'
 import { getSetupTemplate, type SetupTemplateId } from '@/lib/setup-plan'
 import { directoryQuery, fundQuery, inboxQuery, itemQuery } from '@/lib/treasury-queries'
 import {
@@ -63,9 +64,11 @@ import {
   type WalletAccount,
 } from '@/lib/wallet'
 import { onyxStatusPill } from './attention'
+import { MapIcon } from './map-icon'
+import { Medallion, teamMark } from './medallion'
 import { NewRequestDialog, requestOptions } from './new-request'
 import { ProofDrawer, ProofLink } from './proof-drawer'
-import { forgetAnswers, prepareTreasuryRead, readLive, rememberSeed, useFund } from './read'
+import { forgetAnswers, prepareTreasuryRead, readLive, rememberSeed, useFund, useTreasuryRead } from './read'
 import { usePagePath } from './route'
 import { useReceipts } from './transactions'
 import { setWalletAccount, useWalletAccount } from './wallet-account'
@@ -113,6 +116,7 @@ type TreasuryState = {
   error?: string
   failure?: ProgramFailure
   revision: number
+  inbox: ReturnType<typeof useTreasuryRead<WalletInbox>>
   refresh: () => void
   account?: WalletAccount
   /** The connected wallet's address, whichever chain it is on. */
@@ -152,6 +156,7 @@ export function useTreasury() {
 /** The page names the workspace shows in the breadcrumb and the browser tab. */
 const PAGES: Record<string, string> = {
   '': 'Overview',
+  map: 'Treasury Map',
   'for-me': 'For me',
   plan: 'Plan',
   teams: 'Teams',
@@ -193,8 +198,11 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const params = usePageQuery()
   const playground = pathname.startsWith('/treasury/playground')
   const lobby = !fund && !playground
-  const id = fund?.id ?? DEFAULT_PROGRAM
-  const version = fund?.release ?? CURRENT_RELEASE
+  const fromProgram = playground ? params.get('program') : null
+  const fromRelease = playground ? params.get('release') : null
+  const returning = isPositiveInt64(fromProgram) && isRelease(fromRelease)
+  const id = fund?.id ?? (returning ? fromProgram : DEFAULT_PROGRAM)
+  const version = fund?.release ?? (returning ? fromRelease : CURRENT_RELEASE)
   const release = isRelease(version) ? version : CURRENT_RELEASE
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
@@ -202,10 +210,13 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const hasItem = isPositiveInt64(itemId) && (hasDynamicLanes(release) ? isPolicyLane(itemLane) : isLane(itemLane))
   const programKey = `${release}:${id}`
   const [revision, setRevision] = useState(0)
+  const [inboxRevision, setInboxRevision] = useState(0)
+  const viewingInbox = pathname === '/treasury/for-me'
   const poll = useCallback(() => setRevision((current) => current + 1), [])
   const refresh = useCallback(() => {
     readLive()
     poll()
+    setInboxRevision((current) => current + 1)
   }, [poll])
   const {
     data: workspace,
@@ -252,9 +263,15 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     for (const dialog of DIALOGS) dialog.preload().catch(() => {})
     if (!playground) prepareTreasuryRead(directoryQuery(release))
   }), [playground, release])
+  const [inboxReady, setInboxReady] = useState(false)
   useEffect(() => {
-    if (signer && fund) return whenIdle(() => prepareTreasuryRead(inboxQuery(release, signer, id)))
-  }, [signer, fund, release, id])
+    if (fund && signer) return whenIdle(() => setInboxReady(true))
+  }, [fund, signer])
+  const inbox = useTreasuryRead<WalletInbox>(
+    fund && signer && (inboxReady || viewingInbox) ? inboxQuery(release, signer, validId ? id : undefined) : null,
+    inboxRevision,
+    { keepStale: true, remember: true },
+  )
 
   useEffect(() => {
     if (!setupTemplate) return
@@ -322,13 +339,25 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     }
   }, [])
 
+  const failure: ProgramFailure | undefined = !validId
+    ? 'invalid'
+    : program || !error
+      ? undefined
+      : errorStatus === 404 ? 'missing' : errorStatus === 400 ? 'invalid' : 'unavailable'
+
+  // A fund Onyx did not answer for is asked again too, so its page fills in by itself once the node is back.
+  const polls = program?.status === 'active' || program?.status === 'issuance_closed' || failure === 'unavailable'
   useEffect(() => {
-    if (program?.status !== 'active' && program?.status !== 'issuance_closed') return
+    if (!polls) return
+    let ticks = 0
     const interval = window.setInterval(() => {
-      if (!document.hidden) poll()
+      if (document.hidden) return
+      poll()
+      ticks += 1
+      if (viewingInbox || ticks % 4 === 0) setInboxRevision((current) => current + 1)
     }, 15_000)
     return () => window.clearInterval(interval)
-  }, [program?.status, poll])
+  }, [polls, poll, viewingInbox])
 
   // The machine that answers can be a block behind the one that confirmed the transaction, so look again after one.
   useEffect(() => {
@@ -409,8 +438,6 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const create = () => requestAction(createProgram(release))
 
-  // The one step a connected wallet can take next on this program, then the smaller ones beside it. A guest
-  // connects from the sidebar or the top bar, so pages keep their own guest-useful actions instead.
   const programActions: ProgramAction[] = !signer
     ? []
     : [
@@ -430,11 +457,6 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       ...(canFund || policyToConfigure || canAdd ? [{ label: 'New fund', icon: 'plus' as const, onClick: create }] : []),
     ]
 
-  const failure: ProgramFailure | undefined = !validId
-    ? 'invalid'
-    : program || !error
-      ? undefined
-      : errorStatus === 404 ? 'missing' : errorStatus === 400 ? 'invalid' : 'unavailable'
   const context = program && { program, height: workspace.height, address, sponsorRealm, onAction: requestAction, onClose: closeDialog, revision }
   const visibleOverlay = overlay && (!('key' in overlay) || overlay.key === programKey) ? overlay : undefined
   const teams = program ? teamsOf(program, roles) : []
@@ -451,6 +473,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     error,
     failure,
     revision,
+    inbox,
     refresh,
     account,
     address,
@@ -479,7 +502,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const page = section[0] ?? ''
   const teamLane = page === 'teams' && section[1] ? decodeURIComponent(section[1]) : undefined
   const team = teamLane ? teams.find((entry) => entry.lane === teamLane) : undefined
-  const current = (path: string) => (path === '/treasury' ? pathname === '/treasury' : pathname === path)
+  const current = (path: string) => pathname === path
   // Matches the overview heading, so a missing fund does not show "Fund #99" in the tab.
   const programName =
     program?.title || (program ? `Fund #${program.id}` : failure && failure !== 'unavailable' ? 'Fund not found' : validId ? `Fund #${id}` : 'Treasury')
@@ -489,81 +512,77 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     document.title = lobby ? 'Treasury · Earmarked' : playground ? 'Demo · Earmarked' : `${pageName} · ${programName} · Earmarked`
   }, [lobby, pageName, programName, playground])
 
-  const programItems: WorkspaceNavItem[] = [
-    { href: href('/treasury'), label: 'Overview', icon: <Icon name="bank" />, current: current('/treasury'), dock: true },
-    { href: href('/treasury/plan'), label: 'Plan', icon: <Icon name="table" />, current: current('/treasury/plan'), dock: true },
-    { href: href('/treasury/requests'), label: 'Requests', icon: <Icon name="list" />, current: current('/treasury/requests'), dock: true },
-    { href: href('/treasury/teams'), label: 'Teams', icon: <Icon name="users" />, current: current('/treasury/teams'), dock: true },
-    { href: href('/treasury/check'), label: 'Spending check', short: 'Check', icon: <Icon name="fileCheck" />, current: current('/treasury/check') },
-    { href: href('/treasury/transactions'), label: 'Transactions', icon: <Icon name="receipt" />, current: current('/treasury/transactions') },
-    { href: href('/treasury/members'), label: 'Members', icon: <Icon name="shieldKey" />, current: current('/treasury/members') },
-    { href: href('/treasury/settings'), label: 'Settings', icon: <Icon name="settings" />, current: current('/treasury/settings') },
-  ]
-  const sections: WorkspaceNavSection[] = [
-    {
-      id: 'you',
-      items: [{
-        href: href('/treasury/for-me'),
-        label: 'For me',
-        icon: <Icon name="user" />,
-        current: current('/treasury/for-me'),
-        dock: Boolean(signer),
-      }],
+  const demo = returning || (fund && validId && !failure)
+    ? href('/treasury/playground')
+    : '/treasury/playground'
+  const navigation: WorkspaceNavigation = {
+    personal: {
+      href: href('/treasury/for-me'), label: 'For me', icon: <Icon name="inbox" />,
+      current: viewingInbox, dock: Boolean(signer), badge: inbox.error ? undefined : inbox.data?.needsYou?.length,
     },
-    { id: 'program', label: 'Fund', items: programItems },
-    ...playground ? [] : [{
-      id: 'teams',
-      label: 'Teams',
-      items: teams.map(({ lane, kind, title }) => ({
-        href: href(`/treasury/teams/${encodeURIComponent(lane)}`),
-        label: title,
-        icon: <PolicyTile lane={lane} kind={kind} />,
-        current: teamLane === lane,
-      })),
-      empty: program
-        ? <span className="dash-nav-empty">No teams yet</span>
-        : <span className="dash-nav-empty">{failure ? 'No fund loaded' : loading ? 'Reading teams…' : 'Teams load with the fund'}</span>,
-    }],
-  ]
-  const resources: WorkspaceNavItem[] = [
-    // A guest has nothing of their own to open, so the demo takes the dock's last place until a wallet connects.
-    { href: '/treasury/playground', label: 'Demo', icon: <Icon name="play" />, current: playground, dock: !signer },
-    { href: '/ai', label: 'Connect your AI', icon: <Icon name="code" />, external: true },
-    { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
-    { href: DOCS_URL, label: 'Docs', icon: <Icon name="info" />, external: true },
-    { href: '/updates', label: 'Updates', icon: <Icon name="list" />, external: true },
-  ]
+    switcher: playground ? (
+      <ShellCard
+        icon={<Icon name="bank" />}
+        title={returning ? `Back to Fund #${id}` : `Open live Fund #${id}`}
+        subtitle="Onyx testnet"
+        href={href()}
+      />
+    ) : (
+      <ShellCard
+        icon={<Icon name="layers" />}
+        title={programName}
+        subtitle={<span className="mono">{failure ? 'No fund loaded' : `Fund #${id} · Onyx`}</span>}
+        trailing={<Icon name="chevronUpDown" size={16} />}
+        onClick={state.openProgramPicker}
+        aria-haspopup="dialog"
+        aria-label={`Switch fund. Open: ${programName}`}
+      />
+    ),
+    settings: { href: href('/treasury/settings'), label: 'Settings', icon: <Icon name="settings" />, current: current('/treasury/settings') },
+    groups: [
+      [
+        { href: href('/treasury'), label: 'Overview', icon: <Icon name="bank" />, current: current('/treasury'), dock: true },
+        { href: href('/treasury/map'), label: 'Treasury Map', icon: <MapIcon />, current: current('/treasury/map') },
+      ],
+      [
+        { href: href('/treasury/plan'), label: 'Budget plan', short: 'Plan', icon: <Icon name="kanban" />, current: current('/treasury/plan'), dock: true },
+        { href: href('/treasury/check'), label: 'Spending check', icon: <Icon name="fileCheck" />, current: current('/treasury/check') },
+        { href: href('/treasury/requests'), label: 'Requests', icon: <Icon name="list" />, current: current('/treasury/requests'), dock: true },
+        { href: href('/treasury/transactions'), label: 'Transactions', icon: <Icon name="receipt" />, current: current('/treasury/transactions') },
+      ],
+      [
+        {
+          href: href('/treasury/teams'), label: 'Teams', icon: <Icon name="users" />, current: current('/treasury/teams'), dock: true,
+          children: teams.map(({ lane, kind, title }) => ({
+            href: href(`/treasury/teams/${encodeURIComponent(lane)}`), label: title,
+            icon: <Medallion mark={teamMark(lane, kind)} />, current: teamLane === lane,
+          })),
+        },
+        {
+          href: href('/treasury/members'), label: hasEarmarks(release) ? 'Members & donors' : 'Members',
+          icon: <Icon name="shieldKey" />, current: current('/treasury/members'),
+        },
+      ],
+    ],
+    shortcuts: [
+      { href: demo, label: 'Guided demo', short: 'Demo', icon: <Icon name="play" />, badge: '2 min', current: playground, dock: !signer },
+      { href: '/ai', label: 'Connect your AI', icon: <Icon name="code" />, external: true },
+    ],
+    resources: [
+      { href: '/check', label: 'Recorded check', icon: <Icon name="clock" />, external: true },
+      { href: DOCS_URL, label: 'Docs', icon: <Icon name="book" />, external: true },
+      { href: '/updates', label: 'Updates', icon: <Icon name="list" />, external: true },
+    ],
+  }
+  const walletStatus = signer ? 'Connected · Onyx testnet' : address ? 'Switch to Onyx to sign' : 'Connect Adena wallet'
 
   return (
     <TreasuryContext.Provider value={state}>
       {lobby ? children : (
       <WorkspaceShell
-        sections={sections}
-        resources={resources}
+        navigation={navigation}
         homeHref="/treasury"
         homeLabel="Earmarked home: all funds"
-        identity={
-          <ShellCard
-            icon={signer ? <Icon name="wallet" /> : <BrandImage brand="adena" size={20} />}
-            title={address ? <span className="mono">{shortenAddress(address)}</span> : 'Adena wallet'}
-            subtitle={signer ? 'Connected · Onyx testnet' : account ? 'Switch to Onyx to sign' : 'Not connected'}
-            onClick={openWallet}
-            aria-haspopup="dialog"
-            aria-label={address ? `Wallet ${address}` : 'Connect Adena wallet'}
-          />
-        }
-        switcher={
-          playground ? undefined : (
-            <ShellCard
-              icon={<Icon name="layers" />}
-              title={programName}
-              subtitle={<span className="mono">Fund #{id} · Onyx</span>}
-              onClick={() => setOverlay({ type: 'select' })}
-              aria-haspopup="dialog"
-              aria-label={`Switch fund. Open: ${programName}`}
-            />
-          )
-        }
         breadcrumb={playground
           ? [{ label: 'Resources' }, { label: 'Demo' }]
           : page === ''
@@ -610,8 +629,17 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
           )
         })()}
         actions={
-          <button className="nav-wallet" onClick={openWallet} type="button" aria-haspopup="dialog" data-connected={address ? '' : undefined}>
-            <Icon name="wallet" size={16} />
+          <button
+            className="nav-wallet"
+            onClick={openWallet}
+            type="button"
+            aria-haspopup="dialog"
+            data-connected={address ? '' : undefined}
+            aria-label={address ? undefined : walletStatus}
+            aria-description={address ? walletStatus : undefined}
+            title={walletStatus}
+          >
+            <Icon name={address && !signer ? 'alert' : 'wallet'} size={16} />
             <span className={address ? 'mono' : undefined}>{address ? shortenAddress(address) : 'Connect'}</span>
           </button>
         }
@@ -653,7 +681,14 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       </WorkspaceShell>
       )}
       {visibleOverlay?.type === 'select' && (
-        <SelectProgramDialog current={lobby ? '' : id} release={release} address={address} onSelect={selectProgram} onClose={closeDialog} />
+        <SelectProgramDialog
+          current={lobby ? '' : id}
+          release={release}
+          address={address}
+          onSelect={selectProgram}
+          onCreate={openSetup}
+          onClose={closeDialog}
+        />
       )}
       {visibleOverlay?.type === 'setup' && (
         <SetupWizard
@@ -798,7 +833,7 @@ export function ProgramUnavailable() {
           <p>{error ?? 'Onyx is temporarily unavailable. Try again.'} Nothing on chain changes while this page waits.</p>
           <div className="problem-state-actions">
             <button type="button" className="button button-small" disabled={loading} onClick={refresh}>
-              <Icon name="refresh" size={16} /> Retry
+              <Icon name="refresh" size={16} /> {loading ? 'Retrying…' : 'Retry'}
             </button>
             <Link href="/treasury/playground" className="quiet-link fx-arrow">
               Try it in the demo <Icon name="arrow" size={15} />

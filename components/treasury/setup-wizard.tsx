@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Icon, PolicyTile } from '@/components/ui'
+import { Icon } from '@/components/ui'
 import { formatReadableAmount, readableUnit } from '@/lib/assets'
 import {
   ADENA_URL,
@@ -43,9 +43,19 @@ import {
   type WalletAccount,
 } from '@/lib/wallet'
 import { Dialog } from './dialog'
+import { Medallion, teamMark, type CoinMark } from './medallion'
 import { readTreasury, useTreasuryRead } from './read'
 
 type WizardStep = 'template' | 'basics' | 'teams' | 'review' | 'done'
+
+const TEMPLATE_MARKS: Record<SetupTemplateId, CoinMark> = {
+  'hackathon-prize-pool': 'trophy',
+  'hackathon-team': 'crew',
+  'oss-project-budget': 'branch',
+  'gno-grant-program': 'hall',
+  'open-micro-grants': 'open_grants',
+  'sub-dao-ai-agent': 'agent',
+}
 
 const STEP_ORDER: readonly { id: Exclude<WizardStep, 'done'>; label: string }[] = [
   { id: 'template', label: 'Template' },
@@ -576,20 +586,17 @@ export function SetupWizard({
         <div className="wizard-section">
           {heading('What is the fund for?')}
           <div className="wizard-templates" role="group" aria-label="Fund templates">
-            {SETUP_TEMPLATES.map((template) => (
+            {SETUP_TEMPLATES.map((template, index) => (
               <button
                 key={template.id}
                 type="button"
                 className="wizard-template-card"
+                style={{ animationDelay: `${index * 42}ms` }}
                 aria-pressed={selectedTemplate === template.id}
                 onClick={() => applyTemplate(template.id)}
               >
                 <span className="wizard-template-top" aria-hidden>
-                  <span className="wizard-template-tiles">
-                    {template.plan.teams.map((team) => (
-                      <PolicyTile key={team.lane} lane={team.lane} kind={team.kind} />
-                    ))}
-                  </span>
+                  <Medallion mark={TEMPLATE_MARKS[template.id]} />
                   <span className="wizard-template-check">
                     <Icon name="tick" size={14} />
                   </span>
@@ -769,7 +776,7 @@ export function SetupWizard({
             return (
               <section className="wizard-card" key={`${team.kind}-${index}`} aria-label={teamTitle}>
                 <div className="wizard-team-head">
-                  <PolicyTile lane={team.lane || team.kind} kind={team.kind} />
+                  <Medallion mark={teamMark(team.lane, team.kind)} />
                   <div>
                     <h4>{teamTitle}</h4>
                     <p className="wizard-hint">{ruleCopy.ruleSentence}</p>
@@ -1051,7 +1058,7 @@ export function SetupWizard({
               <div className="wizard-kinds" role="group" aria-label="Choose how the new team approves payments">
                 {TEAM_KIND_OPTIONS.map((kind) => (
                   <button key={kind} type="button" className="wizard-kind" onClick={() => addTeam(kind)}>
-                    <PolicyTile lane={TEAM_KIND_COPY[kind].defaultLane} kind={kind} />
+                    <Medallion mark={teamMark(TEAM_KIND_COPY[kind].defaultLane, kind)} />
                     <span>{TEAM_KIND_COPY[kind].label}</span>
                   </button>
                 ))}
@@ -1087,7 +1094,7 @@ export function SetupWizard({
             <ul className="wizard-review-teams">
               {plan.teams.map((team) => (
                 <li key={team.lane}>
-                  <PolicyTile lane={team.lane} kind={team.kind} />
+                  <Medallion mark={teamMark(team.lane, team.kind)} />
                   <div>
                     <strong>{policyInfo(team.lane.trim(), team.kind).title}</strong>
                     <span className="wizard-hint">

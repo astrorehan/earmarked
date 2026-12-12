@@ -51,7 +51,7 @@ function fund(): Workspace {
   }
 }
 
-async function mockFund(page: Page) {
+async function mockFund(page: Page, workspace = fund()) {
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
     switch (query.get('view')) {
@@ -59,7 +59,7 @@ async function mockFund(page: Page) {
         await route.fulfill({ json: roles[query.get('lane') ?? ''] })
         break
       case 'directory':
-        await route.fulfill({ json: { programs: [fund().program], next: null } })
+        await route.fulfill({ json: { programs: [workspace.program], next: null } })
         break
       case 'wallet-programs':
         await route.fulfill({ json: { ids: ['5'], next: null } })
@@ -68,7 +68,7 @@ async function mockFund(page: Page) {
         await route.fulfill({ json: { balance: '10000000' } })
         break
       default:
-        await route.fulfill({ json: fund() })
+        await route.fulfill({ json: workspace })
     }
   })
 }
@@ -95,6 +95,155 @@ async function useWallet(page: Page, address: string) {
   }, address)
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
+
+test('sidebar keeps the demo and fund workflow in view with eight teams at 1280 × 720', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const workspace = fund()
+  workspace.program.title = 'Community development and long-term infrastructure support'
+  workspace.program.policyList = [
+    ...policies,
+    ...['events', 'grants', 'security', 'ops', 'agent'].map((lane) => ({ ...policies[0], lane, registered: false })),
+  ]
+  await mockFund(page, workspace)
+  await page.goto('/treasury?program=5&release=4')
+  const sidebar = page.getByLabel('Primary sidebar')
+  const picker = sidebar.getByRole('button', { name: 'Choose a team' })
+  await expect(picker).toHaveText('8')
+  const list = sidebar.locator('.ws-sidebar-scroll')
+  expect(await list.evaluate((menu) => menu.scrollHeight - menu.clientHeight)).toBe(0)
+  for (const name of ['Treasury Map', 'Budget plan', 'Spending check', 'Requests', 'Transactions', 'Teams', 'Guided demo', 'Connect your AI']) {
+    await expect(sidebar.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  await picker.click()
+  await expect(sidebar.getByRole('group', { name: 'Teams' }).getByRole('link')).toHaveCount(9)
+  await expect(sidebar.getByRole('link', { name: 'Agent' })).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeFocused()
+  await sidebar.getByRole('button', { name: 'Resources' }).click()
+  await expect(sidebar.getByRole('link', { name: 'Recorded check' })).toHaveAttribute('href', '/check')
+  await sidebar.getByRole('button', { name: 'Back to workspace' }).click()
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await picker.click()
+  await sidebar.getByRole('link', { name: 'Travel' }).click()
+  await expect(page).toHaveURL('/treasury/teams/travel?program=5&release=4')
+  await expect(picker).toHaveAttribute('aria-current', 'location')
+  await sidebar.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(sidebar.getByRole('link', { name: 'Teams', exact: true })).toHaveAttribute('aria-current', 'location')
+})
+
+test('guided demo returns guests to the same fund and the switcher offers templates', async ({ page }) => {
+  await mockFund(page)
+  await page.goto('/treasury?program=5&release=4')
+  const sidebar = page.getByLabel('Primary sidebar')
+  await sidebar.getByRole('link', { name: 'Guided demo' }).click()
+  await expect(page.getByRole('heading', { name: 'You’re the treasurer' })).toBeVisible()
+  await sidebar.getByRole('link', { name: 'Back to Fund #5' }).click()
+  await expect(page).toHaveURL('/treasury?program=5&release=4')
+  await sidebar.getByRole('button', { name: /Switch fund/ }).click()
+  await page.getByRole('dialog', { name: 'Switch fund' }).getByRole('button', { name: 'Create a fund' }).click()
+  await expect(page.getByRole('group', { name: 'Fund templates' }).getByRole('button')).toHaveCount(6)
+})
+
+test('For me counts only personal work across funds and clears on wallet change', async ({ page }) => {
+  await stubWallet(page, reviewers[0], true)
+  await mockFund(page)
+  await page.route('**/api/treasury?view=inbox*', async (route) => {
+    const address = new URL(route.request().url()).searchParams.get('address')
+    const entry = { fundId: '3', fundTitle: 'Another fund', href: '/treasury?program=3&release=4', release: '4' }
+    const needsYou = address === reviewers[0] ? [{ ...entry, key: 'review', title: 'Review a milestone', scope: 'you' }] : []
+    const anyone = [{ ...entry, key: 'settle', title: 'Settle a request', scope: 'anyone' }]
+    await route.fulfill({ json: { address, needsYou, anyone, funds: [] } })
+  })
+  await page.goto('/treasury?program=5&release=4')
+  const inbox = page.getByLabel('Primary sidebar').getByRole('link', { name: 'For me', exact: true })
+  await expect(inbox).toHaveAccessibleDescription('1 waiting for you')
+  await inbox.click()
+  await expect(page.getByText('Review a milestone')).toBeVisible()
+  await useWallet(page, clerk)
+  await expect(inbox.locator('.ws-nav-badge')).toHaveCount(0)
+  await expect(page.getByText('Nothing needs your signature.')).toBeVisible()
+})
+
+test('mobile team panel returns focus to the drawer and closes on team navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await mockFund(page)
+  await page.goto('/treasury?program=5&release=4')
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+  const picker = drawer.getByRole('button', { name: 'Choose a team' })
+  await expect(drawer.getByRole('link', { name: 'Connect your AI' })).toBeInViewport({ ratio: 1 })
+  await expect(drawer.getByRole('button', { name: 'Resources' })).toBeInViewport({ ratio: 1 })
+  await picker.click()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeFocused()
+  await picker.click()
+  await drawer.getByRole('link', { name: 'Maintenance' }).click()
+  await expect(drawer).not.toBeVisible()
+  await expect(page).toHaveURL('/treasury/teams/maintenance?program=5&release=4')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('Treasury Map follows a fund, moves coins, and separates roles from actual payouts', async ({ page }) => {
+  await mockFund(page)
+  await page.goto('/treasury?program=5&release=4')
+  await page.getByLabel('Primary sidebar').getByRole('link', { name: 'Treasury Map' }).click()
+  await expect(page).toHaveURL('/treasury/map?program=5&release=4', { timeout: 20_000 })
+  const graph = page.getByRole('group', { name: 'Treasury network' })
+  const panel = page.getByLabel('Map details')
+  const team = graph.getByRole('button', { name: 'Maintenance', exact: true })
+  await expect(graph.locator('[data-kind="wallet"]')).toHaveCount(8)
+  await graph.getByRole('button', { name: /Treasurer/ }).click()
+  await expect(panel).toContainText('Guardian 2')
+  await expect(panel).toContainText('Emergency')
+  const before = (await team.boundingBox())!
+  await page.mouse.move(before.x + 25, before.y + 25)
+  await page.mouse.down()
+  await page.mouse.move(before.x + 65, before.y + 45, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => (await team.boundingBox())!.x - before.x).toBeCloseTo(40, 0)
+  await page.getByLabel('Zoom in').click()
+  await expect(page.getByLabel('Reset map')).toHaveText('125%')
+  await page.getByLabel('Reset map').click()
+  await team.dblclick()
+  await expect(page.getByLabel('Filter by team')).toHaveValue('maintenance')
+  await expect(graph.locator('[data-kind="team"]')).toHaveCount(1)
+  await page.getByLabel('Filter by team').selectOption('')
+  await page.getByRole('button', { name: 'Money flow' }).click()
+  await page.getByLabel('Payment status').selectOption('paid')
+  await expect(panel).toContainText('Travel #1 · 0.30 GNOT')
+  await expect(panel).not.toContainText('Maintenance #1')
+  await page.getByRole('button', { name: 'Governance' }).click()
+  await expect(graph.getByRole('button', { name: /Payee/ })).toHaveCount(0)
+  await page.getByLabel('Fullscreen map').click()
+  await page.getByLabel('Exit fullscreen').click()
+  await page.getByRole('button', { name: 'Network', exact: true }).click()
+  await expect(graph.locator('[data-kind="wallet"]')).toHaveCount(8)
+})
+
+test('Treasury Map moves coins and wires together and respects reduced motion', async ({ page }) => {
+  await mockFund(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/treasury/map?program=5&release=4')
+  const graph = page.getByRole('group', { name: 'Treasury network' })
+  const filter = page.getByLabel('Filter by team')
+  await expect(graph.locator('[data-kind="wallet"]')).toHaveCount(8)
+  const transitions = await graph.evaluateHandle((element) => {
+    const changes = new Set<string>()
+    element.addEventListener('transitionrun', (event) => {
+      if (!(event instanceof TransitionEvent) || !(event.target instanceof Element)) return
+      if (event.target.matches('[data-kind="fund"], [data-wire="team"] path')) changes.add(event.propertyName)
+    })
+    return changes
+  })
+
+  await filter.selectOption('maintenance')
+  await expect.poll(() => transitions.evaluate((changes) => [...changes])).toEqual(expect.arrayContaining(['transform', 'd']))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await filter.selectOption('')
+  await expect(graph.locator('[data-kind="wallet"]')).toHaveCount(8)
+  expect(await graph.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0)
+})
 
 test('members read by person show every role a wallet holds and what payees are owed', async ({ page }) => {
   await mockFund(page)

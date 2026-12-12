@@ -9,9 +9,9 @@ test('a judge can click through the entire Releases 5–6 earmarks storyline wit
     return route.abort()
   })
 
-  // Start on /treasury/playground and open Releases 5–6 from the headline chapter list entry.
-  await page.goto('/treasury/playground')
-  await expect(page.getByRole('heading', { level: 1, name: 'Watch a treasury run' })).toBeVisible()
+  // Start on the shared fund story and open Releases 5–6 from the headline chapter list entry.
+  await page.goto('/treasury/playground?story=core')
+  await expect(page.getByRole('heading', { level: 1, name: 'Advanced walkthrough' })).toBeVisible()
   const editionPicker = page.getByRole('group', { name: 'Choose storyline' })
   const earmarksEdition = editionPicker.getByRole('button', { name: /Releases 5–6 · Earmarks/ })
   await expect(earmarksEdition).toBeVisible()

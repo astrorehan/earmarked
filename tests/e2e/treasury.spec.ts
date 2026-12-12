@@ -393,6 +393,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await sign(page)
 
   await changeWallet(page, wallet.clerk)
+  await page.getByRole('button', { name: 'Choose a team', exact: true }).click()
   await workspaceLink(page, 'Reimbursements').click()
   await page.getByRole('button', { name: 'New expense', exact: true }).click()
   await page.getByLabel('Unused item ID').fill('1')
@@ -436,6 +437,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await sign(page)
 
   await changeWallet(page, wallet.coordinator)
+  await page.getByRole('button', { name: 'Choose a team', exact: true }).click()
   await workspaceLink(page, 'Maintenance').click()
   await page.getByRole('button', { name: 'New milestone', exact: true }).click()
   await page.getByLabel('Unused item ID').fill('1')
@@ -464,6 +466,7 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await page.getByRole('button', { name: /Milestone #1/ }).click()
   await page.getByRole('button', { name: 'Collect payment', exact: true }).click()
   await sign(page)
+  await page.getByRole('button', { name: 'Choose a team', exact: true }).click()
   await workspaceLink(page, 'Reimbursements').click()
   await page.getByRole('button', { name: /Expense #1/ }).click()
   await page.getByRole('button', { name: 'Collect payment', exact: true }).click()

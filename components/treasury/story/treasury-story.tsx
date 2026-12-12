@@ -32,17 +32,22 @@ const PLACEHOLDER_SCENES = [
 export function TreasuryStory({
   onTryYourself,
   initialEdition = 'core',
+  chapter,
 }: {
   onTryYourself: () => void
   initialEdition?: StoryEdition
+  chapter?: string | null
 }) {
   const [edition, setEdition] = useState<StoryEdition>(initialEdition)
   const [coreStory, setCoreStory] = useState<StoryData | null>(null)
   const release5Story = useMemo(() => buildRelease5Story(), [])
-  const [stepIndex, setStepIndex] = useState(0)
-  const [playing, setPlaying] = useState(true)
+  const start = initialEdition === 'release5'
+    ? release5Story.scenes.find((scene) => scene.shortTitle.toLowerCase() === chapter)
+    : undefined
+  const [stepIndex, setStepIndex] = useState(start?.startStep ?? 0)
+  const [playing, setPlaying] = useState(!start)
   const [speed, setSpeed] = useState<1 | 3>(1)
-  const [elapsedMs, setElapsedMs] = useState(0)
+  const [elapsedMs, setElapsedMs] = useState(start?.startMs ?? 0)
   const [fallbackStep] = useState(initialStoryStep)
   // A scene chosen before the core story finished building; it is applied as soon as the story is ready.
   const wantedScene = useRef<number | null>(null)
@@ -583,7 +588,7 @@ export function TreasuryStory({
             <h3>Take the wheel</h3>
           </div>
           <p className="story-rule-note">
-            Switch roles to test your own rules in Free play, or inspect a live fund on Onyx.
+            Switch roles in Free play on a separate fund with three teams, or inspect a live fund on Onyx.
           </p>
           <div className="story-rail-ctas">
             <button type="button" className="button button-small" onClick={onTryYourself}>

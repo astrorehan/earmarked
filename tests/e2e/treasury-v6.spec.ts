@@ -160,6 +160,48 @@ async function useWallet(page: Page, address: string) {
   await expect(page.getByRole('button', { name: shortenAddress(address), exact: true })).toBeVisible()
 }
 
+test('Treasury Map on mobile connects earmarks, checks amounts on Onyx and opens requests', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { workspace, roles, itemDetails } = v6Workspace()
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    if (view === 'donors') {
+      const earmark = query.get('earmark')
+      return route.fulfill({ json: { earmark, next: null, donors: [{ donor: earmark ? outsider : sponsor, contributed: earmark ? '400000' : '600000', redeemed: '0' }] } })
+    }
+    if (view === 'item') return route.fulfill({ json: itemDetails })
+    if (view === 'check') {
+      expect(query.get('lane')).toBe('grants')
+      const amount = query.get('amount')!
+      const allowed = amount === '50000'
+      const result: SpendCheckResult = {
+        amount, allowed, maxAllowed: '250000', bindingConstraint: allowed ? '' : 'item_cap',
+        shortfall: allowed ? '0' : '50000', itemRoom: '250000', periodRoom: '400000', poolRoom: '600000',
+      }
+      return route.fulfill({ json: result })
+    }
+    return route.fulfill({ json: { ...workspace, roles: { grants: roles } } })
+  })
+  await page.goto('/treasury/map?program=6&release=6')
+  const graph = page.getByRole('group', { name: 'Treasury network' })
+  const panel = page.getByLabel('Map details')
+  await graph.getByRole('button', { name: /^Donor/ }).click()
+  await expect(panel).toContainText('Earmarked 0.40 GNOT')
+  await expect(panel.getByRole('link', { name: 'Donor receipt' })).toHaveAttribute('href', `/treasury/members?program=6&release=6&by=donors&donor=${outsider}`)
+  await graph.getByRole('button', { name: 'Grants', exact: true }).click()
+  await panel.getByLabel('Amount in GNOT').fill('0.3')
+  await expect(panel).toContainText('Exceeds the limit per request.')
+  await expect(graph.locator('[data-wire="team"]')).toHaveAttribute('data-focus', 'blocked')
+  await panel.getByLabel('Amount in GNOT').fill('0.05')
+  await expect(panel).toContainText('Onyx · Fits')
+  await expect(graph.locator('[data-wire="team"]')).toHaveAttribute('data-focus', 'allowed')
+  await panel.getByRole('button', { name: /Grants #1/ }).click()
+  await expect(page.getByRole('dialog')).toContainText('Phase 1 scope')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
 test('v6 open_grants team renders committee metadata, lets reviewer partially approve, and lets any user apply', async ({ page }) => {
   await stubWallet(page, reviewer2)
   const { workspace, roles, itemDetails } = v6Workspace()

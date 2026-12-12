@@ -28,6 +28,25 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'treasury-map-and-guided-demo',
+    version: 'App update',
+    title: 'Explore the Treasury Map and try a five-step guided demo',
+    dateLabel: '12 December 2026',
+    updatedIso: '2026-12-12T05:00:00Z',
+    blocks: 'Web app · Release 6 contracts unchanged',
+    summary:
+      'Trace how money moves through a fund, see who can approve a request, or practice with a sample donation at your own pace.',
+    bullets: [
+      'Open Treasury Map from Overview. Select a team to check a payment without signing. Money flow shows contributions, unpaid requests and payouts. Governance shows who can act.',
+      'Use the arrow beside Teams to jump to a team. Click the fund name to switch funds or start from a template. For me counts actions waiting for your wallet.',
+      'In Guided demo, predict whether Maintenance can use a donation, try a different amount and see what the donor gets back. Advanced keeps the full walkthrough, and Free play lets you switch roles on a separate fund.',
+    ],
+    links: [
+      { label: 'Explore Fund #3 on the map', href: '/treasury/map?program=3&release=6' },
+      { label: 'Try the guided demo', href: '/treasury/playground' },
+    ],
+  },
+  {
     slug: 'faster-app',
     version: 'App update',
     title: 'Faster pages, and funds that stay readable when Onyx is down',

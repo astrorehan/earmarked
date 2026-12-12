@@ -6,12 +6,12 @@ import { BrandImage, Icon, PolicyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { createProgram } from '@/lib/actions'
 import { CURRENT_RELEASE, hasEarmarks, shortenAddress, STATUS_LABELS } from '@/lib/budget'
-import type { InboxItem, WalletInbox } from '@/lib/inbox'
-import { inboxQuery, itemQuery } from '@/lib/treasury-queries'
+import type { InboxItem } from '@/lib/inbox'
+import { itemQuery } from '@/lib/treasury-queries'
 import { programAttention, rolesOf } from '../attention'
 import { DonorReceiptPanel } from '../earmarks'
 import { PersonalFeedPanel } from '../follow-dialog'
-import { prepareOnIntent, useTreasuryRead } from '../read'
+import { prepareOnIntent } from '../read'
 import { EmptyState, Skeleton } from '../states'
 import { ProgramUnavailable, useTreasury, workspacePath } from '../workspace'
 import { AttentionList, PanelHeading, ProgramActions } from './common'
@@ -93,12 +93,7 @@ function InboxItemList({
 }
 
 export function ForMePage() {
-  const { program, workspace, teams, roles, signer, account, openWallet, openFollow, release, id, failure, revision, refresh, requestAction } = useTreasury()
-  const inbox = useTreasuryRead<WalletInbox>(
-    signer ? inboxQuery(release, signer, id) : null,
-    revision,
-    { keepStale: true, remember: true },
-  )
+  const { program, workspace, teams, roles, signer, account, openWallet, openFollow, release, id, failure, inbox, revision, refresh, requestAction } = useTreasury()
   if (!signer) {
     const waiting = workspace ? programAttention(workspace, teams, roles) : []
     return (

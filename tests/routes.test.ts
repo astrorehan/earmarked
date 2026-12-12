@@ -44,6 +44,7 @@ test('a fund link is served from the page stored for that fund', async () => {
   const pages: Record<string, string> = {
     '/treasury?program=3&release=6': '/fund/6/3',
     '/treasury?release=4&program=12': '/fund/4/12',
+    '/treasury/map?program=3&release=6': '/fund/6/3/map',
     '/treasury/requests?program=3&release=6&lane=maintenance&item=1': '/fund/6/3/requests',
     '/treasury/teams/open-grants?program=4&release=6': '/fund/6/4/teams/open-grants',
     '/treasury/check?program=3&release=6&amount=200000&checkLane=maintenance': '/fund/6/3/check',
@@ -53,6 +54,7 @@ test('a fund link is served from the page stored for that fund', async () => {
     '/treasury?release=4': `/fund/4/${DEFAULT_PROGRAM}`,
     // A page about a fund, or a link to a request, means the default fund when it names none.
     '/treasury/plan': `${fallback}/plan`,
+    '/treasury/map': `${fallback}/map`,
     '/treasury/teams/maintenance': `${fallback}/teams/maintenance`,
     '/treasury?lane=maintenance&item=2': fallback,
   }

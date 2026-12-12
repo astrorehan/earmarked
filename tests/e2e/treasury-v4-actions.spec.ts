@@ -59,6 +59,7 @@ function workspaceLink(page: Page, name: string) {
 }
 
 async function openTeamPolicy(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Choose a team', exact: true }).click()
   await workspaceLink(page, title).click()
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
   await page.getByRole('button', { name: 'Team rules' }).click()
@@ -583,6 +584,7 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
   await sign()
 
   await useWallet(page, clerk)
+  await page.getByRole('button', { name: 'Choose a team', exact: true }).click()
   await workspaceLink(page, 'Travel').click()
   await page.getByRole('button', { name: 'New expense' }).click()
   await dialog.getByLabel('Payee address').fill(payee)

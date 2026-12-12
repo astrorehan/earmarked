@@ -101,8 +101,10 @@ A new team rule does not require redeploying the treasury. `stipends/v6` (`gno.l
 
 ## The judge path: two minutes, no wallet
 
-The playground tells the earmark story with a cast. It is a browser model of the contracts, so you can watch every
-rule without a wallet. The next section shows the same rules on the real chain.
+The judge link opens **Advanced**. For a shorter, self-paced introduction, try the
+[five-step guided demo](https://earmarked.space/treasury/playground). Predict whether Maintenance can spend
+0.70 GNOT, adjust the amount, approve a hosting bill and see what Nora gets back. Both demos use the browser
+model of the contracts. The next section shows the same rules on the real chain.
 
 | Do this | What you should see |
 |---|---|

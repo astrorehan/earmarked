@@ -284,10 +284,10 @@ export function Release5Stage({
             </div>
             <div className="story-vault-figures">
               <span className="story-vault-main">
-                <CoinAmount value={String(aggregate.available)} />
+                <CoinAmount value={String(aggregate.funded - aggregate.paid)} />
               </span>
               <span className="story-vault-sub">
-                free of {formatGnot(String(aggregate.funded))} funded
+                in fund · {formatGnot(String(aggregate.funded))} funded
               </span>
             </div>
           </div>
@@ -367,7 +367,7 @@ export function Release5Stage({
                 <span className="r5-bucket-tag">Floor {shortGnot(state.reserveFloor)}</span>
               </div>
               <div className="r5-bucket-nums">
-                <span>Free <strong>{shortGnot(generalLedger.available)}</strong></span>
+                <span>Free <strong>{shortGnot(generalFree)}</strong></span>
                 <span>Waiting <strong>{shortGnot(generalLedger.reserved)}</strong></span>
                 <span>{state.status === 'closed' ? 'Pool' : 'Ready'} <strong>{shortGnot(generalLedger.claimable)}</strong></span>
                 <span>Paid <strong>{shortGnot(generalLedger.paid)}</strong></span>

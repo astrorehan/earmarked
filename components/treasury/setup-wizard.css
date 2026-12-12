@@ -126,10 +126,15 @@
   color: inherit;
   text-align: left;
   box-shadow: var(--wizard-raised);
+  animation: wizard-card-in 360ms var(--ease) backwards;
   transition:
     background-color 220ms var(--ease),
     transform 240ms cubic-bezier(0.22, 1.28, 0.36, 1),
     box-shadow 220ms var(--ease);
+}
+
+@keyframes wizard-card-in {
+  from { opacity: 0; translate: 0 12px; }
 }
 
 .wizard-template-card:hover {
@@ -154,21 +159,26 @@
   margin-bottom: 0.8rem;
 }
 
-.wizard-template-tiles {
-  display: flex;
-  gap: 0.3rem;
+.setup-wizard-dialog .medallion {
+  --coin-size: 2rem;
 }
 
-.wizard-template-tiles .candy-tile {
+.wizard-template-top .medallion {
+  --coin-size: 2.75rem;
   transition: transform 320ms var(--wizard-spring);
 }
 
-.wizard-template-card:hover .candy-tile {
-  transform: scale(1.06) rotate(-4deg);
+.wizard-template-card:hover .medallion {
+  transform: scale(1.08) rotate(-5deg);
 }
 
-.wizard-template-card:hover .candy-tile + .candy-tile {
-  transform: scale(1.06) rotate(4deg);
+.wizard-template-card[aria-pressed='true'] .medallion {
+  animation: wizard-coin-pick 540ms var(--ease);
+}
+
+@keyframes wizard-coin-pick {
+  30% { translate: 0 -5px; rotate: 12deg; }
+  65% { translate: 0 1px; rotate: -4deg; }
 }
 
 .wizard-template-check {
@@ -652,7 +662,7 @@
   .wizard-kinds {
     animation: none;
   }
-  .setup-wizard-dialog :is(button, svg, .candy-tile, .wizard-template-check),
+  .setup-wizard-dialog :is(button, svg, .medallion, .wizard-template-check),
   .wizard-step-btn::after {
     transition: none;
   }

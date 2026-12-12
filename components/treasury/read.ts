@@ -203,9 +203,9 @@ function useTreasuryRequest<T>(
   }, [query, revision, read, keepStale, remember])
 
   const loading = query !== null && match?.revision !== revision
-  // A stale answer keeps its error through the next re-read, so a page that polls an unreachable Onyx keeps saying
-  // so instead of hiding the notice for every request in flight.
-  const showError = !loading || (keepStale && match?.data !== undefined)
+  // The error stays through the next re-read, so a page that polls an unreachable Onyx keeps saying so instead of
+  // hiding the notice for every request in flight.
+  const showError = !loading || keepStale
   return {
     data: match ? match.data : known,
     error: showError ? match?.error : undefined,
