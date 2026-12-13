@@ -1,7 +1,6 @@
 'use client'
 
-// The closing panel. When it scrolls into view the Earmarked mark rises out of the green horizon, folds its page
-// corner down and lights its lane, and a short green light keeps running around the panel's border.
+// The E rises out of the green horizon and lights its middle bar as the panel comes into view.
 import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
@@ -53,7 +52,7 @@ export function FinalCta() {
       <div ref={ref} className="final-cta-frame" data-reveal={reveal} data-live={live || undefined}>
         <div className="final-cta dark-surface">
           <div className="final-cta-watermark" aria-hidden>
-            <EarmarkedMark tone="ghost" size={496} sheen />
+            <EarmarkedMark size={496} />
           </div>
           <div className="final-cta-horizon" aria-hidden />
           <div className="final-cta-meteors" aria-hidden>

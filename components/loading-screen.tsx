@@ -8,9 +8,7 @@ export function LoadingScreen({ label }: { label: string }) {
   return (
     <div className="loading-screen" role="status" aria-live="polite">
       <div className="loading-screen-inner">
-        <div className="loading-mark-wrap" aria-hidden>
-          <EarmarkedMark size={64} className="loading-mark" sheen />
-        </div>
+        <EarmarkedMark size={64} className="loading-mark" />
         <div className="loading-bar" aria-hidden>
           <span className="loading-bar-fill" />
         </div>

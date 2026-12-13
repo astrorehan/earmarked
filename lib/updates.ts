@@ -28,6 +28,20 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'earmarked-logo',
+    version: 'App update',
+    title: 'A simpler Earmarked logo',
+    dateLabel: '13 December 2026',
+    updatedIso: '2026-12-13T10:10:00Z',
+    blocks: 'Web app · Release 6 contracts unchanged',
+    summary: 'The E now stands on its own throughout the app and in your browser tab.',
+    bullets: [
+      'Removing the folded page gives the E and its detached middle bar more room at small sizes.',
+      'The logo appears in emerald on light surfaces and mint on dark ones.',
+    ],
+    links: [{ label: 'View the icon', href: '/brand/earmarked.svg' }],
+  },
+  {
     slug: 'treasury-map-and-guided-demo',
     version: 'App update',
     title: 'Explore the Treasury Map and try a five-step guided demo',
