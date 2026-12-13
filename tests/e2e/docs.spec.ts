@@ -14,8 +14,11 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await expect(page).toHaveTitle(/^Docs · Earmarked/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('One fund. Every spend earmarked.')
   await hydrated(page)
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Docs', exact: true }))
-    .toHaveAttribute('aria-current', 'page')
+  const header = page.locator('header.docs-header')
+  await expect(header.getByRole('link', { name: 'Earmarked home' })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Search the docs' })).toBeVisible()
+  await expect(header.getByRole('link', { name: /Open the app/ })).toHaveAttribute('href', '/treasury')
+  await expect(header.getByRole('link', { name: 'Earmarked on GitHub' })).toBeVisible()
 
   const explorer = page.getByRole('region', { name: 'Request explorer' })
   const tabs = explorer.getByRole('tab')
