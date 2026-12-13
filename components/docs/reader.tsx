@@ -227,6 +227,13 @@ export function Reader({ site = '' }: { site?: string }) {
     nav.scrollTo({ top: nav.scrollTop + item.top - box.top - box.height / 3, behavior: still ? 'auto' : 'smooth' })
   }, [active])
 
+  // Clear the sidebar filter when the header search jumps to a section that is currently filtered out.
+  useEffect(() => {
+    const clear = () => setQuery('')
+    window.addEventListener('earmarked:docs-clear-filter', clear)
+    return () => window.removeEventListener('earmarked:docs-clear-filter', clear)
+  }, [])
+
   // "/" jumps to the search box from anywhere on the page.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

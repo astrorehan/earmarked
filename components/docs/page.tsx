@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { Footer } from '@/components/footer'
-import { Header } from '@/components/header'
 import { Icon } from '@/components/ui'
 import { Blueprint } from './blueprint'
+import { DocsHeader } from './header'
 import { LedgerAnatomy } from './ledger-anatomy'
 import { Reader } from './reader'
 import { RequestExplorer } from './request-explorer'
@@ -12,7 +12,7 @@ import { Contents, StoryLine, TryIt } from './sections'
 export function DocsPage({ site = '' }: { site?: string }) {
   return (
     <>
-      <Header site={site} />
+      <DocsHeader site={site} />
       <main id="main" className="docs-page">
         <div className="docs wrap">
           <div className="docs-top">

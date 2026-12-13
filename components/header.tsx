@@ -66,6 +66,12 @@ export function Header({
         >
           Spending check
         </NavLink>
+        <NavLink site={site} path="/#guarantees" className="nav-link nav-optional nav-wide-only">
+          Guarantees
+        </NavLink>
+        <NavLink site={site} path="/#faq" className="nav-link nav-optional nav-wide-only">
+          FAQ
+        </NavLink>
         {site ? (
           <Link className="nav-link nav-optional" href="/" aria-current="page">
             Docs
@@ -75,12 +81,6 @@ export function Header({
             Docs
           </a>
         )}
-        <NavLink site={site} path="/#guarantees" className="nav-link nav-optional nav-wide-only">
-          Guarantees
-        </NavLink>
-        <NavLink site={site} path="/#faq" className="nav-link nav-optional nav-wide-only">
-          FAQ
-        </NavLink>
         <div className="nav-tools">
           <span className="nav-divider" aria-hidden />
           <button
