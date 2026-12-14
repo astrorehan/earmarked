@@ -32,7 +32,7 @@ Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tave
 | **Connect your AI** (Claude, ChatGPT, Gemini, Cursor, VS Code, Claude Code) | https://earmarked.space/ai · MCP endpoint `https://earmarked.space/api/mcp` |
 | **Documentation website** | https://docs.earmarked.space |
 | **Guide for judges** | [JUDGE.md](JUDGE.md) |
-| **Demo video** | [`public/demo/earmarked.webm`](public/demo/earmarked.webm) (1:44, recorded on releases 2 and 4) |
+| **Demo video** | [One Treasury, Different Spending Rules](https://youtu.be/ngIifWu1V_g) (YouTube) |
 | **On-chain record** | [`docs/ONYX.md`](docs/ONYX.md): every deployment and transaction, with hashes |
 | **Main realm path** | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6` |
 
