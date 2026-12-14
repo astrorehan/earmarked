@@ -1749,3 +1749,12 @@ button.request-team:hover {
     white-space: normal;
   }
 }
+
+/* Notices above a page (receipt, stale, community) sit in the page column, not edge to edge. */
+.ws-main > .receipt,
+.ws-main > .receipt-list,
+.ws-main > .workspace-stale,
+.ws-main > .workspace-community {
+  width: min(calc(100% - 2 * var(--ws-gutter)), calc(var(--ws-page) - 2 * var(--ws-gutter)));
+  margin-inline: auto;
+}
