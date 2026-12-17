@@ -13,6 +13,7 @@ import {
   formatAmount,
   formatGnot,
   isExitWindowOpen,
+  isMainnet,
   parseGnotToUgnot,
   isNonNegativeInt64,
   isOfficialFund,
@@ -471,7 +472,9 @@ function SingleCallActionDialog({
   onComplete: (receipt: Receipt) => void
   onClose: () => void
 }) {
-  const chain = networkOf(release)
+  const actionRelease = action.fundContext?.program.release ?? action.tokenFunding?.release ?? release
+  const chain = networkOf(actionRelease)
+  const mainnet = isMainnet(actionRelease)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [command, setCommand] = useState('')
@@ -484,6 +487,7 @@ function SingleCallActionDialog({
   const commandDetails = useRef<HTMLDetailsElement>(null)
   const fieldId = useId()
   const fields = action.fields ?? []
+  const singleGnotAmount = fields.length === 1 && fields[0].unit === 'ugnot'
   const isCreateFund = isCreateFundAction(action)
   const activeFundPreset = isCreateFund ? FUND_PRESETS.find((preset) => preset.id === selectedPresetId) : undefined
   const advanced = fields.filter((field) => field.kind === 'realm')
@@ -691,6 +695,9 @@ function SingleCallActionDialog({
           autoComplete="off"
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
+        {mainnet && gnot && field.name === 'amount' && (singleGnotAmount || action.fundContext) && (
+          <small className="muted">This sends real GNOT on {chain.name}.</small>
+        )}
         {field.hint && <small className="muted">{field.hint}</small>}
         {field.kind === 'text' && !field.hint && <small className="muted">Optional · {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
         {field.kind === 'text' && field.hint && <small className="muted">Up to {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
@@ -827,7 +834,9 @@ function SingleCallActionDialog({
           >
             {action.title === 'Create a fund'
               ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample settings' : 'Fill sample budgets and timing'
-              : fields.length === 1 && fields[0].unit === 'ugnot' ? 'Use 1 test GNOT' : 'Fill sample amounts'}
+              : singleGnotAmount
+                ? mainnet ? 'Enter 1 GNOT' : 'Use 1 test GNOT'
+                : 'Fill sample amounts'}
           </button>
         )}
         {action.presets?.length ? (
