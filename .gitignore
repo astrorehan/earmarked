@@ -10,3 +10,6 @@ hackathon/
 ai-handoff/
 .env*
 
+
+# Python bytecode from the deploy scripts
+__pycache__/

@@ -5,10 +5,12 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const { values: { onyx, rpc } } = parseArgs({
+const { values: { onyx, rpc, mainnet, "mainnet-rpc": mainnetRpc } } = parseArgs({
   options: {
     onyx: { type: "boolean", default: false },
     rpc: { type: "string", default: "https://rpc.onyx.testnets.gno.land" },
+    mainnet: { type: "boolean", default: false },
+    "mainnet-rpc": { type: "string", default: "https://rpc.gno.land:443" },
   },
 });
 
@@ -16,6 +18,9 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const v3Commit = "689b283921a6b97e5ecd91707ed7fa0cb568e794";
 const v4Commit = "7e8e96a4e430602140463dcac8311dc4d2efa899";
 const v5Commit = "10b6968f163b8ab71c4b3b2bb07610c9202da6fe";
+// The last commit whose budget/presentation.gno is the one release 6 runs on Onyx. Mainnet refused that file (a
+// parameter named after the cap builtin), so the checkout now holds the renamed one that mainnet runs.
+const v6Commit = "6bc045a30dbf227702e5efdd6c0e7dd6a54056ea";
 const legacyNamespace = "g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget";
 const earmarkedNamespace = "g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked";
 const onyxTimeoutMs = 15_000;
@@ -85,13 +90,23 @@ const v6Manifest = [
   ["examples/dao_sponsor/dao_sponsor.gno", "caec4ad6948bdb5e2752ab363f92d55fb4e95f1c23d9c960f0ec2078a78ee563"],
 ];
 
+// Release 6 on Gno.land mainnet (docs/evidence/mainnet.json): the same realms as on Onyx, deployed from this checkout,
+// and budget/v4 as it went live on its third upload, at block 2,328,977, with the cap parameter renamed to limit.
+// The example realms were not deployed there.
+const mainnetManifest = [
+  ...v6Manifest.filter(([relativePath]) => relativePath.startsWith("contracts/") && relativePath !== "contracts/budget/presentation.gno"),
+  ["contracts/budget/presentation.gno", "5c842a8f0a9191bb331e1507205a7ee023a39d3c4dffbd93cb2959d7641753f9"],
+];
+
 // Release 4 deployed its example realms as custom_policy/v1 and dao_sponsor/v1 on Onyx.
 const releases = [
   { name: "v3", commit: v3Commit, manifest: v3Manifest, namespace: legacyNamespace, budgetVersion: "v2", realmVersion: "v3", exampleVersion: "v1" },
   { name: "v4", commit: v4Commit, manifest: v4Manifest, namespace: legacyNamespace, budgetVersion: "v3", realmVersion: "v4", exampleVersion: "v1" },
   { name: "v5", commit: v5Commit, manifest: v5Manifest, namespace: earmarkedNamespace, budgetVersion: "v4", realmVersion: "v5", exampleVersion: "v5" },
-  { name: "v6", commit: null, manifest: v6Manifest, namespace: earmarkedNamespace, budgetVersion: "v4", realmVersion: "v6", exampleVersion: "v6" },
+  { name: "v6", commit: v6Commit, manifest: v6Manifest, namespace: earmarkedNamespace, budgetVersion: "v4", realmVersion: "v6", exampleVersion: "v6" },
 ];
+
+const mainnetRelease = { name: "mainnet", commit: null, manifest: mainnetManifest, namespace: earmarkedNamespace, budgetVersion: "v4", realmVersion: "v6", exampleVersion: "v6" };
 
 function sha256Lf(contents) {
   const normalized = contents.toString("utf8").replace(/\r\n?/g, "\n");
@@ -211,17 +226,17 @@ function verifySnapshot(commit, manifest) {
   );
 }
 
-async function verifyOnyx(rpcUrl) {
+async function verifyChain(chain, rpcUrl, chainReleases) {
   let height;
   try {
     height = await fetchChainHeight(rpcUrl);
   } catch (error) {
-    console.error(`onyx: unable to query ${rpcUrl} — ${error.message}`);
+    console.error(`${chain}: unable to query ${rpcUrl} — ${error.message}`);
     return 1;
   }
 
   let failures = 0;
-  for (const release of releases) {
+  for (const release of chainReleases) {
     const entries = release.manifest.filter(([relativePath]) => basename(relativePath) !== "gnomod.toml");
     const checks = await mapWithConcurrency(entries, onyxConcurrency, async ([relativePath, expected]) => {
       const chainPath = onChainFilePath(release, relativePath);
@@ -237,10 +252,10 @@ async function verifyOnyx(rpcUrl) {
     let releaseFailures = 0;
     for (const check of checks) {
       if (check.error) {
-        console.error(`${release.name} onyx: ${check.relativePath} (${check.chainPath}) — ${check.error.message}`);
+        console.error(`${release.name} ${chain}: ${check.relativePath} (${check.chainPath}) — ${check.error.message}`);
         releaseFailures += 1;
       } else if (check.actual !== check.expected) {
-        console.error(`${release.name} onyx: ${check.relativePath} (${check.chainPath})`);
+        console.error(`${release.name} ${chain}: ${check.relativePath} (${check.chainPath})`);
         console.error(`  expected ${check.expected}`);
         console.error(`  received ${check.actual}`);
         releaseFailures += 1;
@@ -248,7 +263,7 @@ async function verifyOnyx(rpcUrl) {
     }
 
     const matched = checks.length - releaseFailures;
-    const summary = `${release.name}: ${matched}/${checks.length} files match vm/qfile on Onyx at height ${height}`;
+    const summary = `${release.name}: ${matched}/${checks.length} files match vm/qfile on ${chain} at height ${height}`;
     if (releaseFailures > 0) {
       console.error(summary);
     } else {
@@ -260,19 +275,24 @@ async function verifyOnyx(rpcUrl) {
   return failures;
 }
 
+// Every release 6 file except budget/presentation.gno is the same in the checkout and on Onyx.
+const v6Unchanged = v6Manifest.filter(([relativePath]) => relativePath !== "contracts/budget/presentation.gno");
 const offlineFailures = verifySnapshot(v3Commit, v3Manifest) + verifySnapshot(v4Commit, v4Manifest) +
-  verifySnapshot(v5Commit, v5Manifest) +
-  verifyManifest("v6 checkout", v6Manifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
+  verifySnapshot(v5Commit, v5Manifest) + verifySnapshot(v6Commit, v6Manifest) +
+  verifyManifest("v6 checkout", v6Unchanged, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath))) +
+  verifyManifest("mainnet checkout", mainnetManifest, (relativePath) => readFileSync(resolve(repositoryRoot, relativePath)));
 
 if (offlineFailures === 0) {
   console.log(`Verified ${v3Manifest.length} v3 files from ${v3Commit}.`);
   console.log(`Verified ${v4Manifest.length} v4 files from ${v4Commit}.`);
   console.log(`Verified ${v5Manifest.length} v5 files from ${v5Commit}.`);
-  console.log(`Verified ${v6Manifest.length} v6 files in the current checkout against the Onyx deployment.`);
+  console.log(`Verified ${v6Manifest.length} v6 files from ${v6Commit} against the Onyx deployment.`);
+  console.log(`Verified ${mainnetManifest.length} files in the current checkout against the Gno.land mainnet deployment.`);
 }
 
-const onyxFailures = onyx ? await verifyOnyx(rpc) : 0;
-const failures = offlineFailures + onyxFailures;
+const onyxFailures = onyx ? await verifyChain("Onyx", rpc, releases) : 0;
+const mainnetFailures = mainnet ? await verifyChain("Gno.land mainnet", mainnetRpc, [mainnetRelease]) : 0;
+const failures = offlineFailures + onyxFailures + mainnetFailures;
 
 if (failures > 0) {
   console.error(`${failures} release hash check${failures === 1 ? "" : "s"} failed.`);

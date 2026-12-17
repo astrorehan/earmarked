@@ -208,6 +208,7 @@ class Release6Runner(r5.ShowcaseRunner):
     """The release 5 showcase runner, extended with deposit addresses, open grants and a session key."""
 
     session_agent = False
+    fund1_title = FUND1_TITLE
 
     # --- small building blocks ---------------------------------------------------------
 
@@ -311,7 +312,7 @@ class Release6Runner(r5.ShowcaseRunner):
         # Fund #1 is release 5's settled story. A plain bank send joins it right before
         # issuance closes and goes home right after the close is final.
         if step_id == "program_a.create":
-            kwargs["call_args"] = [FUND1_TITLE, *kwargs["call_args"][1:]]
+            kwargs["call_args"] = [self.fund1_title, *kwargs["call_args"][1:]]
         if step_id == "program_a.close_issuance":
             self.run_fund1_deposit_in()
         entry = super().run_tx(step_id=step_id, **kwargs)
@@ -321,7 +322,7 @@ class Release6Runner(r5.ShowcaseRunner):
 
     def run_program_a(self) -> int:
         program_id = super().run_program_a()
-        self.evidence.data["programs"]["program_a"]["title"] = FUND1_TITLE
+        self.evidence.data["programs"]["program_a"]["title"] = self.fund1_title
         self.evidence.save()
         return program_id
 
@@ -692,7 +693,7 @@ class Release6Runner(r5.ShowcaseRunner):
             role="sponsor", call_args=[title, "", "0", "1000", "5000", "500", "0"],
         )
         pid = self.resolve_program_id(tag, create, dry_default=5)
-        if not self.client.dry_run and pid <= 4:
+        if not self.client.dry_run and pid <= 4 and self.client.chain_id == r5.DEFAULT_CHAIN_ID:
             raise OnyxError(f"Refusing to run GovDAO return proof on existing Fund #{pid}; expected a new fund (> 4)")
         self.evidence.data["programs"][tag] = {
             **self.evidence.data["programs"].get(tag, {}),
@@ -890,14 +891,16 @@ class Release6Runner(r5.ShowcaseRunner):
 
     def govdao_return_urls(self, pid: int, lane: str) -> dict[str, str]:
         g = self.client.gnoweb
-        return {
+        urls = {
             "program": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}"),
             "earmark": r5.gnoweb_url(g, self.paths["treasury"], f"{pid}/earmark/{lane}"),
             "expense_1": r5.gnoweb_url(g, self.paths["reimbursements"], f"{pid}/{lane}/1"),
             "deposit_govdao": r5.gnoweb_url(g, self.paths["deposit"], f"{pid}/{lane}/{GOVDAO_TREASURY_ADDR}"),
-            "govdao_treasury_onyx": r5.gnoweb_url(g, GOVDAO_TREASURY_PKG, ""),
-            "govdao_treasury_mainnet": GOVDAO_MAINNET_GNOWEB,
         }
+        if self.client.chain_id == r5.DEFAULT_CHAIN_ID:
+            urls["govdao_treasury_onyx"] = r5.gnoweb_url(g, GOVDAO_TREASURY_PKG, "")
+        urls["govdao_treasury_mainnet"] = GOVDAO_MAINNET_GNOWEB
+        return urls
 
     # --- Fund #6: Contributor Stipends (recurring payments) ----------------------------
 
@@ -907,7 +910,7 @@ class Release6Runner(r5.ShowcaseRunner):
         Nothing is paid here: every installment is left for visitors to run with PayDue.
         """
         pid = self.program_id("stipends_showcase", 6)
-        if pid != 6 and not self.client.dry_run:
+        if pid != 6 and not self.client.dry_run and self.client.chain_id == r5.DEFAULT_CHAIN_ID:
             raise OnyxError(f"Expected the stipends showcase to be Fund #6, found Fund #{pid}")
         sid = str(pid)
         propose_tx = self.run_tx(
@@ -980,7 +983,7 @@ class Release6Runner(r5.ShowcaseRunner):
             role="sponsor", call_args=[title, "", str(STIPENDS_RESERVE_FLOOR), *schedule, "10"],
         )
         pid = self.resolve_program_id(tag, create, dry_default=6)
-        if not self.client.dry_run and pid <= 5:
+        if not self.client.dry_run and pid <= 5 and self.client.chain_id == r5.DEFAULT_CHAIN_ID:
             raise OnyxError(f"Refusing to run stipends showcase on existing Fund #{pid}; expected a new fund (> 5)")
         self.evidence.data["programs"][tag] = {
             **self.evidence.data["programs"].get(tag, {}),
@@ -1244,6 +1247,28 @@ def cmd_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
     return r5.cmd_showcase(client, args)
 
 
+def cmd_settled_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
+    """Only the settled story (Fund #1 on Onyx), without the short-hold copy `showcase` also runs.
+
+    On mainnet the live judge fund comes from `live-showcase`, so a second live copy would only lock storage.
+    """
+    paths = r5.load_package_paths(include_examples=False)
+    require_live(client, paths, SHOWCASE_PACKAGES)
+    evidence = init_evidence(client, Path(args.evidence))
+    addrs = showcase_addresses(client)
+    evidence.data["accounts"] = {spec.role: {"key": spec.key, "address": addrs[spec.role]} for spec in SHOWCASE_ACCOUNTS}
+    evidence.save()
+    Release6Runner.fund1_title = args.title
+    runner = Release6Runner(client, evidence, paths, addrs)
+    pid = runner.run_program_a()
+    evidence.data.setdefault("urls", {})["program_a"] = runner.build_urls(pid, pid)["program_a"]
+    evidence.save()
+    print(f"\n[program_a] Fund #{pid}")
+    for key, url in evidence.data["urls"]["program_a"].items():
+        print(f"  {key:<38} {url}")
+    return 0
+
+
 def cmd_live_showcase(client: r5.OnyxClient, args: argparse.Namespace) -> int:
     paths = r5.load_package_paths(include_examples=False)
     require_live(client, paths, SHOWCASE_PACKAGES)
@@ -1381,6 +1406,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_acc.add_argument("--default-gnot", type=float, default=5.0)
     p_acc.add_argument("--high-gnot", type=float, default=10.0)
     p_acc.add_argument("--skip-fund", action="store_true")
+    p_acc.add_argument("--target", action="append", metavar="ROLE=GNOT",
+                       help="Top this role up to exactly this much instead of the defaults (repeatable); "
+                            "on mainnet each role gets what its own transactions cost, measured on Onyx")
 
     p_dep = sub.add_parser("deploy", parents=[sub_common], help="Deploy the v6 packages in dependency order and wait for GPAS live")
     p_dep.add_argument("--skip-examples", action="store_true")
@@ -1392,6 +1420,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.add_argument("--activation-timeout", type=int, default=2700)
 
     sub.add_parser("showcase", parents=[sub_common], help="Fund #1 (settled, with a deposit address) and Fund #2 (live)")
+
+    p_settled = sub.add_parser("settled-showcase", parents=[sub_common], help="Only the settled story, without the short-hold copy")
+    p_settled.add_argument("--title", default=FUND1_TITLE)
 
     p_live = sub.add_parser("live-showcase", parents=[sub_common], help="Fund #3: the live judge fund, with a session-key agent proposal")
     p_live.add_argument("--tag", default="program_c")
@@ -1444,12 +1475,23 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "accounts" and getattr(args, "target", None):
+        targets: dict[str, float] = {}
+        for item in args.target:
+            role, _, amount = item.partition("=")
+            if role not in {spec.role for spec in SHOWCASE_ACCOUNTS} or not amount:
+                parser.error(f"--target {item!r}: expected ROLE=GNOT with a showcase role")
+            targets[role] = float(amount)
+        default_target = r5.target_ugnot_for_account
+        r5.target_ugnot_for_account = lambda spec, low, high: (
+            int(round(targets[spec.role] * r5.UGNOT_PER_GNOT)) if spec.role in targets else default_target(spec, low, high))
     client = r5.OnyxClient(rpc=args.rpc, chain_id=args.chain_id, gnoweb=args.gnoweb, gno_home=args.home,
                            deployer_key=args.deployer_key, dry_run=bool(args.dry_run))
     commands = {
         "accounts": r5.cmd_accounts,
         "deploy": cmd_deploy,
         "showcase": cmd_showcase,
+        "settled-showcase": cmd_settled_showcase,
         "live-showcase": cmd_live_showcase,
         "grants": cmd_grants,
         "govdao-return": cmd_govdao_return,
