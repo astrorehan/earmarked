@@ -85,6 +85,8 @@ function mockLiveWorkspace(id: string = LIVE_PROGRAM.id, release = CURRENT_RELEA
 test('release-only links load the archived default on Onyx 4 and the live fallback on Onyx 5', async ({ page }) => {
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'policy') return route.fulfill({ json: { submitter: walletAddress, reviewers: [] } })
+    if (query.get('view') === 'directory') return route.fulfill({ json: { programs: [], next: null } })
     if (query.has('view')) return route.fulfill({ json: {} })
     const release = query.get('release')
     const program = query.get('program')
