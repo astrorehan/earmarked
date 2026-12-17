@@ -227,7 +227,7 @@ to switch to the fund's chain. Each mainnet fund below has an Onyx twin in brack
    Gnoweb shows the same receipt at `treasury/v6:1/donor/<your address>`.
 3. Do a keeper's job. Agent proposals 3 and 4 are due, and Emergency #1 is due once its challenge window ends at
    block 2,388,809 (around 19 December). Ask your AI to **"Run a keeper round on fund 1"** and sign the link it gives
-   you. Whoever settles first gets it. After that, the page shows it as settled.
+   you. Anyone can settle; the money still goes only to the named payee, and the keeper earns nothing and pays the transaction cost. After that, the page shows it as settled.
 4. Run a stipend payment on [Fund #3](https://earmarked.space/treasury/teams/stipends?program=3&release=mainnet)
    ([testnet Fund #6](https://earmarked.space/treasury/teams/stipends?program=6&release=6)): press **Run payment** on a schedule marked
    **Payment due**. You are not on the team, yet your wallet may release exactly one installment, still under the
