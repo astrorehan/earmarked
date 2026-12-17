@@ -9,7 +9,6 @@ import {
   programPolicies,
   programURL,
   type ActivityPage,
-  type Cursor,
   type DepositView,
   type ItemFilter,
   type Program,
@@ -23,11 +22,9 @@ import {
   type NextActionEntry,
 } from './mcp/authority'
 import { getActivity, getDeposit, OnyxError } from './onyx'
-import { getWalletPrograms } from './onyx-indexer'
+import { getRecentWalletPrograms } from './onyx-indexer'
 
 export const MAX_ACTIONABLE_PAGES = 10
-export const MAX_INBOX_FUNDS = 12
-export const MAX_WALLET_PROGRAM_PAGES = 4
 
 export type InboxTone = 'violet' | 'amber' | 'green' | 'muted'
 
@@ -636,41 +633,13 @@ async function readFundDeposits(
   return out
 }
 
-/**
- * Loads the connected wallet's full inbox across every fund it takes part in on `release`,
- * using `getWalletPrograms` plus the currently open fund (if provided).
- */
+/** Check the wallet's recent funds and always include the open fund, even if the index missed it. */
 export async function getWalletInbox(
   release: Release,
   address: string,
   options: { openProgramId?: string } = {},
 ): Promise<WalletInbox> {
-  const walletIdSet = new Set<string>()
-  let hasMoreFunds = false
-  let indexerError: string | undefined
-
-  try {
-    let cursor: Cursor | undefined
-    for (let page = 0; page < MAX_WALLET_PROGRAM_PAGES; page++) {
-      const batch = await getWalletPrograms(release, address, cursor)
-      for (const id of batch.ids) {
-        if (walletIdSet.size >= MAX_INBOX_FUNDS) {
-          hasMoreFunds = true
-          break
-        }
-        walletIdSet.add(id)
-      }
-      if (hasMoreFunds || !batch.next) break
-      cursor = batch.next
-      if (page === MAX_WALLET_PROGRAM_PAGES - 1) hasMoreFunds = true
-    }
-  } catch (error) {
-    indexerError =
-      error instanceof OnyxError
-        ? error.message
-        : 'Could not reach the transaction index right now.'
-  }
-
+  const { ids: walletIdSet, hasMoreFunds, indexerError } = await getRecentWalletPrograms(release, address)
   const targetIds = [...walletIdSet]
   if (options.openProgramId && !walletIdSet.has(options.openProgramId)) {
     targetIds.push(options.openProgramId)

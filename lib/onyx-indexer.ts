@@ -7,6 +7,7 @@ import {
   isNonNegativeInt64,
   isPolicyLane,
   isPositiveInt64,
+  MAX_WALLET_FUNDS,
   normalizeHash,
   programPolicies,
   realms,
@@ -194,10 +195,10 @@ export async function getWalletPrograms(
   address: string,
   cursor?: Cursor,
 ): Promise<WalletPrograms> {
-  const { treasury, maintenance, reimbursements, optimistic, escalation, openGrants } = realms(release)
+  const { treasury, maintenance, reimbursements, optimistic, escalation, openGrants, deposit } = realms(release)
   const multiAsset = hasMultiAsset(release)
   const earmarks = hasEarmarks(release)
-  const rotations = [
+  const walletEvents = [
     { path: maintenance, type: 'ReviewerRotated', roles: ['reviewer'] },
     { path: reimbursements, type: 'RolesRotated', roles: ['clerk', 'finance'] },
     ...(optimistic ? [{ path: optimistic, type: 'GuardianRotated', roles: ['guardian'] }] : []),
@@ -206,6 +207,10 @@ export async function getWalletPrograms(
     ...(multiAsset ? [{ path: treasury, type: 'SponsorTransferred', roles: ['sponsor'] }] : []),
     ...(escalation ? [{ path: escalation, type: 'EscalationRolesRotated', roles: ['requester', 'petty_approver', 'finance'] }] : []),
     ...(openGrants ? [{ path: openGrants, type: 'ReviewerRotated', roles: ['reviewer'] }] : []),
+    // The treasury records the deposit subrealm as funder. Only the deposit event names the refund wallet.
+    ...(deposit ? ['DepositSwept', 'DepositReturned', 'DepositRefunded', 'DepositRescued'].map((type) => ({
+      path: deposit, type, roles: ['refund_to'],
+    })) : []),
   ]
   const filter = {
     _or: [
@@ -215,7 +220,7 @@ export async function getWalletPrograms(
         ...withEvent(treasury, 'PolicyRegistered'),
         messages: { value: { MsgCall: { func: { eq: 'Configure' }, args: { like: address } } } },
       },
-      ...rotations.flatMap(({ path, type, roles }) => roles.map((role) => withEvent(path, type, role, address))),
+      ...walletEvents.flatMap(({ path, type, roles }) => roles.map((role) => withEvent(path, type, role, address))),
       ...(escalation ? [{
         ...withEvent(escalation, 'EscalationRolesRotated'),
         messages: { value: { MsgCall: { func: { eq: 'RotateRoles' }, args: { like: address } } } },
@@ -228,7 +233,7 @@ export async function getWalletPrograms(
     for (const event of tx.response?.events ?? []) {
       const attrs = attributes(event)
       if (!isPositiveInt64(attrs.program)) continue
-      const rotation = rotations.some(({ path, type, roles }) =>
+      const walletEvent = walletEvents.some(({ path, type, roles }) =>
         event.pkg_path === path && event.type === type && roles.some((role) => attrs[role] === address),
       ) || Boolean(
         escalation &&
@@ -255,19 +260,50 @@ export async function getWalletPrograms(
               value.args.slice(1).some((arg) => argHasAddress(arg, address)),
           ))
       )
-      if (rotation || treasuryEvent) ids.push(attrs.program)
+      if (walletEvent || treasuryEvent) ids.push(attrs.program)
     }
     return ids
   }
   const { items, next } = await indexedTransactions({
     release,
-    paths: [treasury, ...rotations.map(({ path }) => path)],
+    paths: [treasury, ...walletEvents.map(({ path }) => path)],
     matches: (tx) => programsIn(tx).length > 0,
     filter,
     cursor,
     includeCalls: true,
   })
   return { ids: [...new Set(items.flatMap(programsIn))], next }
+}
+
+const MAX_WALLET_PROGRAM_PAGES = 4
+
+/** Share the same bounded search across inbox and feed. Keep earlier pages if the index fails partway. */
+export async function getRecentWalletPrograms(release: Release, address: string): Promise<{
+  ids: Set<string>
+  hasMoreFunds: boolean
+  indexerError?: string
+}> {
+  const ids = new Set<string>()
+  let cursor: Cursor | undefined
+  try {
+    for (let page = 0; page < MAX_WALLET_PROGRAM_PAGES; page++) {
+      const batch = await getWalletPrograms(release, address, cursor)
+      for (const id of batch.ids) {
+        if (ids.has(id)) continue
+        if (ids.size >= MAX_WALLET_FUNDS) return { ids, hasMoreFunds: true }
+        ids.add(id)
+      }
+      if (!batch.next) return { ids, hasMoreFunds: false }
+      cursor = batch.next
+    }
+    return { ids, hasMoreFunds: true }
+  } catch (error) {
+    return {
+      ids,
+      hasMoreFunds: false,
+      indexerError: error instanceof OnyxError ? error.message : 'Could not reach the transaction index right now.',
+    }
+  }
 }
 
 const CAP_EVENT_PAGES = 5

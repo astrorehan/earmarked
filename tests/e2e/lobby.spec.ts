@@ -82,6 +82,25 @@ function mockLiveWorkspace(id: string = LIVE_PROGRAM.id, release = CURRENT_RELEA
   }
 }
 
+test('release-only links load the archived default on Onyx 4 and the live fallback on Onyx 5', async ({ page }) => {
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') === 'policy') return route.fulfill({ json: { submitter: walletAddress, reviewers: [] } })
+    if (query.get('view') === 'directory') return route.fulfill({ json: { programs: [], next: null } })
+    if (query.has('view')) return route.fulfill({ json: {} })
+    const release = query.get('release')
+    const program = query.get('program')
+    if (!program || (release !== '4' && release !== '5')) return route.fulfill({ status: 404 })
+    const workspace = mockLiveWorkspace(program, release)
+    const title = `Onyx ${release} Fund #${program}`
+    return route.fulfill({ json: { ...workspace, program: { ...workspace.program, title } } })
+  })
+  for (const [release, fund] of [['4', '1'], ['5', '3']]) {
+    await page.goto(`/treasury?release=${release}`)
+    await expect(page.getByRole('heading', { level: 1, name: `Onyx ${release} Fund #${fund}` })).toBeVisible()
+  }
+})
+
 test('bare /treasury opens the Smart App Lobby without preloading Onyx and navigates cleanly into a fund', async ({ page }) => {
   let defaultProgramReads = 0
   await page.route('**/api/treasury?*', async (route) => {

@@ -12,7 +12,7 @@ Checked on **17 December 2026** (UTC) against commit `4c746ef`, with mainnet at 
 | Funds | Fund #1 active (1,350,000 funded, 510,000 available, 800,000 reserved in 6 holds, 40,000 paid), #2 and #3 active, #4 and #5 closed; the directory shows 1.99 GNOT locked. Every assertion in [`evidence/mainnet.json`](evidence/mainnet.json) passed (15, 11, 19, 21 and 16 checks). |
 | Live refusals on Fund #1 | `CheckSpend`: Maintenance 300,000 → `earmarked_elsewhere`; Maintenance 150,000 → `reserve_floor`; agent 80,000 → `item_cap`; Reimbursements 300,000 and Emergency 150,000 allowed. [Maintenance 300,000](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/maintenance/300000) |
 | App reads, local build | `node scripts/verify-public-release.mjs --app http://localhost:3200 --ref nimbus` against `next build` and `next start` of `4c746ef`: all 54 probes passed. The landing names mainnet, the mainnet directory lists Funds #1 to #5, each fund reads with its title and status, Fund #1's four checks match the chain, and every Onyx v3, v4 and v6 probe, both receipts and the video still pass. |
-| App reads, earmarked.space | Pending the deploy of PR #29. Re-run `node scripts/verify-public-release.mjs` afterwards and record it here. |
+| App reads, earmarked.space | Deployed on 17 December 2026 (PR #29, main `8954251`). `node scripts/verify-public-release.mjs --app https://earmarked.space --ref main` then passed 55 of 55 probes: the lobby and landing say mainnet, the mainnet directory lists 5 funds, Funds #1–#5 read back, and the Onyx releases still answer. |
 
 ## Release 6 on Onyx
 

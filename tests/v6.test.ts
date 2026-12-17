@@ -365,6 +365,57 @@ test('lib/deposit matches Gno v1.8.0 chain.PackageAddress and chain.DerivePkgSub
   )
 })
 
+test('the inbox finds a refundable deposit while another fund is open, without a direct donor stake', async () => {
+  const subrealm = depositAddress('5', 'grants', deployer, 'mainnet')
+  await withMockFetch(
+    (expr, url) => {
+      if (new URL(url).pathname === '/graphql/query') {
+        return Response.json({ data: { latestBlockHeight: 2339034, getTransactions: [{
+          block_height: 2339021, index: 0,
+          response: { events: [{
+            type: 'DepositSwept', pkg_path: realms('mainnet').deposit,
+            attrs: [
+              { key: 'program', value: '5' }, { key: 'refund_to', value: deployer },
+              { key: 'deposit', value: subrealm }, { key: 'actor', value: sponsor },
+            ],
+          }] },
+        }] } })
+      }
+      const program = expr.match(/GetProgram\((\d+)\)/)?.[1]
+      if (program) {
+        const record = v6ProgramRecord({ id: Number(program), status: program === '5' ? 'closed' : 'active' })
+        return expr.includes('[][]ReservationView') ? qeval(record, list(list())) : qeval(record)
+      }
+      if (expr.includes('GetCommittee(')) {
+        return qeval(record(gnoString('grants'), list(gnoAddress(reviewer1)), gnoInt(1), gnoInt(10), gnoNumber(300)), list())
+      }
+      if (expr.includes('GetDonor(')) return qeval(record(gnoAddress(deployer), list()))
+      if (expr.includes('GetDeposit(')) {
+        const ready = expr.includes(`GetDeposit(5, "grants", address("${deployer}"))`)
+        return qeval(record(
+          gnoAddress(subrealm), gnoString(''), gnoString('ugnot'), gnoNumber(0), gnoString('refund'),
+          gnoString(''), gnoNumber(ready ? 200_000 : 0), gnoNumber(0), gnoBoolean(ready),
+        ))
+      }
+      throw new Error(expr)
+    },
+    async () => {
+      const response = await treasuryApiGet(new NextRequest(
+        `http://localhost/api/treasury?view=inbox&release=mainnet&program=1&address=${deployer}`,
+      ))
+      assert.equal(response.status, 200)
+      const inbox = await response.json()
+      assert.equal(inbox.funds.length, 1)
+      assert.equal(inbox.funds[0].id, '5')
+      assert.equal(inbox.noFunds, false)
+      assert.equal(inbox.anyone.length, 1)
+      assert.equal(inbox.anyone[0].kind, 'deposit_return')
+      assert.equal(inbox.anyone[0].fundId, '5')
+      assert.match(inbox.anyone[0].href, /program=5&release=mainnet/)
+    },
+  )
+})
+
 test('v6 readers decode GetCommittee, GetApplication, OpenApplicationOf, GetDeposit and API route handles v6 views', async () => {
   const paths = realms('6')
   const derivedAddr = depositAddress('1', 'grants', deployer, '6')

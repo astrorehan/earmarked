@@ -9,6 +9,8 @@ export const MAX_INT64 = 9_223_372_036_854_775_807n
 export const MAX_SCHEDULE_BLOCKS = '2147483647'
 export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
+/** Recent funds discovered per request. The inbox also checks the currently open fund. */
+export const MAX_WALLET_FUNDS = 12
 
 // Releases 1-4 live under the original deployer. Releases 5 and 6 moved to a new deployer and the product name.
 // Releases 1-6 run on the Onyx testnet. "mainnet" is release 6's code deployed on Gno.land mainnet under the same paths.
@@ -694,6 +696,8 @@ export function showcasesFor(release: Release): Showcases {
 
 /** The fund a link without a fund number opens: the release's live showcase, or Fund #1 for an older release. */
 export function defaultProgramFor(release: Release): string {
+  // Onyx 5 has its own live fallback at #3. Its Fund #1 is settled.
+  if (release === '5') return '3'
   const { live } = showcasesFor(release)
   return live.release === release ? live.program : '1'
 }

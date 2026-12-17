@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match'
 import { matchHas, prepareDestination } from 'next/dist/shared/lib/router/utils/prepare-destination'
-import { CURRENT_RELEASE, DEFAULT_PROGRAM, defaultProgramFor, LEGACY_LINK_RELEASE } from '../lib/budget'
+import { CURRENT_RELEASE, DEFAULT_PROGRAM, defaultProgramFor, LEGACY_LINK_RELEASE, RELEASES } from '../lib/budget'
 import nextConfig from '../next.config'
 
 type Rule = { source: string; destination: string; has?: RouteHas[]; missing?: RouteHas[] }
@@ -55,8 +55,6 @@ test('a fund link is served from the page stored for that fund', async () => {
     // One half of the name is enough. Links from before mainnet name no release, and they all meant the Onyx testnet.
     '/treasury?program=7': `/fund/${LEGACY_LINK_RELEASE}/7`,
     '/treasury/members?program=3': `/fund/${LEGACY_LINK_RELEASE}/3/members`,
-    '/treasury?release=4': `/fund/4/${defaultProgramFor(LEGACY_LINK_RELEASE)}`,
-    '/treasury?release=mainnet': `/fund/mainnet/${defaultProgramFor('mainnet')}`,
     // A page about a fund, or a link to a request, means the default fund when it names none.
     '/treasury/plan': `${fallback}/plan`,
     '/treasury/map': `${fallback}/map`,
@@ -64,6 +62,18 @@ test('a fund link is served from the page stored for that fund', async () => {
     '/treasury?lane=maintenance&item=2': fallback,
   }
   for (const [url, page] of Object.entries(pages)) assert.equal(await storedPage(url), page, url)
+})
+
+test('a release without a program opens its own default fund on every treasury page', async () => {
+  for (const release of RELEASES) {
+    // Onyx 5 and 6 each have a live showcase at #3. Mainnet and earlier releases open #1.
+    const expected = release === '5' || release === '6' ? '3' : '1'
+    assert.equal(defaultProgramFor(release), expected)
+    for (const path of ['', '/for-me', '/teams/maintenance']) {
+      assert.equal(await storedPage(`/treasury${path}?release=${release}`), `/fund/${release}/${expected}${path}`)
+      assert.equal(await storedPage(`/treasury${path}?release=${release}&program=7`), `/fund/${release}/7${path}`)
+    }
+  }
 })
 
 test('a link that names an impossible fund is served from the page that says so', async () => {

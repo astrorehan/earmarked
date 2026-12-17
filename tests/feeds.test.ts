@@ -180,13 +180,13 @@ function v6ProgramRecord(id = 3, title = 'Gno Q1 & Ops <Grant>') {
   )
 }
 
-function v6ReservationRecord(id = 1, memo = 'Onyx RPC & <hosting>') {
+function v6ReservationRecord(id = 1, memo = 'Onyx RPC & <hosting>', status = 'reserved') {
   return record(
     gnoNumber(id),
     gnoString('reimbursements'),
     gnoAddress(applicant),
     gnoNumber(150000),
-    gnoString('reserved'),
+    gnoString(status),
     gnoNumber(0),
     gnoNumber(2593173),
     gnoString(memo),
@@ -577,6 +577,89 @@ test('GET /api/feed/address handles empty wallet funds and degrades cleanly when
   assert.ok(downXml.includes('temporarily unavailable'))
 })
 
+test('address feeds find older payouts, disclose partial results and keep per-fund subscriptions independent', async (t) => {
+  let fundIds = [1, 2, 3, 4, 5, ...Array<number>(10).fill(1), 6]
+  let failedFund = 0
+  let failNextPage = false
+  const reads: number[] = []
+  let indexReads = 0
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init?: RequestInit) => {
+    const url = new URL(input)
+    if (url.pathname === '/status') return Response.json({})
+    if (url.pathname === '/abci_query') {
+      const expr = Buffer.from(url.searchParams.get('data')!.slice(2), 'hex').toString()
+      const id = Number(expr.match(/GetProgram\((\d+)\)/)?.[1])
+      if (expr.includes('[][]ReservationView')) {
+        reads.push(id)
+        if (id === failedFund) return Response.json({}, { status: 404 })
+        return qeval(v6ProgramRecord(id, 'Fund #' + id), list(list(v6ReservationRecord(1, 'Payout', 'approved'))))
+      }
+      if (id) return qeval(v6ProgramRecord(id))
+      if (expr.includes('GetDonor(')) return qeval(record(gnoAddress(applicant), list()))
+      if (expr.includes('GetRoles(')) return qeval(record(gnoString('reimbursements'), gnoAddress(sponsor), gnoAddress(reviewer)))
+      throw new Error(expr)
+    }
+    indexReads++
+    const { where, limit } = JSON.parse(String(init?.body)).variables
+    const before = where._and?.[0]._or[0].block_height.lt
+    if (before && failNextPage) return Response.json({ errors: ['index unavailable'] })
+    const transactions = fundIds.map((fund, i) => ({
+      block_height: 1693200 - i, index: 0,
+      response: { events: [{ type: 'Reserved', pkg_path: v6.treasury, attrs: [
+        { key: 'program', value: String(fund) }, { key: 'recipient', value: applicant },
+      ] }] },
+    })).filter(tx => !before || tx.block_height < before).slice(0, limit)
+    return Response.json({ data: { latestBlockHeight: 1693200, getTransactions: transactions } })
+  })
+  async function read(program = '') {
+    reads.length = 0
+    indexReads = 0
+    const url = SITE_URL + '/api/feed/address?address=' + applicant + '&release=6' + program
+    return (await getAddressFeed(new NextRequest(url))).text()
+  }
+  const full = await read()
+  assert.equal(indexReads, 2)
+  assert.deepEqual(reads, [1, 2, 3, 4, 5, 6])
+  assert.match(full, /Fund #6: Withdraw approved payout/)
+  assert.doesNotMatch(full, /term="status"/)
+
+  failNextPage = true
+  const partialIndex = await read()
+  assert.match(partialIndex, /Fund #1: Withdraw approved payout/)
+  assert.match(partialIndex, /term="status"/)
+  assert.match(partialIndex, /transaction index/i)
+  failNextPage = false
+
+  failedFund = 2
+  const partial = await read()
+  assert.match(partial, /Fund #6: Withdraw approved payout/)
+  assert.match(partial, /Fund #2 is temporarily unavailable/)
+  assert.match(partial, /term="status"/)
+  assert.doesNotMatch(partial, /Fund #2: Withdraw/)
+  failedFund = 0
+
+  fundIds = Array<number>(61).fill(1)
+  const cappedPages = await read()
+  assert.equal(indexReads, 4)
+  assert.deepEqual(reads, [1])
+  assert.match(cappedPages, /term="status"/)
+
+  fundIds = Array.from({ length: 12 }, (_, i) => i + 1)
+  fundIds.push(1, 1, 1, 1)
+  assert.doesNotMatch(await read(), /term="status"/)
+  fundIds.push(13)
+  const capped = await read()
+  assert.equal(reads.length, 12)
+  assert.match(capped, /Fund #12: Withdraw approved payout/)
+  assert.match(capped, /term="status"/)
+  assert.match(capped, /Follow this fund/)
+  const single = await read('&program=13')
+  assert.equal(indexReads, 0)
+  assert.deepEqual(reads, [13])
+  assert.match(single, /Fund #13: Withdraw approved payout/)
+  assert.doesNotMatch(single, /term="status"/)
+})
+
 test('GET /updates/feed.xml serves all releases newest first as valid Atom 1.0', async () => {
   const res = await getUpdatesFeed()
   assert.equal(res.status, 200)
@@ -606,6 +689,8 @@ test('FollowDialog and PersonalFeedPanel render feed URLs and Discord, Slack and
   assert.match(dialogHtml, /MonitoRSS/)
   assert.match(dialogHtml, /\/feed subscribe/)
   assert.match(dialogHtml, /Telegram or email/)
+  assert.match(dialogHtml, /up to 12 recent funds/)
+  assert.doesNotMatch(dialogHtml, /Cover all funds/)
 
   const panelHtml = renderToStaticMarkup(
     createElement(PersonalFeedPanel, {
