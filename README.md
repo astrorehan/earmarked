@@ -147,9 +147,9 @@ Each team realm registers with the treasury through `cross(cur)`, and the treasu
 reserve and decision. A new rule is a new realm, with no change to the treasury. Every change to the ledger ends with a
 conservation check: funded = available + reserved + claimable + paid, for every bucket and their total. The deployed
 files match this repository byte for byte: `node scripts/verify-release-hashes.mjs --mainnet --onyx` reads each one
-back from both chains with `vm/qfile`. Mainnet runs the Onyx release 6 code with one rename: mainnet type-checks a
-package again when it enables it and refuses a parameter named after a builtin, so `budget/v4` calls its `cap`
-parameter `limit` ([why](docs/MAINNET.md#the-packages)).
+back from both chains with `vm/qfile`. The treasury, policy, stipends and deposit code on mainnet is byte-identical
+to Onyx release 6; only `budget/v4`'s `presentation.gno` changed to pass mainnet's type check (renaming `cap` to
+`limit`, hoisting two named segment types and adding an SVG text helper), affecting only how the budget bar is drawn ([why](docs/MAINNET.md#the-packages)).
 
 More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [mainnet record](docs/MAINNET.md) ·
 [Onyx record](docs/ONYX.md)

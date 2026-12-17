@@ -35,7 +35,8 @@ Every block number below links to the raw transaction receipt on the mainnet RPC
 Mainnet keeps a new package inert until its automatic code review ([GPAS](https://gpas.gno.land/)) passes it, and enables
 it an hour later. Enabling Budget v4 failed twice (uploads at blocks 2,324,305 and 2,325,418): mainnet's type check
 refuses a package that declares a name of a Gno builtin, and one of its function parameters was named `cap`. Onyx
-never ran that check. The parameter is now called `limit`; nothing else changed, and the rendered SVG is the same.
+never ran that check. The treasury, policy, stipends and deposit code on mainnet is byte-identical to Onyx release 6; only
+`presentation.gno` in `budget/v4` changed to pass mainnet's check (renaming `cap` to `limit`, hoisting two named segment types and adding an `svgText` helper), affecting only how the budget bar is drawn.
 The third upload went live, and GPAS reviewed the realms above once their import was live. Some small probe
 packages under `.../earmarked/probe/` were used to find the cause; they hold no funds and nothing imports them.
 
@@ -54,7 +55,7 @@ check on chain, with no wallet:
 - [Maintenance asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/maintenance/300000): refused, the money is earmarked for other teams.
 - [Maintenance asks 0.15 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/maintenance/150000): refused, it would dig into the reserve floor.
 - [The AI agent asks 0.08 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/agent/80000): refused, above its item cap.
-- [Reimbursements asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/reimbursements/300000): allowed, from its own earmark.
+- [Reimbursements asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/reimbursements/300000): allowed, 0.25 GNOT from its earmark and 0.05 GNOT from the general pool.
 
 ## What each fund did
 
