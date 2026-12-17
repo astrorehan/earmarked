@@ -54,7 +54,7 @@ check on chain, with no wallet:
 - [Maintenance asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/maintenance/300000): refused, the money is earmarked for other teams.
 - [Maintenance asks 0.15 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/maintenance/150000): refused, it would dig into the reserve floor.
 - [The AI agent asks 0.08 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/agent/80000): refused, above its item cap.
-- [Reimbursements asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/reimbursements/300000): allowed, from its own earmark.
+- [Reimbursements asks 0.30 GNOT](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1/check/reimbursements/300000): allowed, 0.25 GNOT from its earmark and 0.05 GNOT from the general pool.
 
 ## What each fund did
 

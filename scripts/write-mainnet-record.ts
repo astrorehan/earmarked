@@ -125,7 +125,7 @@ push(
   `- [Maintenance asks 0.30 GNOT](${MAINNET_CHECKS.earmarkedElsewhere}): refused, the money is earmarked for other teams.`,
   `- [Maintenance asks 0.15 GNOT](${MAINNET_CHECKS.reserveFloor}): refused, it would dig into the reserve floor.`,
   `- [The AI agent asks 0.08 GNOT](${MAINNET_CHECKS.agentItemCap}): refused, above its item cap.`,
-  `- [Reimbursements asks 0.30 GNOT](${explorerPath('mainnet', MAINNET.treasury, '1/check/reimbursements/300000')}): allowed, from its own earmark.`,
+  `- [Reimbursements asks 0.30 GNOT](${explorerPath('mainnet', MAINNET.treasury, '1/check/reimbursements/300000')}): allowed, 0.25 GNOT from its earmark and 0.05 GNOT from the general pool.`,
   '',
   '## What each fund did',
   '',
