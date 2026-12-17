@@ -21,6 +21,7 @@ import {
 } from '../lib/actions'
 import {
   CURRENT_RELEASE,
+  defaultProgramFor,
   hasEarmarks,
   hasOpenFunding,
   isPolicyLane,
@@ -29,6 +30,8 @@ import {
   realms,
   RELEASES,
   SHOWCASES,
+  showcasesFor,
+  TESTNET_SHOWCASES,
   isOfficialFund,
   type PolicyDetails,
   type Program,
@@ -262,16 +265,37 @@ function sampleV6Program(asset = 'ugnot'): Program {
 }
 
 test('release 6 constants, open_grants policy kind, and CURRENT_RELEASE stay consistent', () => {
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? '6')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? 'mainnet')
+  // Mainnet runs the showcases with real GNOT; the Onyx testnet keeps the ones that ran there first.
   assert.deepEqual(SHOWCASES, {
+    live: { release: 'mainnet', program: '1' },
+    grants: { release: 'mainnet', program: '2' },
+    stipends: { release: 'mainnet', program: '3' },
+    settled: { release: 'mainnet', program: '4' },
+    govdao: { release: 'mainnet', program: '5' },
+  })
+  assert.deepEqual(TESTNET_SHOWCASES, {
     live: { release: '6', program: '3' },
     settled: { release: '6', program: '1' },
     grants: { release: '6', program: '4' },
     stipends: { release: '6', program: '6' },
+    govdao: { release: '6', program: '5' },
   })
+  assert.equal(showcasesFor('mainnet'), SHOWCASES)
+  assert.equal(showcasesFor('6'), TESTNET_SHOWCASES)
+  assert.equal(showcasesFor('4'), TESTNET_SHOWCASES)
+  assert.equal(defaultProgramFor('mainnet'), '1')
+  assert.equal(defaultProgramFor('6'), '3')
+  assert.equal(defaultProgramFor('4'), '1')
   // Funds #5 to #7 (GovDAO return, stipends, one-signature setup) were run by the same showcase sponsor.
   for (const id of ['1', '2', '3', '4', '5', '6', '7']) assert.equal(isOfficialFund('6', id), true, id)
   assert.equal(isOfficialFund('6', '8'), false)
+  // On mainnet the same sponsor runs Funds #1 to #5, and nothing else is vouched for.
+  for (const id of ['1', '2', '3', '4', '5']) assert.equal(isOfficialFund('mainnet', id), true, id)
+  assert.equal(isOfficialFund('mainnet', '6'), false)
+  assert.equal(hasOpenFunding('mainnet'), true)
+  assert.equal(hasEarmarks('mainnet'), true)
+  assert.deepEqual(realms('mainnet'), realms('6'))
   assert.equal(isOfficialFund('5', '3'), true, 'the release 5 fallback showcase')
   assert.equal(hasEarmarks('6'), true)
   assert.equal(hasOpenFunding('6'), true)
@@ -322,15 +346,22 @@ test('lib/deposit matches Gno v1.8.0 chain.PackageAddress and chain.DerivePkgSub
 
   const cmd = gnokeyDepositSendCommand({
     to: 'g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz',
+    release: '6',
     amount: '500000',
     denom: 'ugnot',
     from: 'mykey',
   })
   assert.match(cmd, /gnokey maketx send/)
+  assert.match(cmd, /-chainid onyx-1 /)
+  const onMainnet = gnokeyDepositSendCommand({ to: 'g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz', release: 'mainnet' })
+  assert.match(onMainnet, /-remote https:\/\/rpc\.gno\.land:443 -chainid gnoland-1 /)
   assert.match(cmd, /-to g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz/)
   assert.match(cmd, /-send 500000ugnot/)
+  // A plain transfer burns about 1.24M gas on mainnet: a 0.01 GNOT fee, never the 1 GNOT it once asked for.
+  assert.match(cmd, / -gas-fee 10000ugnot -gas-wanted 2000000 /)
+  assert.match(onMainnet, / -gas-fee 10000ugnot -gas-wanted 2000000 /)
   assert.throws(() =>
-    gnokeyDepositSendCommand({ to: 'g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz', denom: 'grc20:foo' }),
+    gnokeyDepositSendCommand({ to: 'g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz', release: '6', denom: 'grc20:foo' }),
   )
 })
 

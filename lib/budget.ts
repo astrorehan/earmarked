@@ -1,8 +1,6 @@
-export const CHAIN_ID = 'onyx-1'
-export const RPC_URL = 'https://rpc.onyx.testnets.gno.land'
-export const EXPLORER_URL = 'https://onyx.testnets.gno.land'
+import { NETWORKS, type Network } from './network'
+
 export const ADENA_URL = 'https://www.adena.app/'
-export const FAUCET_URL = 'https://faucet.gno.land/'
 export const REPO_URL = 'https://github.com/astrorehan/earmarked'
 export const SITE_URL = 'https://earmarked.space'
 export const DOCS_HOST = 'docs.earmarked.space'
@@ -13,36 +11,82 @@ export const MAX_POLICIES = 8
 export const PAGE_SIZE = 6
 
 // Releases 1-4 live under the original deployer. Releases 5 and 6 moved to a new deployer and the product name.
+// Releases 1-6 run on the Onyx testnet. "mainnet" is release 6's code deployed on Gno.land mainnet under the same paths.
 const legacyNamespace = 'gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget'
 const earmarkedNamespace = 'gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked'
 /** The pure package every earmarked release imports. Releases 5 and 6 share it. */
 export const BUDGET_PACKAGE = 'gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4'
-export const RELEASES = ['1', '2', '3', '4', '5', '6'] as const
+export const RELEASES = ['1', '2', '3', '4', '5', '6', 'mainnet'] as const
+/** Where a fund lives: a release on the Onyx testnet ('1'-'6'), or release 6 on Gno.land mainnet ('mainnet'). */
 export type Release = (typeof RELEASES)[number]
-export type DynamicRelease = '3' | '4' | '5' | '6'
-export type MultiAssetRelease = '4' | '5' | '6'
+export type DynamicRelease = '3' | '4' | '5' | '6' | 'mainnet'
+export type MultiAssetRelease = '4' | '5' | '6' | 'mainnet'
 /** Releases with earmark buckets, pro-rata Redeem, escalation and the AI agent team. */
-export type EarmarkRelease = '5' | '6'
+export type EarmarkRelease = '5' | '6' | 'mainnet'
 /** Release 6 adds plain-transfer deposit addresses (deposit/v6) and open applications (open_grants/v6). */
-export type OpenRelease = '6'
+export type OpenRelease = '6' | 'mainnet'
+/** The contract version a release runs: mainnet runs release 6's packages. */
+export type Version = Exclude<Release, 'mainnet'>
+/** The release on Onyx whose code mainnet runs. */
+export const MAINNET_VERSION = '6' satisfies Version
 const configuredRelease = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : '6'
+/** New funds, the lobby and links without a fund open here. */
+export const CURRENT_RELEASE: Release = isRelease(configuredRelease) ? configuredRelease : 'mainnet'
+/** The newest release on the testnet, where free test GNOT lets anyone try every feature. */
+export const TESTNET_RELEASE = '6' satisfies Version
+/**
+ * A link that names a fund but no release was made before mainnet, when every fund lived on Onyx release 6. It keeps
+ * opening that fund.
+ */
+export const LEGACY_LINK_RELEASE = '6' satisfies Version
+
+export function versionOf(release: Release): Version {
+  return release === 'mainnet' ? MAINNET_VERSION : release
+}
+
+export function networkOf(release: Release): Network {
+  return release === 'mainnet' ? NETWORKS.mainnet : NETWORKS.testnet
+}
+
+/** The chain's own name for short sentences: "Gno.land" for mainnet funds, "Onyx" for testnet funds. */
+export function chainName(release: Release) {
+  return networkOf(release).short
+}
+
+export function isMainnet(release: Release) {
+  return release === 'mainnet'
+}
+
+/** Short label for a fund's release: "Mainnet" or "Testnet v6". */
+export function releaseLabel(release: Release) {
+  return release === 'mainnet' ? 'Mainnet' : `Testnet v${release}`
+}
+
+/** A compact tag for a fund's release in labels and file names: "mainnet" or "v6". */
+export function releaseTag(release: Release) {
+  return release === 'mainnet' ? 'mainnet' : `v${release}`
+}
+
+/** Where a fund lives, for sentences: "Gno.land mainnet" or "Onyx testnet (release 6)". */
+export function releasePlace(release: Release) {
+  return release === 'mainnet' ? NETWORKS.mainnet.name : `${NETWORKS.testnet.name} (release ${release})`
+}
 
 export function hasDynamicLanes(release: Release): release is DynamicRelease {
-  return release === '3' || release === '4' || release === '5' || release === '6'
+  return release === '3' || release === '4' || release === '5' || release === '6' || release === 'mainnet'
 }
 
 export function hasMultiAsset(release: Release): release is MultiAssetRelease {
-  return release === '4' || release === '5' || release === '6'
+  return release === '4' || release === '5' || release === '6' || release === 'mainnet'
 }
 
 export function hasEarmarks(release: Release): release is EarmarkRelease {
-  return release === '5' || release === '6'
+  return release === '5' || release === '6' || release === 'mainnet'
 }
 
 /** Release 6: deposit addresses, open grant applications and grc20reg tokens. */
 export function hasOpenFunding(release: Release): release is OpenRelease {
-  return release === '6'
+  return release === '6' || release === 'mainnet'
 }
 
 type RealmPaths = {
@@ -62,17 +106,18 @@ export function realms(release: DynamicRelease): RealmPaths & { optimistic: stri
 export function realms(release: Release): RealmPaths
 export function realms(release: Release): RealmPaths {
   const namespace = hasEarmarks(release) ? earmarkedNamespace : legacyNamespace
+  const version = versionOf(release)
   return {
-    treasury: `${namespace}/treasury/v${release}`,
-    maintenance: `${namespace}/maintenance/v${release}`,
-    reimbursements: `${namespace}/reimbursements/v${release}`,
-    ...(hasDynamicLanes(release) && { optimistic: `${namespace}/optimistic/v${release}` }),
-    ...(hasEarmarks(release) && { escalation: `${namespace}/escalation/v${release}` }),
+    treasury: `${namespace}/treasury/v${version}`,
+    maintenance: `${namespace}/maintenance/v${version}`,
+    reimbursements: `${namespace}/reimbursements/v${version}`,
+    ...(hasDynamicLanes(release) && { optimistic: `${namespace}/optimistic/v${version}` }),
+    ...(hasEarmarks(release) && { escalation: `${namespace}/escalation/v${version}` }),
     ...(hasOpenFunding(release) && {
-      deposit: `${namespace}/deposit/v${release}`,
-      openGrants: `${namespace}/open_grants/v${release}`,
+      deposit: `${namespace}/deposit/v${version}`,
+      openGrants: `${namespace}/open_grants/v${version}`,
       // Added to release 6 later, as a new team rule that plugs into treasury/v6 unchanged.
-      stipends: `${namespace}/stipends/v${release}`,
+      stipends: `${namespace}/stipends/v${version}`,
     }),
   }
 }
@@ -602,29 +647,59 @@ export const STATUS_LABELS: Record<ProgramStatus | ItemStatus, string> = {
 /**
  * The funds the Earmarked team runs, as `release:id`. Anyone can open a fund on the same realms and share a link
  * to it, so the app vouches only for these and labels every other fund a community fund. Each sponsor was checked
- * on Onyx: the legacy deployer for versions 2-4 and the showcase sponsor for versions 5 and 6.
+ * on chain: on Onyx the legacy deployer for versions 2-4 and the showcase sponsor for versions 5 and 6, and on
+ * mainnet the same showcase sponsor (docs/evidence/mainnet.json).
  */
-const OFFICIAL_FUNDS: ReadonlySet<string> = new Set(['2:1', '3:1', '3:2', '4:1', '5:1', '5:2', '5:3', '6:1', '6:2', '6:3', '6:4', '6:5', '6:6', '6:7'])
+const OFFICIAL_FUNDS: ReadonlySet<string> = new Set([
+  '2:1', '3:1', '3:2', '4:1', '5:1', '5:2', '5:3', '6:1', '6:2', '6:3', '6:4', '6:5', '6:6', '6:7',
+  'mainnet:1', 'mainnet:2', 'mainnet:3', 'mainnet:4', 'mainnet:5',
+])
 
 export function isOfficialFund(release: Release, id: string) {
   return OFFICIAL_FUNDS.has(`${release}:${id}`)
 }
 
+type Showcases = Record<'live' | 'settled' | 'grants' | 'stipends' | 'govdao', { release: Release; program: string }>
+
 /**
- * The release 6 showcases: Fund #3 still takes requests, Fund #1 ran its whole life and settled, Fund #4 is an
- * open micro-grants pool anyone can apply to, and Fund #6 pays recurring stipends with a payment due for anyone to
- * run. Fund #2 ran the same story as Fund #3 with shorter holds, which lapse before judging. Release 5 stays live as
- * the fallback, with the same fund numbers.
+ * The showcases on Gno.land mainnet, run with real GNOT (docs/evidence/mainnet.json): Fund #1 takes requests through
+ * judging, Fund #2 is an open micro-grants pool anyone can apply to, Fund #3 pays recurring stipends with a payment
+ * due for anyone to run, Fund #4 ran its whole life and settled, and Fund #5 returned its unspent earmark to the
+ * GovDAO treasury.
  */
 export const SHOWCASES = {
+  live: { release: 'mainnet', program: '1' },
+  grants: { release: 'mainnet', program: '2' },
+  stipends: { release: 'mainnet', program: '3' },
+  settled: { release: 'mainnet', program: '4' },
+  govdao: { release: 'mainnet', program: '5' },
+} as const satisfies Showcases
+
+/**
+ * The same stories on the Onyx testnet, where they ran first (docs/evidence/release-6.json): Fund #3 still takes
+ * requests, Fund #1 settled, Fund #4 is the grants pool, Fund #5 the GovDAO return and Fund #6 pays stipends. Release
+ * 5 stays live as the fallback, with the same fund numbers.
+ */
+export const TESTNET_SHOWCASES = {
   live: { release: '6', program: '3' },
   settled: { release: '6', program: '1' },
   grants: { release: '6', program: '4' },
   stipends: { release: '6', program: '6' },
-} as const satisfies Record<string, { release: Release; program: string }>
+  govdao: { release: '6', program: '5' },
+} as const satisfies Showcases
 
-/** The fund a link without a fund number opens: the live showcase, or Fund #1 when the app runs an older release. */
-export const DEFAULT_PROGRAM: string = CURRENT_RELEASE === SHOWCASES.live.release ? SHOWCASES.live.program : '1'
+export function showcasesFor(release: Release): Showcases {
+  return isMainnet(release) ? SHOWCASES : TESTNET_SHOWCASES
+}
+
+/** The fund a link without a fund number opens: the release's live showcase, or Fund #1 for an older release. */
+export function defaultProgramFor(release: Release): string {
+  const { live } = showcasesFor(release)
+  return live.release === release ? live.program : '1'
+}
+
+/** The fund a link without a fund number opens in the current release. */
+export const DEFAULT_PROGRAM: string = defaultProgramFor(CURRENT_RELEASE)
 
 export const DEMO = {
   program: '1',
@@ -704,17 +779,30 @@ export function parseGnotToUgnot(input: string): string | null {
   return `${whole}${fraction.padEnd(6, '0')}`.replace(/^0+(?=\d)/, '')
 }
 
-/** Onyx's measured pace: 89,476 blocks from 3 to 7 December 2026 took 331,457 seconds (3.70 s per block). */
-export const SECONDS_PER_BLOCK = 3.7
+/**
+ * A typed amount with a comma is refused, never guessed: "0,10" is a tenth in much of the world and ten in the rest,
+ * and reading it the wrong way moves a hundred times the money.
+ */
+export const AMOUNT_COMMA_MESSAGE = 'Use a dot for decimals and no commas, like 0.1 or 1500.'
 
-/** Whole blocks covering a duration in seconds at Onyx's pace, rounded up. */
-export function blocksForSeconds(seconds: number): string {
-  return Math.max(1, Math.ceil(seconds / SECONDS_PER_BLOCK)).toString()
+/** A typed amount without its spaces, or null when it holds a comma (see AMOUNT_COMMA_MESSAGE). */
+export function compactAmount(input: string): string | null {
+  return input.includes(',') ? null : input.replace(/\s/g, '')
 }
 
-export function formatBlocksDuration(blocks: string): string {
+/** The measured seconds per block of the chain a release runs on. */
+export function secondsPerBlock(release: Release) {
+  return networkOf(release).secondsPerBlock
+}
+
+/** Whole blocks covering a duration in seconds at the release's chain pace, rounded up. */
+export function blocksForSeconds(seconds: number, release: Release): string {
+  return Math.max(1, Math.ceil(seconds / secondsPerBlock(release))).toString()
+}
+
+export function formatBlocksDuration(blocks: string, release: Release): string {
   if (!isNonNegativeInt64(blocks)) return ''
-  const seconds = Number(blocks) * SECONDS_PER_BLOCK
+  const seconds = Number(blocks) * secondsPerBlock(release)
   if (seconds < 60) return `~${Math.round(seconds)} sec`
   if (seconds < 3_600) return `~${Math.round(seconds / 60)} min`
   if (seconds < 86_400) return `~${(seconds / 3_600).toFixed(1)} hours`
@@ -801,10 +889,12 @@ export function normalizeHash(hash: unknown) {
   return Array.from(atob(hash), (byte) => byte.charCodeAt(0).toString(16).padStart(2, '0')).join('')
 }
 
-export function explorerPath(realm: string, suffix?: string) {
-  return `${EXPLORER_URL}${realm.slice('gno.land'.length)}${suffix ? `:${suffix}` : ''}`
+/** The realm's page on gnoweb of the chain the release runs on. */
+export function explorerPath(release: Release, realm: string, suffix?: string) {
+  return `${networkOf(release).explorerUrl}${realm.slice('gno.land'.length)}${suffix ? `:${suffix}` : ''}`
 }
 
-export function transactionLink(hash: string, node = RPC_URL) {
-  return `${node}/tx?hash=0x${hash}`
+/** The node's own receipt for a transaction on the chain the release runs on. */
+export function transactionLink(hash: string, release: Release) {
+  return `${networkOf(release).rpcUrl}/tx?hash=0x${hash}`
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { LIVE_PROGRAM, liveSpendingCheckURL } from '../../components/landing/live-program'
+import { LIVE_PLACE, LIVE_PROGRAM, liveSpendingCheckURL } from '../../components/landing/live-program'
 import { DEMO, realms, spendingCheckURL, transactionLink, type Workspace } from '../../lib/budget'
 
 test('malformed recorded links show a recovery link without a substitute verdict', async ({ page }) => {
@@ -39,7 +39,7 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
   await expect(check.getByText('Fits all three limits')).toBeVisible()
   await expect(check.getByText(/Replay · At this block/)).toBeVisible()
   await expect(trail.getByRole('link', { name: 'Inspect the expense payout' })).toHaveAttribute(
-    'href', transactionLink(DEMO.expensePayoutTx),
+    'href', transactionLink(DEMO.expensePayoutTx, DEMO.release),
   )
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
@@ -64,7 +64,7 @@ test('a visitor can compare and share a proposed expense alongside the recorded 
 test('a recorded selection opens the matching live fund check on a phone', async ({ page }) => {
   const checks: string[] = []
   const livePaths = realms(LIVE_PROGRAM.release)
-  const liveLabel = `live Fund #${LIVE_PROGRAM.id} (v${LIVE_PROGRAM.release})`
+  const liveLabel = `live Fund #${LIVE_PROGRAM.id} on ${LIVE_PLACE}`
   const expectedHref = liveSpendingCheckURL('100000', 'maintenance')
   const liveWorkspace: Workspace = {
     height: LIVE_PROGRAM.snapshotHeight,

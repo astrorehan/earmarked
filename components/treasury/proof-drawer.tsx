@@ -2,21 +2,23 @@
 
 import { useState, type ReactNode } from 'react'
 import { Icon, Status } from '@/components/ui'
-import { formatAmount, formatGnot, transactionLink, type ProofDetails } from '@/lib/budget'
+import { formatAmount, formatGnot, networkOf, releasePlace, transactionLink, type ProofDetails, type Release } from '@/lib/budget'
 import { proofQuery } from '@/lib/treasury-queries'
 import { Address, Dialog } from './dialog'
 import { prepareOnIntent, useTreasuryRead } from './read'
 import { EmptyState, Skeleton } from './states'
 
-export function ProofLink({ hash, onInspect, children, className }: {
+export function ProofLink({ hash, release, onInspect, children, className }: {
   hash: string
-  onInspect: (hash: string) => void
+  /** The fund's release: it names the chain the transaction is on. */
+  release: Release
+  onInspect: (hash: string, release: Release) => void
   children: ReactNode
   className?: string
 }) {
   return (
     <a
-      href={transactionLink(hash)}
+      href={transactionLink(hash, release)}
       className={className}
       aria-haspopup="dialog"
       onClick={(event) => {
@@ -25,9 +27,9 @@ export function ProofLink({ hash, onInspect, children, className }: {
           event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
         ) return
         event.preventDefault()
-        onInspect(hash)
+        onInspect(hash, release)
       }}
-      {...prepareOnIntent(proofQuery(hash))}
+      {...prepareOnIntent(proofQuery(hash, release))}
     >
       {children}
     </a>
@@ -39,13 +41,14 @@ const nativeEventLabels: Record<string, string> = {
   '/tm.StorageDepositEvent': 'Storage deposit',
 }
 
-export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => void }) {
+export function ProofDrawer({ hash, release, onClose }: { hash: string; release: Release; onClose: () => void }) {
   const [retry, setRetry] = useState(0)
-  const { data, error, loading } = useTreasuryRead<ProofDetails>(proofQuery(hash), retry, { remember: true })
+  const { data, error, loading } = useTreasuryRead<ProofDetails>(proofQuery(hash, release), retry, { remember: true })
+  const chain = networkOf(release)
 
   return (
     <Dialog title="On-chain transaction receipt" className="proof-drawer" onClose={onClose}>
-      <p className="dialog-intro">Decoded from Onyx testnet RPC</p>
+      <p className="dialog-intro">Decoded from {releasePlace(release).replace(/ \(release \d\)$/, '')} RPC</p>
       <div className="proof-header">
         <p className="label-mono">Transaction hash</p>
         <Address key={hash} address={hash} copyLabel="Copy transaction hash" />
@@ -60,13 +63,13 @@ export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => vo
       </div>
       <a
         className="button button-outline"
-        href={data?.rawRpcUrl ?? transactionLink(hash)}
+        href={data?.rawRpcUrl ?? transactionLink(hash, release)}
         target="_blank"
         rel="noreferrer"
       >
-        Open raw Onyx RPC JSON <Icon name="external" size={15} />
+        Open raw {chain.short} RPC JSON <Icon name="external" size={15} />
       </a>
-      {loading && !data && <Skeleton label="Reading Onyx transaction…" />}
+      {loading && !data && <Skeleton label={`Reading ${chain.short} transaction…`} />}
       {error && (
         <div className="form-error" role="alert">
           <p>{error}</p>
@@ -100,7 +103,7 @@ export function ProofDrawer({ hash, onClose }: { hash: string; onClose: () => vo
         <section className="proof-events" aria-labelledby="decoded-events">
           <h3 id="decoded-events">Decoded events</h3>
           {data.events.length === 0 ? (
-            <EmptyState icon="receipt" title="Onyx returned no events for this transaction." />
+            <EmptyState icon="receipt" title={`${chain.short} returned no events for this transaction.`} />
           ) : (
             <ol className="proof-timeline">
               {data.events.map((event, index) => (

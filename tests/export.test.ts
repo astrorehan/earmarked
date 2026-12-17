@@ -209,16 +209,34 @@ test('fetchBlockTimes asks for every unknown block in one read, caches results, 
   })
 
   const cache = new Map<number, string>()
-  const first = await fetchBlockTimes([100, 100, 101, 102], cache)
+  const first = await fetchBlockTimes([100, 100, 101, 102], '6', cache)
   assert.deepEqual([...first], [[100, '2026-12-07T12:00:00.877Z'], [102, '2026-12-07T12:00:00.877Z']])
   assert.deepEqual(reads, [[100, 101, 102]])
 
   // Known blocks are not asked for again.
-  assert.equal((await fetchBlockTimes([100], cache)).get(100), '2026-12-07T12:00:00.877Z')
+  assert.equal((await fetchBlockTimes([100], '6', cache)).get(100), '2026-12-07T12:00:00.877Z')
   assert.equal(reads.length, 1)
 
   t.mock.method(globalThis, 'fetch', async () => Response.json({ errors: [{ message: 'no' }] }, { status: 400 }))
-  assert.deepEqual([...(await fetchBlockTimes([100, 103], cache)).keys()], [100])
+  assert.deepEqual([...(await fetchBlockTimes([100, 103], '6', cache)).keys()], [100])
+})
+
+test('fetchBlockTimes reads each chain from its own index and never shares cached times between chains', async (t) => {
+  const reads: { url: string, heights: number[] }[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init?: RequestInit) => {
+    const heights = askedHeights(init)!
+    reads.push({ url: String(input), heights })
+    const time = String(input).includes('onyx') ? '2026-12-07T12:00:00Z' : '2026-12-17T01:00:00Z'
+    return blockTimes(heights, time)
+  })
+  // The same height is a different block on each chain.
+  assert.equal((await fetchBlockTimes([424242], 'mainnet')).get(424242), '2026-12-17T01:00:00.000Z')
+  assert.equal((await fetchBlockTimes([424242], '6')).get(424242), '2026-12-07T12:00:00.000Z')
+  assert.equal((await fetchBlockTimes([424242], 'mainnet')).get(424242), '2026-12-17T01:00:00.000Z')
+  assert.deepEqual(reads.map(({ url }) => url), [
+    'https://indexer.gno.land/graphql/query',
+    'https://indexer.onyx.testnets.gno.land/graphql/query',
+  ])
 })
 
 function gnoNumber(value: number | bigint, type = '1024') {

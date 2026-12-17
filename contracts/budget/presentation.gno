@@ -95,15 +95,36 @@ func PolicyLaneLinks(path string, programID int64, lanes []string) string {
 	return links.String()
 }
 
+type allocationSegment struct {
+	amount int64
+	label  string
+	color  string
+	x      int
+}
+
+type earmarkSegment struct {
+	amount int64
+	label  string
+	color  string
+}
+
+// svgText renders exactly what svg.Text with a style attribute renders, without
+// reaching into the svg package's struct fields.
+type svgText struct {
+	x, y int
+	text string
+}
+
+func (t svgText) String() string {
+	return `<text x="` + strconv.Itoa(t.x) + `" y="` + strconv.Itoa(t.y) +
+		`" dx="0" dy="0" rotate="" fill="#0f172a" style="font-family:system-ui,sans-serif;font-size:13px">` +
+		t.text + `</text>`
+}
+
 func AllocationBarSVG(ledger Ledger, reserveFloor int64, asset string) string {
 	ledger.AssertConserved()
 	protected := min64(ledger.Available, nonnegative(reserveFloor))
-	segments := []struct {
-		amount int64
-		label  string
-		color  string
-		x      int
-	}{
+	segments := []allocationSegment{
 		{ledger.Available - protected, "Available", "#047857", 12},
 		{protected, "Protected reserve floor", "#b45309", 111},
 		{ledger.Reserved, "Reserved", "#2563eb", 296},
@@ -137,23 +158,18 @@ type NamedLedger struct {
 
 func EarmarkBarSVG(general Ledger, earmarks []NamedLedger, reserveFloor int64, asset string) string {
 	general.AssertConserved()
-	type segment struct {
-		amount int64
-		label  string
-		color  string
-	}
 	palette := []string{"#2563eb", "#7c3aed", "#0891b2", "#d97706", "#db2777", "#4f46e5", "#0d9488", "#ea580c"}
 	protected := min64(general.Available, nonnegative(reserveFloor))
-	segments := make([]segment, 0, len(earmarks)+2)
-	segments = append(segments, segment{general.Available - protected, "General", "#047857"})
+	segments := make([]earmarkSegment, 0, len(earmarks)+2)
+	segments = append(segments, earmarkSegment{general.Available - protected, "General", "#047857"})
 	if reserveFloor > 0 {
-		segments = append(segments, segment{protected, "Reserve floor", "#b45309"})
+		segments = append(segments, earmarkSegment{protected, "Reserve floor", "#b45309"})
 	}
 	totalFree := general.Available
 	for i, e := range earmarks {
 		e.Ledger.AssertConserved()
 		totalFree = Add(totalFree, e.Ledger.Available)
-		segments = append(segments, segment{e.Ledger.Available, e.Name, palette[i%len(palette)]})
+		segments = append(segments, earmarkSegment{e.Ledger.Available, e.Name, palette[i%len(palette)]})
 	}
 	const barWidth = 552
 	const cols = 3
@@ -181,13 +197,13 @@ func EarmarkBarSVG(general Ledger, earmarks []NamedLedger, reserveFloor int64, a
 	return canvas.Render("Free " + MarkdownText(asset) + " across general funds and lane earmarks")
 }
 
-func CapMeterSVG(label string, used, cap int64, colorHex, asset string, decimals int) string {
+func CapMeterSVG(label string, used, limit int64, colorHex, asset string, decimals int) string {
 	RequireMemo(label)
 	color := strings.TrimPrefix(colorHex, "#")
 	if _, err := hex.DecodeString(color); err != nil || len(color) != 6 {
 		color = "2563eb"
 	}
-	usedText, capText := formatQuantity(used, decimals), formatQuantity(cap, decimals)
+	usedText, capText := formatQuantity(used, decimals), formatQuantity(limit, decimals)
 	title := label + " · " + usedText + " / " + capText
 	// Long realm denoms remain in the accessible label and the surrounding page.
 	if len(asset) <= 24 {
@@ -199,7 +215,7 @@ func CapMeterSVG(label string, used, cap int64, colorHex, asset string, decimals
 	}
 	barWidth := canvasWidth - 24
 	canvas := svg.NewCanvas(canvasWidth, 56).WithViewBox(0, 0, canvasWidth, 56)
-	width := scaledWidth(nonnegative(min64(used, cap)), cap, barWidth)
+	width := scaledWidth(nonnegative(min64(used, limit)), limit, barWidth)
 	canvas.Append(svg.NewRectangle(0, 0, canvasWidth, 56, "#f8fafc"),
 		svgLabel(12, 20, title),
 		svg.NewRectangle(12, 31, barWidth, 13, "#e2e8f0"))
@@ -209,11 +225,9 @@ func CapMeterSVG(label string, used, cap int64, colorHex, asset string, decimals
 	return canvas.Render(MarkdownText(label) + " · " + usedText + " of " + capText + " " + MarkdownText(asset) + " used")
 }
 
-func svgLabel(x, y int, text string) *svg.Text {
+func svgLabel(x, y int, text string) svgText {
 	text = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
-	element := svg.NewText(x, y, text, "#0f172a")
-	element.Attr.Style = "font-family:system-ui,sans-serif;font-size:13px"
-	return element
+	return svgText{x: x, y: y, text: text}
 }
 
 func scaledWidth(amount, total int64, width int) int {

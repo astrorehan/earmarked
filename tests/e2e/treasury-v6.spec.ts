@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID,
   realms,
   shortenAddress,
   type Bucket,
@@ -17,6 +16,11 @@ import {
 } from '../../lib/budget'
 import { depositAddress, depositSubpath, packageAddress } from '../../lib/deposit'
 import { buildSignUrl } from '../../lib/sign-link'
+import { NETWORKS } from '../../lib/network'
+import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '../../components/landing/live-program'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const reviewer1 = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'
@@ -675,12 +679,13 @@ test('v6 /sign renders summaries for deposit Sweep and open_grants Apply links',
   await expect(page.getByText('Fits all four limits')).toBeVisible()
 })
 
-test('landing what-if cases show release 6 Fund #3 figures with clean grammar and stay visible on click', async ({ page }) => {
+test('landing what-if cases show the live fund figures with clean grammar and stay visible on click', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
 
-  const heroCta = page.getByRole('link', { name: /Open live Fund #3/i }).first()
-  await expect(heroCta).toHaveAttribute('href', '/treasury?program=3&release=6')
+  // The live fund is mainnet Fund #1, which holds the same balances as Onyx Fund #3.
+  const heroCta = page.getByRole('link', { name: `Open live Fund #${LIVE_PROGRAM.id}` }).first()
+  await expect(heroCta).toHaveAttribute('href', LIVE_PROGRAM_URL)
 
   const whatIf = page.locator('#what-if')
   await whatIf.getByRole('button', { name: /AI agent asks 0\.08 GNOT/i }).click()

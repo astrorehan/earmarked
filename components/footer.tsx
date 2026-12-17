@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
-import { ADENA_URL, CURRENT_RELEASE, EXPLORER_URL, FAUCET_URL, REPO_URL, explorerPath, realms } from '@/lib/budget'
+import { ADENA_URL, REPO_URL, TESTNET_RELEASE, explorerPath, realms, versionOf } from '@/lib/budget'
+import { NETWORKS } from '@/lib/network'
 import { EarmarkedMark } from './brand-mark'
 import { Icon } from './ui'
 
@@ -116,7 +117,7 @@ export function Footer({ scene = false, site = '' }: {
           <p>A composable treasury for open-source work on Gno.land. One shared fund, every spend earmarked.</p>
           <p className="footer-network mono">
             <span className="amount-dot dot-green" aria-hidden />
-            Treasury v{CURRENT_RELEASE} · Onyx testnet
+            Treasury v{versionOf('mainnet')} · Gno.land mainnet
           </p>
         </div>
         <nav className="footer-links" aria-label="Footer">
@@ -135,15 +136,18 @@ export function Footer({ scene = false, site = '' }: {
             <SiteLink site={site} path="/updates">Updates</SiteLink>
           </div>
           <div>
-            <p className="label-mono">/ Onyx testnet</p>
-            <a href={explorerPath(realms(CURRENT_RELEASE).treasury)}>
-              Treasury v{CURRENT_RELEASE} realm <Icon name="external" size={13} />
+            <p className="label-mono">/ On chain</p>
+            <a href={explorerPath('mainnet', realms('mainnet').treasury)}>
+              Treasury on mainnet <Icon name="external" size={13} />
             </a>
-            <a href={EXPLORER_URL}>
-              Onyx explorer <Icon name="external" size={13} />
+            <a href={explorerPath(TESTNET_RELEASE, realms(TESTNET_RELEASE).treasury)}>
+              Treasury on Onyx testnet <Icon name="external" size={13} />
             </a>
-            <a href={FAUCET_URL}>
-              Gno Faucet <Icon name="external" size={13} />
+            <a href={NETWORKS.mainnet.explorerUrl}>
+              Gno.land explorer <Icon name="external" size={13} />
+            </a>
+            <a href={NETWORKS.testnet.faucetUrl}>
+              Testnet faucet <Icon name="external" size={13} />
             </a>
           </div>
           <div>

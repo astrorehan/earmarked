@@ -670,7 +670,7 @@ export function StoryStage({
               </button>
             )}
             <Link href={LIVE_PROGRAM_URL} className="story-cta-secondary">
-              See a real fund on Onyx <Icon name="external" size={15} />
+              See a real fund on Gno.land <Icon name="external" size={15} />
             </Link>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { isPositiveInt64, isRelease } from '@/lib/budget'
+import { releaseTag, chainName, isPositiveInt64, isRelease } from '@/lib/budget'
 import { exportProgramHistory, MAX_EXPORT_ROWS } from '@/lib/export'
 import { OnyxError } from '@/lib/onyx'
 import '@/lib/server-cache'
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const result = await exportProgramHistory(release, programId)
-    const filename = `earmarked-v${release}-${programId}-all.csv`
+    const filename = `earmarked-${releaseTag(release)}-${programId}-all.csv`
     const headers: Record<string, string> = {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"`,
@@ -35,6 +35,6 @@ export async function GET(request: NextRequest) {
     return new Response(result.csv, { status: 200, headers })
   } catch (error) {
     if (error instanceof OnyxError) return jsonError(error.message, error.status)
-    return jsonError('Onyx is temporarily unavailable. Could not export transactions.', 502)
+    return jsonError(`${chainName(release)} is temporarily unavailable. Could not export transactions.`, 502)
   }
 }

@@ -55,7 +55,7 @@ export function useReceipts(onSettled: () => void) {
         pending.map(async (receipt) => {
           try {
             const result = await readTreasury<TransactionLookup>(
-              `view=transaction&hash=${receipt.hash}`,
+              `view=transaction&release=${receipt.release}&hash=${receipt.hash}`,
               controller.signal,
             )
             return reconcileReceipt(receipt, result)

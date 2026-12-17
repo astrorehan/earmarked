@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { CHAIN_ID, explorerPath, MAX_INT64, programURL, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+import { explorerPath, MAX_INT64, programURL, realms, shortenAddress, transactionLink, type HistoryPage, type PeriodReport, type ProgramStatus, type Reservation, type Workspace } from '../../lib/budget'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -250,7 +254,7 @@ test('v4 policy dialogs link to the selected registered lane on Onyx', async ({ 
     const dialog = await openTeamPolicy(page, title)
     if (registered) await expect(dialog.getByText('Requester', { exact: true })).toBeVisible()
     const link = dialog.getByRole('link')
-    await expect(link).toHaveAttribute('href', explorerPath(path, suffix))
+    await expect(link).toHaveAttribute('href', explorerPath('4', path, suffix))
     await expect(link).toHaveAccessibleName(`View ${title} rules on Onyx`)
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
   }
@@ -509,7 +513,7 @@ test('v4 wallet follows a non-ugnot budget from creation to withdrawal and recei
       const hash = query.get('hash')!
       const transfers = hash === receiptHash ? [{ source: 'bank', amount: '125', denom: 'uother', sender: treasury, recipient: payee }]
         : [{ source: 'ledger', amount: '125', sender: treasury, recipient: payee }]
-      await route.fulfill({ json: { hash, height: '160', status: 'success', rawRpcUrl: transactionLink(hash), events: [], transfers } })
+      await route.fulfill({ json: { hash, height: '160', status: 'success', rawRpcUrl: transactionLink(hash, '4'), events: [], transfers } })
       return
     }
     if (view === 'policy') {
@@ -759,7 +763,7 @@ test('legacy active programs keep sponsor-only top-ups and program-level policy 
     await expect(topUp).toHaveAttribute('data-assigned', 'true')
     await expect(topUp).toHaveAttribute('data-ready', 'true')
     const dialog = await openTeamPolicy(page, 'Reimbursements')
-    await expect(dialog.getByRole('link', { name: 'View Reimbursements rules on Onyx', exact: true })).toHaveAttribute('href', explorerPath(path, '9'))
+    await expect(dialog.getByRole('link', { name: 'View Reimbursements rules on Onyx', exact: true })).toHaveAttribute('href', explorerPath('4', path, '9'))
     await dialog.getByRole('button', { name: 'Close dialog' }).click()
   }
 })

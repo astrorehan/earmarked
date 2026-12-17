@@ -2,9 +2,9 @@
 
 Earmarked is a multi-policy treasury protocol for Gno.land, built for the treasury rules in the draft Gno.land Constitution. One Treasury realm (`treasury/v6`) holds native coins (`ugnot` or bank denoms) or origin-verified **GRC20 tokens** (`gno.land/p/nt/grc20/v0`, including tokens listed in `gno.land/r/nt/grc20reg/v0`) across isolated programs. Each program has a **general bucket**, up to **8 pinned policy lanes** (each with its own **earmark bucket**, spending caps, and policy realm), a **reserve floor** protecting the general bucket, timelocked governance, instant lane freezes, partial approvals, and share-based pro-rata donor redemptions. Release 6 adds plain-transfer deposit addresses (`deposit/v6`), an open micro-grants policy (`open_grants/v6`), `RegisterFromRegistry`, and the gnoweb donor page fix.
 
-Release 6 is live on Onyx (`onyx-1`, deployed 7 December 2026 between blocks 1,690,052 and 1,693,399, reusing `budget/v4` from block 1,670,512) under deployer and namespace `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`. Release 5 (`.../v5`, blocks 1,670,512 to 1,670,597, pinned to commit [`10b6968`](https://github.com/astrorehan/earmarked/tree/10b6968f163b8ab71c4b3b2bb07610c9202da6fe)) stays live beside it as a fallback. Earlier releases (v1–v4) remain live on Onyx under `gno.land/{p,r}/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/...`. [Onyx deployments and evidence](ONYX.md)
+Release 6 is live on Gno.land mainnet (`gnoland-1`, packages since 16 December 2026, five showcase funds since 17 December; [mainnet record](MAINNET.md)) and on Onyx (`onyx-1`, deployed 7 December 2026 between blocks 1,690,052 and 1,693,399, reusing `budget/v4` from block 1,670,512) under deployer and namespace `gno.land/{p,r}/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/...`. Release 5 (`.../v5`, blocks 1,670,512 to 1,670,597, pinned to commit [`10b6968`](https://github.com/astrorehan/earmarked/tree/10b6968f163b8ab71c4b3b2bb07610c9202da6fe)) stays live beside it as a fallback. Earlier releases (v1–v4) remain live on Onyx under `gno.land/{p,r}/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/...`. [Onyx deployments and evidence](ONYX.md)
 
-- **Source verification:** `node scripts/verify-release-hashes.mjs` checks all 15 release 6 `.gno` source files in the current checkout (plus the pinned v3, v4, and v5 git snapshots) against their recorded LF-normalized SHA-256 hashes; with `--onyx` it also reads every file back from the live Onyx deployments (`vm/qfile`) and compares them. `gnomod.toml` is left out because the chain rewrites it. See [Release 6 source verification](ONYX.md#release-6-source-verification-lf-sha-256).
+- **Source verification:** `node scripts/verify-release-hashes.mjs` checks all 15 release 6 `.gno` source files in the current checkout (plus the pinned v3, v4, and v5 git snapshots) against their recorded LF-normalized SHA-256 hashes; with `--onyx` and `--mainnet` it also reads every file back from the live Onyx and mainnet deployments (`vm/qfile`) and compares them. The treasury, policy, stipends and deposit code on mainnet is byte-identical to Onyx release 6; only `budget/v4/presentation.gno` changed to pass mainnet's type check (renaming `cap` to `limit`, hoisting two named segment types and adding an `svgText` helper for the budget bar); the script pins the Onyx copy to commit `6bc045a`. `gnomod.toml` is left out because the chain rewrites it. See [Release 6 source verification](ONYX.md#release-6-source-verification-lf-sha-256).
 
 ---
 
@@ -37,7 +37,7 @@ flowchart LR
     T --> MDA["p/nt/mdalert/v0"]
 ```
 
-All external dependencies (`p/nt/avl/v0`, `p/nt/grc20/v0`, `r/nt/grc20reg/v0`, `p/nt/svg/v0`, `p/nt/ufmt/v0`, `p/nt/mdalert/v0`, `p/moul/txlink/v0`, `r/sys/users`) ship in Gno v1.8.0 and are live on Onyx (`onyx-1`).
+All external dependencies (`p/nt/avl/v0`, `p/nt/grc20/v0`, `r/nt/grc20reg/v0`, `p/nt/svg/v0`, `p/nt/ufmt/v0`, `p/nt/mdalert/v0`, `p/moul/txlink/v0`, `r/sys/users`) ship in Gno v1.8.0 and are live on Onyx (`onyx-1`) and on mainnet (`gnoland-1`).
 
 | Module | Release 6 path (`g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6`) | Responsibility |
 | --- | --- | --- |
@@ -213,7 +213,7 @@ After computing `amount`, Treasury removes the donor's stake, adds `amount` to `
 
 ### Storage reclamation (`PruneClosed`)
 
-`canPrune()` requires `status == Closed && unpaidClaims == 0 && activeCount == 0 && !pruned`. Unredeemed donor refund pools do **not** block pruning (`unpaidClaims` tracks only unwithdrawn approved item claims). `PruneClosed` deletes per-lane `items` and `usage` AVL trees (and each policy realm's own item/filed AVL trees) to refund Onyx storage deposits, while preserving every bucket's ledger, live contributions, and refund pools so donors can still `Redeem` after pruning.
+`canPrune()` requires `status == Closed && unpaidClaims == 0 && activeCount == 0 && !pruned`. Unredeemed donor refund pools do **not** block pruning (`unpaidClaims` tracks only unwithdrawn approved item claims). `PruneClosed` deletes per-lane `items` and `usage` AVL trees (and each policy realm's own item/filed AVL trees) to refund storage deposits, while preserving every bucket's ledger, live contributions, and refund pools so donors can still `Redeem` after pruning.
 
 ---
 

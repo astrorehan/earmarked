@@ -4,9 +4,11 @@ import { useState, type FormEvent } from 'react'
 import { CoinAmount } from '@/components/budget-card'
 import { Icon, PolicyTile, Status } from '@/components/ui'
 import { rescueDeposit, returnDeposit, sweepDeposit, type Action } from '@/lib/actions'
-import { isTokenAsset, programAssetUnit, programDenom } from '@/lib/assets'
+import { formatReadableAmount, isTokenAsset, programAssetUnit, programDenom } from '@/lib/assets'
 import {
+  chainName,
   findPolicy,
+  formatGnot,
   hasOpenFunding,
   policyInfo,
   programPolicies,
@@ -15,6 +17,7 @@ import {
   type Program,
 } from '@/lib/budget'
 import {
+  DEPOSIT_SEND_GAS,
   depositAddress,
   depositExplorerPath,
   depositFundExplorerPath,
@@ -58,9 +61,11 @@ function DepositBucketRow({
   const denom = programDenom(program) ?? 'ugnot'
   const derived = depositAddress(program.id, earmark, refundTo, program.release)
   const gnowebUrl = depositExplorerPath(program.id, earmark, refundTo, program.release)
+  const sendAmount = denom === 'ugnot' ? '1000000' : '1000'
   const sendCmd = gnokeyDepositSendCommand({
     to: derived,
-    amount: denom === 'ugnot' ? '1000000' : '1000',
+    release: program.release,
+    amount: sendAmount,
     denom,
     from: signer || '<your-key>',
   })
@@ -110,7 +115,7 @@ function DepositBucketRow({
       <div className="earmark-donor-head">
         <Address address={derived} copyLabel={`Copy ${title} deposit address`} />
         <a className="quiet-link" href={gnowebUrl} target="_blank" rel="noreferrer">
-          Deposit page on Onyx <Icon name="external" size={14} />
+          Deposit page on {chainName(program.release)} <Icon name="external" size={14} />
         </a>
       </div>
 
@@ -181,7 +186,9 @@ function DepositBucketRow({
       <details className="advanced-settings cli-disclosure">
         <summary>Send via gnokey bank transfer</summary>
         <p className="muted">
-          Send an ordinary bank transfer with Adena or gnokey, then click Sweep (anyone can sweep).
+          Send an ordinary bank transfer with Adena or gnokey, then click Sweep (anyone can sweep). This command sends{' '}
+          {formatReadableAmount(sendAmount, denom)} on {chainName(program.release)} (change <code>-send</code> for
+          another amount) and pays a {formatGnot(String(DEPOSIT_SEND_GAS.gasFee))} fee.
         </p>
         <code className="mono">{sendCmd}</code>
         <button

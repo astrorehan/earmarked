@@ -11,7 +11,7 @@ import {
 } from '../actions'
 import { isBankDenom, isProgramAsset, isTokenAsset, programDenom } from '../assets'
 import {
-  CHAIN_ID,
+  CURRENT_RELEASE,
   findPolicy,
   formatBlocksDuration,
   hasDynamicLanes,
@@ -19,18 +19,23 @@ import {
   hasMultiAsset,
   hasOpenFunding,
   isExitWindowOpen,
+  isMainnet,
   isNonNegativeInt64,
   isPolicyLane,
   isPositiveInt64,
+  isRelease,
   knownPolicyKind,
+  networkOf,
   realms,
+  releasePlace,
   RELEASES,
-  RPC_URL,
   type PolicyKind,
+  type Release,
   type SpendConstraint,
 } from '../budget'
 import { depositAddress, validateRefundAddress } from '../deposit'
 import { generateNonce, linkProofDigest, normalizePublicLink, proofDigest } from '../evidence'
+import { gasForMethod } from '../gas'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '../leftover-preview'
 import {
   getDeposit,
@@ -98,23 +103,8 @@ const methodPattern = /^[A-Z][A-Za-z0-9_]{0,63}$/
 const keyNamePattern = /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/
 const invalidMemoPattern = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[|\[\]<>]/u
 
-const lightMethods = new Set([
-  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Approve', 'ApprovePartial', 'Reject',
-  'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
-  'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
-  'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
-  'ApproveSchedule', 'RejectSchedule', 'StopSchedule',
-])
-
-function gasForCall(method: string) {
-  if (lightMethods.has(method) || method.startsWith('Cancel')) {
-    return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
-  }
-  if (method === 'PruneClosed') {
-    return { gasFee: 35_000, gasWanted: 30_000_000, maxDeposit: '500000ugnot' }
-  }
-  return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
-}
+/** The same gas, fee and storage deposit cap the app signs with (lib/gas.ts). */
+const gasForCall = gasForMethod
 
 function validateMemo(value: string, label: string, required = false): string {
   if (required && !value.trim()) {
@@ -1536,7 +1526,7 @@ export async function handlePrepareStipend(
       }
       paramNames = ['programID', 'lane', 'recipient', 'amountPerPayment', 'everyBlocks', 'payments', 'memo']
       summary = `Prepared unsigned ProposeSchedule call on stipends team "${team}" in Fund #${id}: ${readableAmount(amount, unit)} to ${recipient} ` +
-        `every ${everyBlocks} blocks (${formatBlocksDuration(everyBlocks)}), ${payments} payments. ` +
+        `every ${everyBlocks} blocks (${formatBlocksDuration(everyBlocks, release)}), ${payments} payments. ` +
         `${roles.quorum ?? 1} of ${roles.reviewers.length} approvers must agree; each payment then comes due on its own and anyone can run it with prepare_keeper duty "pay_due".`
     } else {
       const scheduleId = args.schedule?.trim() ?? ''
@@ -1916,7 +1906,7 @@ export async function handlePrepareCreateFund(
   try {
     const release = resolveRelease(args.release)
     if (!hasOpenFunding(release)) {
-      return toolError(`prepare_create_fund creates release 6 atomic batches (requested release "${release}"). Pass release "6".`)
+      return toolError(`prepare_create_fund creates release 6 atomic batches (requested release "${release}"). Pass release "mainnet" for Gno.land mainnet or "6" for the Onyx testnet.`)
     }
     const template = getSetupTemplate(args.template)
     if (!template) {
@@ -1953,11 +1943,14 @@ export async function handlePrepareCreateFund(
       issueDays: args.issueDays ?? basePlan.issueDays,
       maxHoldDays,
       govDelayDays: args.govDelayDays ?? basePlan.govDelayDays,
-      initialDeposit: args.initialDeposit !== undefined ? String(args.initialDeposit).trim() : basePlan.initialDeposit,
+      // On mainnet the opening deposit is real GNOT: only an amount the caller passed is attached, never the template's.
+      initialDeposit: args.initialDeposit !== undefined
+        ? String(args.initialDeposit).trim()
+        : isMainnet(release) ? '0' : basePlan.initialDeposit,
       teams: resolvedTeams,
     }
 
-    const validation = validateSetupPlan(plan)
+    const validation = validateSetupPlan(plan, release)
     if (!validation.valid) {
       const details = Object.entries(validation.errors)
         .map(([field, message]) => `${field}: ${message}`)
@@ -1969,7 +1962,7 @@ export async function handlePrepareCreateFund(
       ? requireProgramId(args.predictedProgramId)
       : predictNextProgramId((await getLatestProgram(release)).id)
 
-    const built = buildSetupCalls(plan, predictedProgramId)
+    const built = buildSetupCalls(plan, predictedProgramId, release)
     const trimmedCaller = args.caller?.trim()
     const signer = trimmedCaller && isAddress(trimmedCaller) ? trimmedCaller : undefined
     const signUrl = buildBatchSignUrl(built.calls, {
@@ -2001,10 +1994,15 @@ export async function handlePrepareCreateFund(
         ...(call.denom !== undefined && { denom: call.denom }),
       })),
       gnokeyCommands,
+      gnokeyCommandsNote:
+        'Each gnokey command is its own transaction, so this list is not atomic: if one fails, the ones before it stay on chain and the fund is left half set up. Prefer the signUrl, which signs every call as one atomic transaction.',
     }
 
     const summary = appendSignLine(
-      `Prepared atomic release 6 fund setup for “${plan.title}” (predicted Fund #${predictedProgramId}, ${built.budget.messageCount} messages in 1 signature, up to ${readableAmount(built.budget.maxStorageDepositUgnot, 'ugnot')} refundable storage deposit cap). ` +
+      `Prepared atomic fund setup on ${releasePlace(release)} for “${plan.title}” (predicted Fund #${predictedProgramId}, ${built.budget.messageCount} messages in 1 signature, ${readableAmount(built.budget.gasFeeUgnot, 'ugnot')} gas fee, up to ${readableAmount(built.budget.maxStorageDepositUgnot, 'ugnot')} refundable storage deposit cap). ` +
+        (built.opensFund
+          ? `Opening deposit: ${readableAmount(built.budget.openingDepositRaw, plan.asset)}${isMainnet(release) ? ' (real GNOT on mainnet)' : ''}. `
+          : 'No opening deposit: it is saved as a configured draft that opens when someone funds it. ') +
         built.summaryLines.join(' '),
       signUrl,
     )
@@ -2073,6 +2071,8 @@ export type SignerConfig = {
   gnokeyBin?: string
   gnokeyHome?: string
   rpcUrl?: string
+  /** The chain `rpcUrl` serves. Without it, `rpcUrl` is used for whichever chain a call names. */
+  rpcChainId?: string
   runner?: GnokeyRunner
 }
 
@@ -2137,6 +2137,7 @@ function buildGnokeyArgv(
     agentKey: string
     agentMaster?: string
     rpcUrl: string
+    chainId: string
     gnokeyHome?: string
   },
 ): string[] {
@@ -2148,7 +2149,7 @@ function buildGnokeyArgv(
     '-remote',
     params.rpcUrl,
     '-chainid',
-    CHAIN_ID,
+    params.chainId,
     '-pkgpath',
     params.realm,
     '-func',
@@ -2170,11 +2171,13 @@ function buildGnokeyArgv(
   ]
 }
 
-/** Every treasury and policy realm of every Earmarked release: the only realms the agent key may call. */
-function earmarkedRealmPaths(): Set<string> {
+/** Every treasury and policy realm of the Earmarked releases on one chain: the only realms the agent key may call there. */
+function earmarkedRealmPaths(release: Release): Set<string> {
+  const chain = networkOf(release)
   const paths = new Set<string>()
-  for (const release of RELEASES) {
-    for (const path of Object.values(realms(release))) if (path) paths.add(path)
+  for (const version of RELEASES) {
+    if (networkOf(version) !== chain) continue
+    for (const path of Object.values(realms(version))) if (path) paths.add(path)
   }
   return paths
 }
@@ -2187,10 +2190,17 @@ export async function handleSignAndBroadcast(
     amount?: string
     denom?: string
     confirm?: boolean
+    /** The fund's release, which names the chain: "mainnet" for Gno.land mainnet, "1"-"6" for the Onyx testnet. */
+    release?: string
   },
   config: SignerConfig,
 ): Promise<ToolResult> {
   try {
+    const release = args.release?.trim() || CURRENT_RELEASE
+    if (!isRelease(release)) {
+      return toolError('Choose release "mainnet" for Gno.land mainnet or "1"-"6" for the Onyx testnet.')
+    }
+    const chain = networkOf(release)
     const agentKey = config.agentKey.trim()
     if (!agentKey || !keyNamePattern.test(agentKey)) {
       return toolError('EARMARKED_AGENT_KEY must name a valid local gnokey key.')
@@ -2201,9 +2211,9 @@ export async function handleSignAndBroadcast(
     }
     const realm = args.realm.trim()
     if (!isOnyxRealmPath(realm)) {
-      return toolError('Enter a valid Onyx realm path (gno.land/r/...).')
+      return toolError('Enter a valid realm path (gno.land/r/...).')
     }
-    if (!earmarkedRealmPaths().has(realm)) {
+    if (!earmarkedRealmPaths(release).has(realm)) {
       return toolError('The agent signer only calls Earmarked realms. Use a prepare_* tool to build the call.')
     }
     const method = args.method.trim()
@@ -2236,7 +2246,8 @@ export async function handleSignAndBroadcast(
     }
 
     const bin = config.gnokeyBin?.trim() || 'gnokey'
-    const rpcUrl = config.rpcUrl?.trim() || RPC_URL
+    // A configured node only applies to the chain it was set for.
+    const rpcUrl = (config.rpcChainId === undefined || config.rpcChainId === chain.chainId ? config.rpcUrl?.trim() : '') || chain.rpcUrl
     const runner = config.runner ?? defaultGnokeyRunner
     const stdinText = `${password}\n`
 
@@ -2249,6 +2260,7 @@ export async function handleSignAndBroadcast(
       agentKey,
       agentMaster,
       rpcUrl,
+      chainId: chain.chainId,
       gnokeyHome: config.gnokeyHome,
     })
 
@@ -2293,6 +2305,7 @@ export async function handleSignAndBroadcast(
       agentKey,
       agentMaster,
       rpcUrl,
+      chainId: chain.chainId,
       gnokeyHome: config.gnokeyHome,
     })
     const castResult = await runner(bin, broadcastArgv, stdinText)
@@ -2311,7 +2324,7 @@ export async function handleSignAndBroadcast(
     const summary =
       `Broadcasted ${realm}.${method} with key "${agentKey}"` +
       (agentMaster ? ` (session key of ${agentMaster})` : '') +
-      ` on ${CHAIN_ID}` +
+      ` on ${chain.chainId}` +
       (txHash ? ` (tx ${txHash}).` : '.')
     return toolSuccess(summary, {
       simulated: true,

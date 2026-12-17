@@ -27,13 +27,23 @@ const entry = (overrides: Partial<NextActionEntry>): NextActionEntry => ({
 })
 
 test('keeper args accept several funds and the run flags', () => {
-  assert.deepEqual(parseKeeperArgs(['--fund', '2', '--fund', '3,4', '--broadcast', '--watch', '60']), {
+  assert.deepEqual(parseKeeperArgs(['--fund', '2', '--fund', '3,4', '--release', 'mainnet', '--broadcast', '--watch', '60']), {
     funds: ['2', '3', '4'],
-    release: CURRENT_RELEASE,
+    release: 'mainnet',
+    releaseGiven: true,
     broadcast: true,
     watchSeconds: 60,
   })
   assert.deepEqual(parseKeeperArgs(['--fund', '7', '--release', '4']).release, '4')
+  // Reading and simulating may follow the default chain.
+  assert.deepEqual(parseKeeperArgs(['--fund', '1']), { funds: ['1'], release: CURRENT_RELEASE, releaseGiven: false, broadcast: false })
+})
+
+test('a broadcasting keeper must name its chain, so a moved default never moves it', () => {
+  assert.throws(() => parseKeeperArgs(['--fund', '3', '--broadcast']), /--broadcast sends real transactions, so name the chain/)
+  assert.throws(() => parseKeeperArgs(['--fund', '3', '--broadcast', '--watch', '60']), /--release mainnet/)
+  assert.equal(parseKeeperArgs(['--fund', '6', '--release', '6', '--broadcast']).release, '6')
+  assert.equal(parseKeeperArgs(['--broadcast', '--release', 'mainnet', '--fund', '3']).broadcast, true)
 })
 
 test('keeper args refuse bad input', () => {

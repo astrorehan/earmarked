@@ -7,7 +7,7 @@ import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { DELETE, GET, OPTIONS, POST } from '../app/api/mcp/route'
-import { DEMO, EXPLORER_URL, realms, transactionLink } from '../lib/budget'
+import { DEMO, explorerPath, realms, transactionLink } from '../lib/budget'
 import {
   handleCheckSpend,
   handleGetActivity,
@@ -433,7 +433,7 @@ test('read tools: get_activity, verify_payout, and get_donor_receipt (v5 vs v4 g
         },
       })
     }
-    if (url === transactionLink(DEMO.payoutTx)) {
+    if (url === transactionLink(DEMO.payoutTx, DEMO.release)) {
       return Response.json({
         result: {
           height: '1468696',
@@ -494,14 +494,16 @@ test('read tools: get_activity, verify_payout, and get_donor_receipt (v5 vs v4 g
   assert.equal(activity.isError, undefined)
   assert.equal((activity.structuredContent as { transactions: unknown[] }).transactions.length, 1)
 
-  const payout = await handleVerifyPayout({ hash: `0x${DEMO.payoutTx.toUpperCase()}` })
+  const payout = await handleVerifyPayout({ hash: `0x${DEMO.payoutTx.toUpperCase()}`, release: DEMO.release })
   assert.equal(payout.isError, undefined)
   const payoutData = payout.structuredContent as {
+    network: string
     status: string
     transfers: { source: string; amount: string; recipient: string }[]
     withdrawals: { type: string }[]
   }
   assert.equal(payoutData.status, 'success')
+  assert.equal(payoutData.network, 'Onyx testnet')
   assert.equal(payoutData.transfers[0].source, 'bank')
   assert.equal(payoutData.transfers[0].amount, '600000')
   assert.equal(payoutData.transfers[0].recipient, clerk)
@@ -517,6 +519,34 @@ test('read tools: get_activity, verify_payout, and get_donor_receipt (v5 vs v4 g
   assert.equal(stakes.length, 2)
   assert.equal(stakes[1].earmark, 'reimbursements')
   assert.equal(stakes[1].redeemable, true)
+})
+
+test('verify_payout without a release asks mainnet first and the Onyx testnet only when mainnet has no such hash', async (t) => {
+  const hash = '7a'.repeat(32)
+  const asked: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const url = String(input)
+    asked.push(url)
+    if (url === transactionLink(hash, 'mainnet')) {
+      return Response.json({ error: { code: -32603, message: 'Internal error', data: 'tx not found' } })
+    }
+    if (url === transactionLink(hash, '6')) {
+      return Response.json({ result: { height: '1693183', tx_result: { ResponseBase: { Error: null, Events: [] } } } })
+    }
+    throw new Error(`Unexpected fetch: ${url}`)
+  })
+  const found = await handleVerifyPayout({ hash })
+  assert.equal(found.isError, undefined)
+  assert.deepEqual(asked, [transactionLink(hash, 'mainnet'), transactionLink(hash, '6')])
+  assert.equal((found.structuredContent as { network: string }).network, 'Onyx testnet')
+  assert.match(found.content[0].text, /on Onyx testnet at block 1693183/)
+
+  // A release that names a chain is never second-guessed.
+  asked.length = 0
+  const missing = await handleVerifyPayout({ hash, release: 'mainnet' })
+  assert.equal(missing.isError, true)
+  assert.deepEqual(asked, [transactionLink(hash, 'mainnet')])
+  assert.match(missing.content[0].text, /could not be found on Gno\.land/)
 })
 
 test('verify_evidence matches a known SHA-256 vector and detects tampered file bytes or wrong nonce', async (t) => {
@@ -917,7 +947,7 @@ test('prepare_* tools build valid unsigned calls, gnokey commands, and gnoweb tx
   assert.match(fundedData.gnokeyCommand, /-send 250000ugnot/)
   assert.equal(
     fundedData.txlinkUrl,
-    `${EXPLORER_URL}${paths5.treasury.slice('gno.land'.length)}$help&func=Fund&programID=1&earmark=reimbursements&.send=250000ugnot`,
+    `${explorerPath('5', paths5.treasury)}$help&func=Fund&programID=1&earmark=reimbursements&.send=250000ugnot`,
   )
 
   // 2. prepare_submit_request for v5 escalation
@@ -1012,7 +1042,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
 
     // Without confirm: true — simulates ONLY, never broadcasts
     const dryRun = await handleSignAndBroadcast(
-      { realm, method: 'Fund', args: ['1', ''], amount: '100000', denom: 'ugnot', confirm: false },
+      { realm, release: '5', method: 'Fund', args: ['1', ''], amount: '100000', denom: 'ugnot', confirm: false },
       { agentKey: 'agent-clerk', passwordFile: passFile, runner },
     )
     assert.equal(dryRun.isError, undefined)
@@ -1032,10 +1062,27 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     assert.equal((dryRun.structuredContent as { agentMaster?: string }).agentMaster, undefined)
     assert.doesNotMatch(dryRun.content[0].text, /session key/)
 
+    // On mainnet the same call goes to gnoland-1, and only the realms deployed there may be called.
+    calls.length = 0
+    const onMainnet = await handleSignAndBroadcast(
+      { realm: realms('mainnet').treasury, release: 'mainnet', method: 'Fund', args: ['1', ''], confirm: false },
+      { agentKey: 'agent-clerk', passwordFile: passFile, runner },
+    )
+    assert.equal(onMainnet.isError, undefined)
+    assert.equal(calls[0].args[calls[0].args.indexOf('-chainid') + 1], 'gnoland-1')
+    assert.equal(calls[0].args[calls[0].args.indexOf('-remote') + 1], 'https://rpc.gno.land:443')
+    calls.length = 0
+    const v5OnMainnet = await handleSignAndBroadcast(
+      { realm, release: 'mainnet', method: 'Fund', args: ['1', ''], confirm: false },
+      { agentKey: 'agent-clerk', passwordFile: passFile, runner },
+    )
+    assert.equal(v5OnMainnet.isError, true)
+    assert.equal(calls.length, 0)
+
     // With confirm: true — simulates first, then broadcasts
     calls.length = 0
     const live = await handleSignAndBroadcast(
-      { realm, method: 'Fund', args: ['1', ''], amount: '100000', denom: 'ugnot', confirm: true },
+      { realm, release: '5', method: 'Fund', args: ['1', ''], amount: '100000', denom: 'ugnot', confirm: true },
       { agentKey: 'agent-clerk', passwordFile: passFile, runner },
     )
     assert.equal(live.isError, undefined)
@@ -1049,7 +1096,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     // Simulation failure aborts before broadcast even when confirm: true
     calls.length = 0
     const failed = await handleSignAndBroadcast(
-      { realm, method: 'Fund', args: ['1', ''], confirm: true },
+      { realm, release: '5', method: 'Fund', args: ['1', ''], confirm: true },
       {
         agentKey: 'agent-clerk',
         passwordFile: passFile,
@@ -1067,7 +1114,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     // A gnokey session key signs for its master: -master goes right before the session key name in both sim and broadcast
     calls.length = 0
     const session = await handleSignAndBroadcast(
-      { realm, method: 'Fund', args: ['1', ''], confirm: true },
+      { realm, release: '5', method: 'Fund', args: ['1', ''], confirm: true },
       { agentKey: 'agent-session', agentMaster: 'earmarked-agent', passwordFile: passFile, runner },
     )
     assert.equal(session.isError, undefined)
@@ -1080,7 +1127,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
     // Session key also accepts a g1 master address and omits -master when agentMaster is blank
     calls.length = 0
     const sessionAddr = await handleSignAndBroadcast(
-      { realm: realms('6').deposit, method: 'Sweep', args: ['1', '', sponsor], confirm: false },
+      { realm: realms('6').deposit, release: '6', method: 'Sweep', args: ['1', '', sponsor], confirm: false },
       { agentKey: 'agent-session', agentMaster: sponsor, passwordFile: passFile, runner },
     )
     assert.equal(sessionAddr.isError, undefined)
@@ -1088,7 +1135,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
 
     calls.length = 0
     const blankMaster = await handleSignAndBroadcast(
-      { realm, method: 'Fund', args: ['1', ''], confirm: false },
+      { realm, release: '5', method: 'Fund', args: ['1', ''], confirm: false },
       { agentKey: 'agent-clerk', agentMaster: '   ', passwordFile: passFile, runner },
     )
     assert.equal(blankMaster.isError, undefined)
@@ -1097,7 +1144,7 @@ test('sign_and_broadcast simulates first, requires confirm: true, uses argv arra
 
     for (const bad of ['not a key!', '-flag']) {
       const badMaster = await handleSignAndBroadcast(
-        { realm, method: 'Fund', args: ['1', ''], confirm: false },
+        { realm, release: '5', method: 'Fund', args: ['1', ''], confirm: false },
         { agentKey: 'agent-session', agentMaster: bad, passwordFile: passFile, runner },
       )
       assert.equal(badMaster.isError, true)
@@ -2333,7 +2380,7 @@ test('defaultGnokeyRunner handles early child exit without unhandled EPIPE crash
   try {
     // Spawn node with non-existent "maketx" file so it exits immediately without reading stdin.
     const res = await handleSignAndBroadcast(
-      { realm: realms('5').treasury, method: 'Fund', args: ['1', ''], confirm: false },
+      { realm: realms('5').treasury, release: '5', method: 'Fund', args: ['1', ''], confirm: false },
       { agentKey: 'agent-clerk', passwordFile: passFile, gnokeyBin: process.execPath },
     )
     assert.equal(res.isError, true)

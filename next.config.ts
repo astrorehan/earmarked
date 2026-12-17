@@ -1,10 +1,13 @@
 import type { NextConfig } from 'next'
-import { CURRENT_RELEASE, DEFAULT_PROGRAM, RECORDED_CHECK_KEYS } from './lib/budget'
+import { CURRENT_RELEASE, DEFAULT_PROGRAM, defaultProgramFor, LEGACY_LINK_RELEASE, RECORDED_CHECK_KEYS } from './lib/budget'
 
 const docsHost = [{ type: 'host' as const, value: 'docs.earmarked.space' }]
 
 const query = (key: string, value?: string) => ({ type: 'query' as const, key, value })
-const release = query('release', '(?<release>[1-6])')
+// "mainnet" names a fund on Gno.land mainnet; 1 to 6 name a release on the Onyx testnet.
+const release = query('release', '(?<release>[1-6]|mainnet)')
+const mainnetRelease = query('release', 'mainnet')
+const testnetRelease = query('release', '(?<release>[1-6])')
 const program = query('program', '(?<program>[1-9]\\d{0,18})')
 
 const FUND_PAGES = [
@@ -19,8 +22,10 @@ const FUND_PAGES = [
  */
 const fundPages = FUND_PAGES.flatMap(({ source, page }) => [
   { source, has: [program, release], destination: `/fund/:release/:program${page}` },
-  { source, has: [program], missing: [query('release')], destination: `/fund/${CURRENT_RELEASE}/:program${page}` },
-  { source, has: [release], missing: [query('program')], destination: `/fund/:release/${DEFAULT_PROGRAM}${page}` },
+  // Links from before mainnet name a fund without its release, and they all meant the Onyx testnet.
+  { source, has: [program], missing: [query('release')], destination: `/fund/${LEGACY_LINK_RELEASE}/:program${page}` },
+  { source, has: [mainnetRelease], missing: [query('program')], destination: `/fund/mainnet/${defaultProgramFor('mainnet')}${page}` },
+  { source, has: [testnetRelease], missing: [query('program')], destination: `/fund/:release/${defaultProgramFor(LEGACY_LINK_RELEASE)}${page}` },
   // Without a fund, /treasury is the lobby and every other page is about the default fund.
   ...(page ? [[]] : [[query('item')], [query('lane')]]).map((has) => ({
     source,

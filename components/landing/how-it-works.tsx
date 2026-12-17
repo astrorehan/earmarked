@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Amount } from '@/components/budget-card'
 import { Icon, type IconName } from '@/components/ui'
 import { formatAmount } from '@/lib/budget'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL, MILESTONE_PROOF_URL } from './live-program'
+import { LIVE_FREE_BALANCE, LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SNAPSHOT_LABEL, MILESTONE_PROOF_URL } from './live-program'
 
 const policyCoins = [
   { lane: 'maintenance', label: 'Maintenance', mark: '2 / 3', icon: 'layers', tone: 'violet' },
@@ -25,7 +25,7 @@ function ReserveVisual() {
       <div className="bento-sheet-top">
         <div>
           <p className="bento-sheet-title">Fund #{LIVE_PROGRAM.id} ledger</p>
-          <p className="bento-sheet-sub mono">Onyx · v{LIVE_PROGRAM.release} · {LIVE_SNAPSHOT_LABEL}</p>
+          <p className="bento-sheet-sub mono">{LIVE_PLACE} · {LIVE_SNAPSHOT_LABEL}</p>
         </div>
         <span className="status-pill status-pill-sm candy-green">
           <Icon name="check" size={12} />

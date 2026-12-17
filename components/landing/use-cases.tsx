@@ -49,7 +49,7 @@ const USE_CASES: readonly UseCase[] = [
       'Month 3 reviewed and paid',
       'Month 6 reviewed and paid',
     ],
-    proof: { label: 'Fund #7 was set up from this template in one signature.', href: FUND_7_URL },
+    proof: { label: 'Testnet Fund #7 was set up from this template in one signature.', href: FUND_7_URL },
   },
   {
     scene: 'team',

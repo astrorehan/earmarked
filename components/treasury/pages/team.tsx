@@ -80,7 +80,7 @@ export function TeamPage({ lane }: { lane: string }) {
                   {policy && !policy.registered && <Status tone="amber">Needs setting up</Status>}
                   {policy && <PolicyTags policy={policy} height={current.height} status={current.program.status} release={current.program.release} />}
                   {policy?.path && (
-                    <a href={explorerPath(policy.path, policyExplorerSuffix(current.program, policy, team.lane))} className="quiet-link" target="_blank" rel="noreferrer">
+                    <a href={explorerPath(current.program.release, policy.path, policyExplorerSuffix(current.program, policy, team.lane))} className="quiet-link" target="_blank" rel="noreferrer">
                       Rules on Onyx <Icon name="external" size={15} />
                     </a>
                   )}
@@ -103,7 +103,7 @@ export function TeamPage({ lane }: { lane: string }) {
                   <div><dt>Limit per request</dt><dd>{readable(policy?.itemCap ?? '0')}</dd></div>
                   <div>
                     <dt>Each period lasts</dt>
-                    <dd>{formatBlocksDuration(current.program.periodBlocks)}{open && timeLeft ? <small className="muted"> · this one ends in {timeLeft}</small> : null}</dd>
+                    <dd>{formatBlocksDuration(current.program.periodBlocks, current.program.release)}{open && timeLeft ? <small className="muted"> · this one ends in {timeLeft}</small> : null}</dd>
                   </div>
                   {current.program.status === 'active' && policy?.pendingCapsETA && policy.pendingCapsETA !== '0' && (
                     <div className="dash-facts-wide">
@@ -114,7 +114,7 @@ export function TeamPage({ lane }: { lane: string }) {
                           {' '}· {current.height === '0'
                             ? `from block ${formatAmount(policy.pendingCapsETA)}`
                             : BigInt(policy.pendingCapsETA) > BigInt(current.height)
-                              ? `can be applied in ${formatBlocksDuration((BigInt(policy.pendingCapsETA) - BigInt(current.height)).toString())}`
+                              ? `can be applied in ${formatBlocksDuration((BigInt(policy.pendingCapsETA) - BigInt(current.height)).toString(), current.program.release)}`
                               : 'ready to apply now'}
                           {hasEarmarks(current.program.release) && '. The team is paused until it is applied or canceled.'}
                         </small>

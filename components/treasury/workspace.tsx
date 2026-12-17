@@ -19,14 +19,15 @@ import { ShellCard, WorkspaceShell, type WorkspaceNavigation } from '@/component
 import { Icon, Status, type IconName } from '@/components/ui'
 import { addPolicy, canFundProgram, createProgram, fundProgram, queueAddPolicy, standardPoliciesBatch, submitItem, type Action } from '@/lib/actions'
 import {
-  CHAIN_ID,
   CURRENT_RELEASE,
   DEFAULT_PROGRAM,
+  defaultProgramFor,
   DOCS_URL,
   formatAmount,
   hasDynamicLanes,
   hasEarmarks,
   hasMultiAsset,
+  hasOpenFunding,
   isLane,
   isOfficialFund,
   isPolicyLane,
@@ -34,10 +35,13 @@ import {
   isRelease,
   knownPolicyKind,
   MAX_POLICIES,
+  networkOf,
   policyInfo,
   programPolicies,
   programURL,
+  releasePlace,
   shortenAddress,
+  TESTNET_RELEASE,
   transactionLink,
   type Fund,
   type PolicyKind,
@@ -50,7 +54,7 @@ import {
   type Workspace,
 } from '@/lib/budget'
 import type { WalletInbox } from '@/lib/inbox'
-import { getSetupTemplate, type SetupTemplateId } from '@/lib/setup-plan'
+import { getSetupTemplate, type SetupRelease, type SetupTemplateId } from '@/lib/setup-plan'
 import { directoryQuery, fundQuery, inboxQuery, itemQuery } from '@/lib/treasury-queries'
 import {
   adena,
@@ -90,14 +94,14 @@ const DIALOGS = [
 
 type Overlay =
   | { type: 'select' }
-  | { type: 'setup'; template?: SetupTemplateId }
+  | { type: 'setup'; template?: SetupTemplateId; release?: SetupRelease }
   | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
   | { type: 'program' | 'refund' | 'period' | 'request' | 'follow'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
   | { type: 'action'; action: Action; account: WalletAccount }
-  | { type: 'proof'; hash: string }
+  | { type: 'proof'; hash: string; release: Release }
 
-/** Why no program is on screen: the link names none, Onyx has no such program, or Onyx did not answer. */
+/** Why no program is on screen: the link names none, the chain has no such program, or the chain did not answer. */
 export type ProgramFailure = 'invalid' | 'missing' | 'unavailable'
 
 export type ProgramAction = { label: string; icon: IconName | 'adena'; onClick: () => void; primary?: boolean }
@@ -121,7 +125,7 @@ type TreasuryState = {
   account?: WalletAccount
   /** The connected wallet's address, whichever chain it is on. */
   address?: string
-  /** The connected address once the wallet is on Onyx and can sign. */
+  /** The connected address once the wallet is on this fund's chain and can sign. */
   signer?: string
   roles: ProgramRoles
   rolesLoading: boolean
@@ -137,7 +141,10 @@ type TreasuryState = {
   openPeriod: () => void
   openRefund: () => void
   openFollow: () => void
-  inspect: (hash: string) => void
+  /** Shows the lobby for mainnet or the testnet; the choice stays in the address so a reload keeps it. */
+  chooseNetwork: (release: Release) => void
+  /** Opens a transaction receipt; the release names its chain and defaults to the open fund's. */
+  inspect: (hash: string, release?: Release) => void
   openItem: (item: Pick<Reservation, 'lane' | 'id'>) => void
   /** Opens the team picker for a new request. */
   openNewRequest: () => void
@@ -201,9 +208,13 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const fromProgram = playground ? params.get('program') : null
   const fromRelease = playground ? params.get('release') : null
   const returning = isPositiveInt64(fromProgram) && isRelease(fromRelease)
-  const id = fund?.id ?? (returning ? fromProgram : DEFAULT_PROGRAM)
-  const version = fund?.release ?? (returning ? fromRelease : CURRENT_RELEASE)
+  // The lobby shows one network at a time: mainnet unless the link asks for the testnet.
+  const lobbyNetwork = lobby ? params.get('network') : null
+  const lobbyRelease: Release = lobbyNetwork === 'testnet' ? TESTNET_RELEASE : lobbyNetwork === 'mainnet' ? 'mainnet' : CURRENT_RELEASE
+  const id = fund?.id ?? (returning ? fromProgram : lobby ? defaultProgramFor(lobbyRelease) : DEFAULT_PROGRAM)
+  const version = fund?.release ?? (returning ? fromRelease : lobby ? lobbyRelease : CURRENT_RELEASE)
   const release = isRelease(version) ? version : CURRENT_RELEASE
+  const chain = networkOf(release)
   const validId = isPositiveInt64(id) && isRelease(version)
   const itemId = params.get('item')
   const itemLane = params.get('lane') ?? ''
@@ -251,7 +262,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
   const sponsorHint = program?.sponsorRealm
   const sponsorRealm = hasMultiAsset(release) && resolvedSponsor?.address === sponsorAddress ? resolvedSponsor?.realm : undefined
   const address = account?.address
-  const signer = account?.chainId === CHAIN_ID ? account.address : undefined
+  const signer = account && account.chainId === chain.chainId ? account.address : undefined
   const href = useCallback(
     (path = '/treasury', extra?: Record<string, string>) => workspacePath(release, id, path, extra),
     [release, id],
@@ -345,7 +356,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       ? undefined
       : errorStatus === 404 ? 'missing' : errorStatus === 400 ? 'invalid' : 'unavailable'
 
-  // A fund Onyx did not answer for is asked again too, so its page fills in by itself once the node is back.
+  // A fund the chain did not answer for is asked again too, so its page fills in by itself once the node is back.
   const polls = program?.status === 'active' || program?.status === 'issuance_closed' || failure === 'unavailable'
   useEffect(() => {
     if (!polls) return
@@ -395,7 +406,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
 
   function requestAction(action: Action) {
     setOverlay(
-      account?.chainId === CHAIN_ID
+      account && account.chainId === chain.chainId
         ? { type: 'action', action, account }
         : { type: 'wallet', after: action, address },
     )
@@ -418,12 +429,12 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     receipt.release === program?.release && receipt.program === program.id && receipt.method === 'AddPolicy' && receipt.status === 'submitted',
   )
   const quickAddStatus = pendingDraftTransaction
-    ? 'Waiting for Onyx confirmation.'
+    ? `Waiting for ${chain.short} confirmation.`
     : canQuickAdd && loading ? 'Refreshing the draft teams…' : undefined
 
   async function quickAddPolicies() {
     if (!canQuickAdd || quickAddStatus || !program || !account) return
-    if (account.chainId !== CHAIN_ID) {
+    if (account.chainId !== chain.chainId) {
       setOverlay({ type: 'wallet', returnToProgram: programKey })
       return
     }
@@ -434,7 +445,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     ? policies.find((policy) => !policy.registered && !policy.retired)?.lane
     : undefined
   const openWallet = () => setOverlay({ type: 'wallet' })
-  const openSetup = () => setOverlay({ type: 'setup' })
+  const openSetup = (setupRelease?: SetupRelease) => setOverlay({ type: 'setup', release: setupRelease })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const create = () => requestAction(createProgram(release))
 
@@ -487,11 +498,18 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     openPolicy,
     openProgram: () => setOverlay({ type: 'program', key: programKey }),
     openProgramPicker: () => setOverlay({ type: 'select' }),
-    openSetup,
+    openSetup: () => openSetup(),
     openPeriod: () => setOverlay({ type: 'period', key: programKey }),
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
     openFollow: () => setOverlay({ type: 'follow', key: programKey }),
-    inspect: (hash) => setOverlay({ type: 'proof', hash }),
+    chooseNetwork: (next) => {
+      const query = new URLSearchParams(window.location.search)
+      if (next === CURRENT_RELEASE) query.delete('network')
+      else query.set('network', next === 'mainnet' ? 'mainnet' : 'testnet')
+      const search = query.toString()
+      window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname)
+    },
+    inspect: (hash, proofRelease) => setOverlay({ type: 'proof', hash, release: proofRelease ?? release }),
     openItem: (item) => window.history.pushState(null, '', href(pathname, { lane: item.lane, item: item.id })),
     openNewRequest: () => setOverlay({ type: 'request', key: programKey }),
     requestAction,
@@ -524,14 +542,14 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       <ShellCard
         icon={<Icon name="bank" />}
         title={returning ? `Back to Fund #${id}` : `Open live Fund #${id}`}
-        subtitle="Onyx testnet"
+        subtitle={releasePlace(release)}
         href={href()}
       />
     ) : (
       <ShellCard
         icon={<Icon name="layers" />}
         title={programName}
-        subtitle={<span className="mono">{failure ? 'No fund loaded' : `Fund #${id} · Onyx`}</span>}
+        subtitle={<span className="mono">{failure ? 'No fund loaded' : `Fund #${id} · ${chain.short}`}</span>}
         trailing={<Icon name="chevronUpDown" size={16} />}
         onClick={state.openProgramPicker}
         aria-haspopup="dialog"
@@ -574,7 +592,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       { href: '/updates', label: 'Updates', icon: <Icon name="list" />, external: true },
     ],
   }
-  const walletStatus = signer ? 'Connected · Onyx testnet' : address ? 'Switch to Onyx to sign' : 'Connect Adena wallet'
+  const walletStatus = signer ? `Connected · ${chain.name}` : address ? `Switch to ${chain.short} to sign` : 'Connect Adena wallet'
 
   return (
     <TreasuryContext.Provider value={state}>
@@ -598,6 +616,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
             error,
             hasProgram: Boolean(program),
             height: workspace?.height,
+            release,
           })
           return (
             <>
@@ -648,7 +667,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
           <div className="workspace-stale" role="status">
             <Icon name="clock" size={17} />
             <p>
-              Onyx did not answer the last refresh.{' '}
+              {chain.short} did not answer the last refresh.{' '}
               {workspace.height !== '0' ? `Showing the fund as of block ${formatAmount(workspace.height)}.` : 'Showing the last reading.'}
             </p>
             <button type="button" className="quiet-link" disabled={loading} onClick={refresh}>
@@ -660,7 +679,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
           <div className="workspace-community" role="note">
             <Icon name="info" size={17} />
             <p>
-              <strong>Community fund.</strong> Anyone can open a fund on Onyx. This one is run by{' '}
+              <strong>Community fund.</strong> Anyone can open a fund on {chain.short}. This one is run by{' '}
               <span className="mono" title={program.sponsor}>{shortenAddress(program.sponsor)}</span>, not the Earmarked
               team. Check who that is before you add money.
             </p>
@@ -692,7 +711,8 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       )}
       {visibleOverlay?.type === 'setup' && (
         <SetupWizard
-          key={visibleOverlay.template ?? 'default'}
+          key={`${visibleOverlay.release ?? ''}:${visibleOverlay.template ?? 'default'}`}
+          release={visibleOverlay.release ?? (hasOpenFunding(release) ? release : 'mainnet')}
           account={account}
           onAccount={updateAccount}
           onComplete={completeAction}
@@ -703,6 +723,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       {visibleOverlay?.type === 'wallet' && (
         <WalletDialog
           account={account}
+          release={release}
           onAccount={updateAccount}
           onClose={() => setOverlay(
             visibleOverlay.returnToProgram === programKey ? { type: 'program', key: programKey }
@@ -732,7 +753,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
         />
       )}
       {visibleOverlay?.type === 'action' && (
-        <ActionDialog action={visibleOverlay.action} account={visibleOverlay.account} onComplete={completeAction} onClose={closeDialog} />
+        <ActionDialog action={visibleOverlay.action} account={visibleOverlay.account} release={release} onComplete={completeAction} onClose={closeDialog} />
       )}
       {visibleOverlay?.type === 'program' && context && (
         <ProgramDialog
@@ -768,7 +789,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       {visibleOverlay?.type === 'refund' && context && workspace.refund && (
         <RefundDialog {...context} refund={workspace.refund} />
       )}
-      {visibleOverlay?.type === 'proof' && <ProofDrawer hash={visibleOverlay.hash} onClose={closeDialog} />}
+      {visibleOverlay?.type === 'proof' && <ProofDrawer hash={visibleOverlay.hash} release={visibleOverlay.release} onClose={closeDialog} />}
     </TreasuryContext.Provider>
   )
 }
@@ -785,9 +806,10 @@ function ReceiptCard({
   release: Release
   program: string
   onOpen: (release: Release, program: string) => void
-  onInspect: (hash: string) => void
+  onInspect: (hash: string, release: Release) => void
   live?: boolean
 }) {
+  const receiptChain = networkOf(receipt.release)
   const created = receipt.method === 'CreateProgram' && receipt.status === 'confirmed' ? receipt.program : undefined
   return (
     <div className="receipt" role={live ? 'status' : undefined} data-status={receipt.status}>
@@ -798,15 +820,15 @@ function ReceiptCard({
         {receipt.status === 'confirmed'
           ? 'Transaction confirmed.'
           : receipt.status === 'submitted'
-            ? 'Transaction submitted. Waiting for Onyx confirmation.'
-            : (receipt.error ?? 'Onyx rejected the transaction.')}
+            ? `Transaction submitted. Waiting for ${receiptChain.short} confirmation.`
+            : (receipt.error ?? `${receiptChain.short} rejected the transaction.`)}
         {receipt.hash && receipt.status !== 'submitted' && (
-          <ProofLink className="quiet-link" hash={receipt.hash} onInspect={onInspect}>
+          <ProofLink className="quiet-link" hash={receipt.hash} release={receipt.release} onInspect={onInspect}>
             Inspect transaction receipt <Icon name="receipt" size={14} />
           </ProofLink>
         )}
         {receipt.hash && receipt.status === 'submitted' && (
-          <a className="quiet-link" href={transactionLink(receipt.hash)} target="_blank" rel="noreferrer">
+          <a className="quiet-link" href={transactionLink(receipt.hash, receipt.release)} target="_blank" rel="noreferrer">
             View transaction <Icon name="external" size={14} />
           </a>
         )}
@@ -830,7 +852,7 @@ export function ProgramUnavailable() {
         <span className="problem-state-icon"><Icon name="alert" /></span>
         <div className="problem-state-copy">
           <p className="problem-state-title">This fund can&apos;t be read right now.</p>
-          <p>{error ?? 'Onyx is temporarily unavailable. Try again.'} Nothing on chain changes while this page waits.</p>
+          <p>{error ?? `${networkOf(release).short} is temporarily unavailable. Try again.`} Nothing on chain changes while this page waits.</p>
           <div className="problem-state-actions">
             <button type="button" className="button button-small" disabled={loading} onClick={refresh}>
               <Icon name="refresh" size={16} /> {loading ? 'Retrying…' : 'Retry'}
@@ -851,12 +873,12 @@ export function ProgramUnavailable() {
       <div className="problem-state-copy">
         <p className="problem-state-title">
           {failure === 'missing'
-            ? `There is no Fund #${id}${release === CURRENT_RELEASE ? '' : ' among the older funds'}.`
+            ? `There is no Fund #${id}${release === CURRENT_RELEASE ? '' : release === TESTNET_RELEASE ? ' on the Onyx testnet' : ' among the older funds'}.`
             : "This link doesn't name a fund."}
         </p>
         <p>
           {failure === 'missing'
-            ? 'Onyx has no record of it. Check the number in the link, or pick a fund from the list.'
+            ? `${releasePlace(release)} has no record of it. Check the number in the link, or pick a fund from the list.`
             : 'Check the fund number in the link, or pick a fund from the list.'}
         </p>
         <div className="problem-state-actions">

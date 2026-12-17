@@ -42,7 +42,7 @@ export function periodTimeLeft(program: Program, height: string) {
   if (height === '0') return ''
   const end = BigInt(program.startHeight) + (BigInt(program.period) + 1n) * BigInt(program.periodBlocks)
   const left = end - BigInt(height)
-  return left > 0n ? formatBlocksDuration(left.toString()) : ''
+  return left > 0n ? formatBlocksDuration(left.toString(), program.release) : ''
 }
 
 export function ProgramMeta() {
@@ -231,7 +231,7 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
             <span className="dash-team-note">
               <Icon name="users" size={14} /> {committee.quorum ?? 1} of {committee.reviewers.length} reviewers
               {committee.maxOpen !== undefined && ` · ${openAppsCount}/${committee.maxOpen} open`}
-              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks)} window`}
+              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks, program.release)} window`}
             </span>
           )}
           {policy.earmark && (
@@ -259,7 +259,7 @@ export function TeamCard({ team, workspace, href }: { team: Team; workspace: Wor
             <span className="dash-team-note">
               <Icon name="users" size={14} /> {committee.quorum ?? 1} of {committee.reviewers.length} reviewers
               {committee.maxOpen !== undefined && ` · ${openAppsCount}/${committee.maxOpen} open`}
-              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks)} window`}
+              {committee.maxHoldBlocks && ` · ${formatBlocksDuration(committee.maxHoldBlocks, program.release)} window`}
             </span>
           )}
           {policy.earmark && (

@@ -1,6 +1,6 @@
 // Keeper logic for `npm run keeper` (entry: mcp/keeper.ts).
 
-import { CURRENT_RELEASE, isPositiveInt64, isRelease, RELEASES } from '../budget'
+import { CURRENT_RELEASE, isPositiveInt64, isRelease, networkOf, releasePlace, RELEASES } from '../budget'
 import { handleGetNextActions } from './authority'
 import type { NextActionEntry, UpcomingDutyEntry } from './authority'
 import type { PreparedCallData } from './format'
@@ -9,6 +9,8 @@ import { handleSignAndBroadcast, type SignerConfig } from './write-tools'
 export type KeeperOptions = {
   funds: string[]
   release: string
+  /** Whether --release was given. Broadcasting needs it, so a default that moves never moves a running keeper. */
+  releaseGiven: boolean
   broadcast: boolean
   watchSeconds?: number
 }
@@ -20,14 +22,15 @@ export type KeeperTask = {
   call: PreparedCallData
 }
 
-const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release 6] [--broadcast] [--watch <seconds>]
+const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release mainnet|1-6] [--broadcast] [--watch <seconds>]
 
 Without a key it prints sign links. With EARMARKED_AGENT_KEY and
 EARMARKED_AGENT_PASSWORD_FILE set it simulates each duty, and with
---broadcast it sends them.`
+--broadcast it sends them. --release defaults to mainnet; --broadcast
+needs it spelled out (--release mainnet, or --release 6 for Onyx).`
 
 export function parseKeeperArgs(argv: string[]): KeeperOptions {
-  const options: KeeperOptions = { funds: [], release: CURRENT_RELEASE, broadcast: false }
+  const options: KeeperOptions = { funds: [], release: CURRENT_RELEASE, releaseGiven: false, broadcast: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const value = () => {
@@ -47,6 +50,7 @@ export function parseKeeperArgs(argv: string[]): KeeperOptions {
         const release = value()
         if (!isRelease(release)) throw new Error(`Release "${release}" is not one of ${RELEASES.join(', ')}.`)
         options.release = release
+        options.releaseGiven = true
         break
       }
       case '--broadcast':
@@ -66,6 +70,11 @@ export function parseKeeperArgs(argv: string[]): KeeperOptions {
     }
   }
   if (options.funds.length === 0) throw new Error(`Name at least one fund.\n\n${USAGE}`)
+  if (options.broadcast && !options.releaseGiven) {
+    throw new Error(
+      `--broadcast sends real transactions, so name the chain: add --release mainnet (Gno.land mainnet) or --release 6 (Onyx testnet).\n\n${USAGE}`,
+    )
+  }
   return options
 }
 
@@ -132,6 +141,7 @@ export async function runKeeperRound(
           args: task.call.args,
           ...(task.call.amount !== undefined && { amount: task.call.amount, denom: task.call.denom }),
           confirm: options.broadcast,
+          release: options.release,
         },
         signer,
       )
@@ -167,6 +177,9 @@ export async function runKeeper(argv: string[]) {
     process.stderr.write('EARMARKED_AGENT_KEY is set, so EARMARKED_AGENT_PASSWORD_FILE must name the file with its password.\n')
     process.exitCode = 2
     return
+  }
+  if (isRelease(options.release)) {
+    log(`Keeper on ${releasePlace(options.release)} (chain ${networkOf(options.release).chainId}).`)
   }
   log(
     signer

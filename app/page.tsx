@@ -8,14 +8,14 @@ import { FaqList } from '@/components/landing/faq'
 import { FinalCta } from '@/components/landing/final-cta'
 import { GuaranteesSection } from '@/components/landing/guarantees'
 import { HowItWorks } from '@/components/landing/how-it-works'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
+import { LIVE_CHAIN, LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, RESERVE_FLOOR_PROOF_URL } from '@/components/landing/live-program'
 import { HeroStage } from '@/components/landing/phone-stage'
 import { ScrollStatement } from '@/components/landing/scroll-statement'
 import { TreasuryDiagram } from '@/components/landing/treasury-diagram'
 import { UseCasesSection } from '@/components/landing/use-cases'
 import { WhatIfSection } from '@/components/landing/what-if'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { CURRENT_RELEASE, formatAmount, formatGnot } from '@/lib/budget'
+import { formatAmount, formatGnot, SHOWCASES, versionOf } from '@/lib/budget'
 import './landing.css'
 
 function Hero() {
@@ -31,8 +31,8 @@ function Hero() {
             <span className="live-ping-ring" />
             <span className="live-ping-core" />
           </span>
-          <span>Deployed on Onyx testnet</span>
-          <span className="chip-extra"> · Treasury v{CURRENT_RELEASE} · Gno.land</span>
+          <span>Live on Gno.land mainnet</span>
+          <span className="chip-extra"> · Treasury v{versionOf(LIVE_PROGRAM.release)}</span>
         </span>
 
         <BlurInWords
@@ -75,7 +75,7 @@ function Hero() {
 
         <a href={RESERVE_FLOOR_PROOF_URL} className="hero-proof mono">
           <span className="amount-dot dot-green" aria-hidden />
-          <span>See Onyx refuse a 0.15 GNOT (150,000 ugnot) request that would touch the reserve floor</span>
+          <span>See {LIVE_CHAIN} refuse a 0.15 GNOT (150,000 ugnot) request that would touch the reserve floor</span>
           <Icon name="external" size={14} className="hero-proof-arrow" />
         </a>
 
@@ -105,7 +105,7 @@ function Hero() {
             </span>
           </div>
           <p className="hero-ecosystem-caption">
-            Gno.land Onyx · Adena wallet · Maintenance, Reimbursements, Operations, Emergency, AI agent, Open grants &amp; Stipends
+            Gno.land mainnet · Adena wallet · Maintenance, Reimbursements, Operations, Emergency, AI agent, Open grants &amp; Stipends
           </p>
         </div>
       </div>
@@ -138,7 +138,7 @@ const questions = [
   {
     question: 'Do I need a wallet to try it?',
     answer:
-      'No. Anyone can open a fund, inspect its teams and verify every payout on Onyx, or play every role in the sandbox. Connect Adena only to sign transactions on Onyx.',
+      'No. Anyone can open a fund, inspect its teams and verify every payout on Gno.land, or play every role in the sandbox. Connect Adena only to sign transactions.',
   },
   {
     question: 'Who approves a request?',
@@ -163,7 +163,7 @@ const questions = [
   {
     question: 'What happens to unused money?',
     answer:
-      'When a fund closes and every hold is resolved, each donor redeems their share of what is left in the bucket they funded, pro rata. In settled Fund #1, the Reimbursements donor received 0.10 GNOT (100,000 ugnot) back, the general fund returned 0.44 GNOT (440,000 ugnot), and a deposit address sent 0.05 GNOT (50,000 ugnot) back to its refund address.',
+      `When a fund closes and every hold is resolved, each donor redeems their share of what is left in the bucket they funded, pro rata. In settled Fund #${SHOWCASES.settled.program}, the Reimbursements donor received 0.10 GNOT (100,000 ugnot) back, the general fund returned 0.44 GNOT (440,000 ugnot), and a deposit address sent 0.05 GNOT (50,000 ugnot) back to its refund address.`,
   },
   {
     question: 'Can an AI agent spend from the fund?',
@@ -183,7 +183,7 @@ const questions = [
   {
     question: 'Which network is this on?',
     answer:
-      'Earmarked runs on the Gno.land Onyx testnet (chain onyx-1), built for the treasury rules in the draft Gno.land Constitution. Use test GNOT from the Gno Faucet to fund a program and pay for transactions.',
+      `Earmarked runs on Gno.land mainnet (chain gnoland-1), built for the treasury rules in the draft Gno.land Constitution. The showcase funds hold real GNOT, and Fund #${SHOWCASES.govdao.program} returned its leftover to the real GovDAO treasury. To try it for free, switch to the Onyx testnet (chain onyx-1): the same contracts run there, and the Gno Faucet gives test GNOT.`,
   },
 ]
 

@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { CHAIN_ID, realms, shortenAddress, type LanePolicy, type PolicyDetails, type Reservation, type Workspace } from '../../lib/budget'
+import { realms, shortenAddress, type LanePolicy, type PolicyDetails, type Reservation, type Workspace } from '../../lib/budget'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const coordinator = 'g1zmjt6e8yxu6fnte5kwakj8v8twuc54eqmt94ln'

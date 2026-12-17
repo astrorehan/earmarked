@@ -8,14 +8,18 @@ const { values: { app, ref } } = parseArgs({
   },
 });
 const rpc = "https://rpc.onyx.testnets.gno.land";
+const mainnetRpc = "https://rpc.gno.land:443";
 const repository = "astrorehan/earmarked";
 const treasury = "gno.land/r/g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct/shared_budget/treasury";
 const custody = "g1nt6v2ymztws9fqgqehx6u0jcvhjhtr8lvjynzm";
 const contributor = "g12r20ds4wv9zy0cumg9lurdl0l0g3a7ct9lzjnt";
 const recipient = "g15d6xutfpf8vmk8uymle29606y68c0k8gc8v9jj";
 const video = "/demo/earmarked.webm";
-// Release 6, the current release: Fund #3 is the live showcase, Fund #4 the open micro-grants pool.
+// Release 6 runs on Gno.land mainnet and on Onyx, at the same paths. On mainnet Fund #1 is the live showcase, Fund #2
+// the open micro-grants pool, Fund #3 the stipends, Fund #4 settled and Fund #5 returned to GovDAO; on Onyx Fund #3
+// is the live showcase and Fund #4 the open micro-grants pool.
 const earmarked = "gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked";
+const earmarkedBudget = "gno.land/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4";
 const showcaseDonor = "g15yj279rungs8866wc2l2urjw6tedejywdpq8jq";
 
 async function read(url, headers) {
@@ -43,8 +47,8 @@ async function json(url) {
   }
 }
 
-async function query(path, expression) {
-  const url = new URL("/abci_query", rpc);
+async function query(path, expression, node = rpc) {
+  const url = new URL("/abci_query", node);
   url.search = new URLSearchParams({
     path: JSON.stringify(path),
     data: `0x${Buffer.from(expression).toString("hex")}`,
@@ -155,6 +159,77 @@ const liveChecks = [
   { lane: "agent", amount: "80000", allowed: false, limit: "item_cap" },
 ];
 
+// Mainnet Fund #1 holds the same balances as Onyx Fund #3, so it gives the same verdicts.
+function verifyMainnet() {
+  const fundIds = ["1", "2", "3", "4", "5"];
+  return [
+    probe("Gno.land mainnet RPC", async () => {
+      const { result } = await json(`${mainnetRpc}/status`);
+      assert.equal(result?.node_info?.network, "gnoland-1");
+      return `gnoland-1 at block ${result.sync_info.latest_block_height}`;
+    }),
+    ...[earmarkedBudget, ...["treasury", "maintenance", "reimbursements", "optimistic", "escalation", "deposit", "open_grants", "stipends"]
+      .map((realm) => `${earmarked}/${realm}/v6`)].map((path) => probe(`Mainnet ${path.split("/").slice(-2).join("/")} package`, async () => {
+      const metadata = JSON.parse(await query("vm/qpkgmeta_json", path, mainnetRpc));
+      assert.equal(metadata.path, path);
+      assert.equal(metadata.status, "live");
+      return `live, block ${metadata.height}`;
+    })),
+    probe("Mainnet Fund #1 donor page", async () => {
+      const page = await query("vm/qrender", `${earmarked}/treasury/v6:1/donor/${showcaseDonor}`, mainnetRpc);
+      assert.ok(page.includes("Donor Receipt"), "Expected the Fund #1 donor receipt");
+      return "renders";
+    }),
+    probe("Mainnet Fund #2 open grant", async () => {
+      const page = await query("vm/qrender", `${earmarked}/open_grants/v6:2/docs/1`, mainnetRpc);
+      assert.ok(page.includes("Grant application 1"), "Expected Fund #2 docs application 1");
+      return "renders";
+    }),
+    probe("App mainnet directory", async () => {
+      // The directory lists six funds a page, newest first, so follow its cursor until every showcase fund is seen.
+      const programs = [];
+      let before;
+      for (let page = 0; page < 20; page++) {
+        const directory = await api({ view: "directory", release: "mainnet", ...(before && { before }) });
+        programs.push(...(directory.programs ?? []));
+        if (fundIds.every((id) => programs.some((program) => program.id === id)) || !directory.next) break;
+        before = directory.next;
+      }
+      for (const id of fundIds) {
+        assert.ok(programs.some((program) => program.id === id && program.release === "mainnet"), `Expected Fund #${id} in the directory`);
+      }
+      return `${programs.length} funds`;
+    }),
+    ...fundIds.map((id) => probe(`App mainnet Fund #${id}`, async () => {
+      const { program } = await api({ release: "mainnet", program: id });
+      assert.equal(program?.release, "mainnet");
+      assert.equal(program.id, id);
+      assert.equal(program.status, ["4", "5"].includes(id) ? "closed" : "active");
+      return `${program.title} (${program.status})`;
+    })),
+    ...liveChecks.map(({ lane, amount, allowed, limit }) => probe(`App mainnet Fund #1 ${lane} ${amount}`, async () => {
+      const check = await api({ view: "check", release: "mainnet", program: "1", lane, amount });
+      assert.equal(check.amount, amount);
+      assert.equal(check.allowed, allowed);
+      assert.equal(check.bindingConstraint, limit);
+      return limit || "allowed";
+    })),
+    probe("App landing names mainnet", async () => {
+      const { body } = await read(new URL("/", app));
+      assert.ok(body.toString().includes("Live on Gno.land mainnet"), "Expected the landing page to say it runs on mainnet");
+      return "Live on Gno.land mainnet";
+    }),
+    // The lobby follows the app's default release, which a NEXT_PUBLIC_SHARED_BUDGET_RELEASE override would change.
+    probe("App lobby opens mainnet", async () => {
+      const { body } = await read(new URL("/treasury", app));
+      const html = body.toString();
+      assert.ok(html.includes("Running on Gno.land mainnet."), "Expected the lobby to open mainnet by default");
+      assert.ok(!html.includes("Running on the Gno.land Onyx testnet."), "The lobby opened the testnet by default");
+      return "Running on Gno.land mainnet";
+    }),
+  ];
+}
+
 function verifyRelease6() {
   return [
     ...["treasury", "deposit", "open_grants"].map((realm) => probe(`Onyx v6 ${realm} package`, async () => {
@@ -206,7 +281,7 @@ function verifyRelease6() {
   ];
 }
 
-console.log(`${new Date().toISOString()} | App ${new URL(app).origin} | Onyx treasury v3, v4 and v6`);
+console.log(`${new Date().toISOString()} | App ${new URL(app).origin} | Gno.land mainnet, and Onyx treasury v3, v4 and v6`);
 await Promise.all([
   probe("Onyx RPC", async () => {
     const { result } = await json(`${rpc}/status`);
@@ -262,6 +337,7 @@ await Promise.all([
     height: "1562785", amount: "300000", sender: custody, recipient,
     type: "Withdrawn", attrs: { lane: "reimbursements", item: "1", recipient },
   }),
+  ...verifyMainnet(),
   ...verifyRelease6(),
   verifyGitHub(),
   probe("App video", () => verifyVideo(new URL(video, app), true)),

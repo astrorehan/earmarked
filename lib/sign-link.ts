@@ -9,6 +9,7 @@ import {
   isPositiveInt64,
   MAX_SCHEDULE_BLOCKS,
   realms,
+  releasePlace,
   SITE_URL,
   type Release,
 } from './budget'
@@ -29,7 +30,7 @@ export { SITE_URL }
 export const SIGN_PATH = '/sign'
 
 /** Only releases whose signatures match the table below. */
-export const SIGN_RELEASES = ['5', '6'] as const satisfies readonly Release[]
+export const SIGN_RELEASES = ['5', '6', 'mainnet'] as const satisfies readonly Release[]
 export type SignRelease = (typeof SIGN_RELEASES)[number]
 
 export const SIGN_REALMS = ['treasury', 'maintenance', 'reimbursements', 'optimistic', 'escalation', 'deposit', 'openGrants', 'stipends'] as const
@@ -643,7 +644,7 @@ export function describeSignRequest(
     case 'ExecuteLimits':
       return `Apply the queued approval limits for ${team} in ${fund}.`
     case 'RegisterFromRegistry':
-      return `Register grc20reg token “${values.regKey}” in the release ${call.release} treasury.`
+      return `Register grc20reg token “${values.regKey}” in the ${releasePlace(call.release)} treasury.`
     case 'Sweep':
       return `Sweep waiting coins into ${bucket(values.earmark)} of ${fund}, or back to ${values.refundTo} if it no longer takes deposits.`
     case 'Return':
@@ -686,7 +687,7 @@ export function describeSignRequest(
       return `Cancel grant application #${values.itemID} in ${team} of ${fund}.`
     case 'ProposeSchedule':
     {
-      const approx = formatBlocksDuration(values.everyBlocks)
+      const approx = formatBlocksDuration(values.everyBlocks, call.release)
       const every = `${formatAmount(values.everyBlocks)} blocks${approx ? ` (${approx})` : ''}`
       const times = values.payments === '1' ? 'once' : `${values.payments} times`
       return `Propose paying ${values.recipient} ${amount(values.amountPerPayment)} every ${every}, ${times}, from ${team} of ${fund}.${note('Memo', values.memo)}`

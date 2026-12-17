@@ -1,7 +1,7 @@
 // The request explorer's data: for each lane, the roles that can act on it, the outcomes a request can reach and the
 // route to each one: which realm every call runs on, who makes it, and the Onyx transactions that recorded it.
 // Inline text uses the same Markdown subset as the reader (`code`, **bold**). Function names follow contracts/.
-import { DEMO, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
+import { DEMO, TESTNET_RELEASE, programURL, spendingCheckURL, transactionLink } from '@/lib/budget'
 import { LIVE_CHECKS, LIVE_CHECKS_V6, RECORDED, type RecordedTx } from './evidence'
 
 /** Where a call runs. `policies` stands for each policy realm of the program in turn. */
@@ -51,7 +51,8 @@ export type Flow = {
   practice: FlowLink
 }
 
-const receipts = (txs: RecordedTx[]): FlowLink[] => txs.map((tx) => ({ text: tx.block, href: transactionLink(tx.hash) }))
+// Every recorded flow ran on the Onyx testnet.
+const receipts = (txs: RecordedTx[]): FlowLink[] => txs.map((tx) => ({ text: tx.block, href: transactionLink(tx.hash, TESTNET_RELEASE) }))
 
 const SANDBOX: FlowLink = { text: 'Try it in the sandbox', href: '/treasury/playground' }
 
@@ -683,7 +684,7 @@ const agent: Flow = {
           text: 'calls `Settle` after the window ends through MCP or `npm run keeper`. The realm calls `treasury.Approve`, and the payee withdraws with `treasury.Withdraw`.',
         },
       ],
-      note: `Recorded on Onyx: v6 Fund #3 settled a 40,000 ugnot proposal through a separate keeper, paid payee2, left a 30,000 ugnot proposal open in block [${RECORDED.v6AgentOpen.block}](${transactionLink(RECORDED.v6AgentOpen.hash)}) for any keeper to settle, and signed proposal #4 (20,000 ugnot) with a scoped session key in block [${RECORDED.v6AgentSession[1].block}](${transactionLink(RECORDED.v6AgentSession[1].hash)}).`,
+      note: `Recorded on Onyx: v6 Fund #3 settled a 40,000 ugnot proposal through a separate keeper, paid payee2, left a 30,000 ugnot proposal open in block [${RECORDED.v6AgentOpen.block}](${transactionLink(RECORDED.v6AgentOpen.hash, TESTNET_RELEASE)}) for any keeper to settle, and signed proposal #4 (20,000 ugnot) with a scoped session key in block [${RECORDED.v6AgentSession[1].block}](${transactionLink(RECORDED.v6AgentSession[1].hash, TESTNET_RELEASE)}).`,
       actors: ['agent', 'guardians', 'keeper', 'payee'],
       evidence: { label: 'v6 Fund #3', links: receipts(RECORDED.v6AgentSettled) },
     },
@@ -748,7 +749,7 @@ const agent: Flow = {
           text: 'refuses `Propose` inside `treasury.Reserve` with `item cap exceeded` if a buggy or compromised agent skips the check. Nothing is reserved.',
         },
       ],
-      note: 'The chain enforces every cap even when the agent ignores its own check. In v6 Fund #3, a simulated 80,000 ugnot proposal failed at block 1,693,178 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
+      note: 'The chain enforces every cap even when the agent ignores its own check. In Onyx v6 Fund #3, a simulated 80,000 ugnot proposal failed at block 1,693,178 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
       actors: ['agent'],
       evidence: { label: 'v6 Fund #3', links: [{ text: 'Agent · 80,000', href: LIVE_CHECKS_V6.agentItemCap }] },
     },

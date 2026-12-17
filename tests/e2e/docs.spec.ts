@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { RECORDED } from '../../components/docs/evidence'
-import { transactionLink } from '../../lib/budget'
+import { TESTNET_RELEASE, transactionLink } from '../../lib/budget'
 
 /** The explorer marks its tab pill ready in a layout effect, so the page has hydrated and keys and clicks land. */
 async function hydrated(page: Page) {
@@ -28,7 +28,7 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   const panel = explorer.getByRole('tabpanel')
   await expect(panel).toHaveAccessibleName('Maintenance')
-  await expect(panel.getByRole('link', { name: '1,552,738' })).toHaveAttribute('href', transactionLink(RECORDED.quorum[0].hash))
+  await expect(panel.getByRole('link', { name: '1,552,738' })).toHaveAttribute('href', transactionLink(RECORDED.quorum[0].hash, TESTNET_RELEASE))
 
   // Arrow keys move along the tabs and wrap around.
   await tabs.first().focus()
@@ -47,7 +47,7 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await outcomes.filter({ hasText: 'A guardian vetoes' }).click()
   await expect(outcomes.filter({ hasText: 'A guardian vetoes' })).toHaveAttribute('aria-pressed', 'true')
   await expect(panel.getByRole('img', { name: /Veto\(\) on the optimistic realm/ })).toBeVisible()
-  await expect(panel.getByRole('link', { name: '1,552,761' })).toHaveAttribute('href', transactionLink(RECORDED.veto[1].hash))
+  await expect(panel.getByRole('link', { name: '1,552,761' })).toHaveAttribute('href', transactionLink(RECORDED.veto[1].hash, TESTNET_RELEASE))
 
   // The spec link lands on its section in the reader, which the sidebar marks as current.
   await panel.getByRole('link', { name: 'Read the spec' }).click()
@@ -64,7 +64,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   const reader = page.getByRole('region', { name: 'The full reference, on one page.' })
   const search = reader.getByRole('searchbox', { name: 'Search the docs' })
   const count = reader.getByRole('complementary').getByRole('status')
-  await expect(count).toHaveText('38 sections')
+  await expect(count).toHaveText('39 sections')
 
   await page.keyboard.press('/')
   await expect(search).toBeFocused()
@@ -82,7 +82,7 @@ test('the reader searches every section and copies a part as Markdown with worki
   await expect(reader.getByRole('heading', { level: 3, name: /Storage reclaimed/ })).toBeVisible()
 
   await search.fill('')
-  await expect(count).toHaveText('38 sections')
+  await expect(count).toHaveText('39 sections')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const guide = reader.getByRole('article', { name: 'Using Earmarked, start to finish' })
   await guide.getByRole('button', { name: 'Copy Guide as Markdown' }).click()

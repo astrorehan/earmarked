@@ -97,7 +97,9 @@ export type CreateServerOptions = {
 const releaseSchema = z
   .enum(RELEASES)
   .optional()
-  .describe(`Treasury release version (${RELEASES.join(', ')}). Defaults to ${CURRENT_RELEASE}.`)
+  .describe(
+    `Where the fund lives: "mainnet" for Gno.land mainnet (chain gnoland-1, real GNOT), or 1-6 for that release on the Onyx testnet (chain onyx-1). Defaults to ${CURRENT_RELEASE}.`,
+  )
 
 const readOnlyAnnotations = {
   readOnlyHint: true,
@@ -123,11 +125,11 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
       instructions:
-        'Earmarked is a multi-policy treasury on Gno.land (Onyx testnet, chain onyx-1). ' +
+        'Earmarked is a multi-policy treasury on Gno.land. It runs on Gno.land mainnet (release "mainnet", chain gnoland-1, real GNOT) and on the Onyx testnet (releases 1-6, chain onyx-1, free test GNOT); the release argument picks the chain and defaults to mainnet. ' +
         'Check before preparing: call get_authority and check_spend before prepare_submit_request or prepare_apply_open_grant, and verify_evidence before approving a request. ' +
         'Release 6 adds open_grants lanes (anyone can apply with prepare_apply_open_grant), plain-transfer deposit addresses (get_deposit_address and prepare_deposit), and grc20reg token registration (prepare_register_token). ' +
         'Never ask the user for a seed phrase or private key. ' +
-        'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot). ' +
+        'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot), with one exception: prepare_create_fund takes human units, so 0.1 GNOT is "0.1" there, never "100000". ' +
         'Prepare tools never sign or broadcast; give the user the signUrl to review and sign with Adena (local stdio can also run sign_and_broadcast when configured). ' +
         'Refusals from the chain are final: explain the binding rule instead of trying to bypass it.',
     },
@@ -139,7 +141,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     'list_funds',
     {
       title: 'List funds',
-      description: 'List treasury funds on Gno.land Onyx, newest first, with status, sponsor, asset, and balance summary. Showcase funds carry a tag (live, settled, open grants, stipends) and funds created by others are tagged "community fund".',
+      description: 'List treasury funds on Gno.land mainnet (the default) or the Onyx testnet, newest first, with status, sponsor, asset, and balance summary. Showcase funds carry a tag (live, settled, open grants, stipends) and funds created by others are tagged "community fund".',
       inputSchema: {
         release: releaseSchema,
         before: z.string().optional().describe('Optional cursor: list funds with IDs older than this fund ID.'),
@@ -244,9 +246,10 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     'verify_payout',
     {
       title: 'Verify payout',
-      description: 'Decode a Gno.land Onyx transaction hash into verified bank or GRC20 transfers, Withdrawn/Redeemed events, status, and block height.',
+      description: 'Decode a Gno.land transaction hash into verified bank or GRC20 transfers, Withdrawn/Redeemed events, status, block height and the chain it is on. Pass the release of the fund the transaction belongs to; without one, Gno.land mainnet is asked first and the Onyx testnet only if mainnet has no such transaction.',
       inputSchema: {
         hash: z.string().describe('64-character hex transaction hash (with or without 0x prefix).'),
+        release: releaseSchema,
       },
       annotations: readOnlyAnnotations,
     },
@@ -333,7 +336,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         earmark: z.string().optional().describe('Team name to earmark for, or omit/empty for the general pool.'),
         amount: z.string().describe('Positive integer amount in ugnot (1 GNOT = 1,000,000 ugnot).'),
         reason: z.string().optional().describe('Short plain-English reason shown on the GovDAO proposal.'),
-        network: z.enum(['onyx', 'mainnet']).optional().describe('Target network for the gnokey command (onyx or mainnet). Defaults to onyx.'),
+        network: z.enum(['onyx', 'mainnet']).optional().describe('Optional chain for the gnokey command (onyx or mainnet). It must match release; with only network given, that chain\'s release 6 is used. Defaults to the release\'s chain, which is mainnet unless release names an Onyx release.'),
         release: releaseSchema,
       },
       annotations: {
@@ -385,7 +388,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
     {
       title: 'Prepare fund setup batch',
       description:
-        'Prepare one atomic release 6 transaction that creates a fund, adds its teams, configures all team roles, and optionally opens it with an initial deposit in a single Adena signature. Takes human units (days and GNOT) and returns a batch signUrl.',
+        'Prepare one atomic transaction (release 6 contracts) that creates a fund, adds its teams, configures all team roles, and optionally opens it with an initial deposit in a single Adena signature. It targets Gno.land mainnet by default, where the deposit and storage are real GNOT; pass release "6" to rehearse on the Onyx testnet with free faucet GNOT. Takes human units (days and GNOT) and returns a batch signUrl.',
       inputSchema: {
         template: z
           .enum([
@@ -409,7 +412,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         initialDeposit: z
           .string()
           .optional()
-          .describe('Opening deposit in GNOT (or raw bank units). Pass "0" to save as a configured draft and open later.'),
+          .describe('Opening deposit in GNOT, like "0.1" (not ugnot; whole raw units only for non-GNOT assets). "0" saves a configured draft to open later. On mainnet it defaults to "0", so real GNOT moves only when you pass an amount; on the Onyx testnet it defaults to the template amount.'),
         teams: z
           .array(
             z.object({
@@ -539,7 +542,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         schedule: z.string().optional().describe('Schedule ID, required for approve, reject, and stop.'),
         recipient: z.string().optional().describe('propose: payee g1 address.'),
         amountPerPayment: z.string().optional().describe("propose: raw asset units per payment, at most the team's limit per request."),
-        everyBlocks: z.string().optional().describe('propose: blocks between payments (Onyx averages about 3.7 seconds per block, so about 23,400 blocks a day).'),
+        everyBlocks: z.string().optional().describe('propose: blocks between payments (mainnet averages about 3.9 seconds per block, about 22,000 blocks a day; the Onyx testnet about 3.7 seconds, about 23,400 a day).'),
         payments: z.string().optional().describe('propose: number of payments, 1 to 520.'),
         memo: z.string().optional().describe('propose: short public memo (max 80 UTF-8 bytes, no | [ ] < >).'),
         reason: z.string().optional().describe('stop: public reason (required, max 80 UTF-8 bytes).'),
@@ -715,7 +718,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       description: 'Generate a concise period summary for an Earmarked fund.',
       argsSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
-        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+        release: releaseSchema,
       },
     },
     ({ fund, release }) => {
@@ -748,7 +751,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         fund: z.string().describe('Positive integer fund ID.'),
         team: z.string().describe('Team (lane) name.'),
         amount: z.string().describe('Amount in raw asset units (e.g. ugnot).'),
-        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+        release: releaseSchema,
       },
     },
     ({ fund, team, amount, release }) => {
@@ -778,7 +781,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       description: 'Review paid and claimable requests, verify payouts and evidence, and flag patterns for human review.',
       argsSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
-        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+        release: releaseSchema,
       },
     },
     ({ fund, release }) => {
@@ -814,7 +817,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         amount: z.string().describe('Positive integer amount in raw asset units.'),
         recipient: z.string().describe('Payee Gno address (g1...).'),
         purpose: z.string().describe('Plain-English reason for this spend.'),
-        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+        release: releaseSchema,
       },
     },
     ({ fund, team, amount, recipient, purpose, release }) => {
@@ -847,7 +850,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       description: 'Find all due permissionless keeper duties for a fund and prepare each unsigned call.',
       argsSchema: {
         fund: z.string().describe('Positive integer fund ID.'),
-        release: z.string().optional().describe(`Release version (default ${CURRENT_RELEASE}).`),
+        release: releaseSchema,
       },
     },
     ({ fund, release }) => {
@@ -905,9 +908,10 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
       {
         title: 'Sign and broadcast',
         description:
-          'Simulate a prepared Earmarked realm call with local gnokey key EARMARKED_AGENT_KEY (-simulate only). Broadcasts on onyx-1 only when simulation passes and confirm is true.',
+          'Simulate a prepared Earmarked realm call with local gnokey key EARMARKED_AGENT_KEY (-simulate only). Broadcasts on the release\'s chain (gnoland-1 for "mainnet", onyx-1 for "1"-"6") only when simulation passes and confirm is true.',
         inputSchema: {
-          realm: z.string().describe('Target Earmarked realm path (a treasury or policy realm of any release).'),
+          release: z.string().optional().describe('The fund\'s release: "mainnet" (Gno.land mainnet, the default) or "1"-"6" (Onyx testnet). It names the chain to sign on.'),
+          realm: z.string().describe('Target Earmarked realm path (a treasury or policy realm of that release\'s chain).'),
           method: z.string().describe('Exported Gno function name.'),
           args: z.array(z.string()).describe('String arguments in exact function order.'),
           amount: z.string().optional().describe('Optional native bank coin amount to attach (-send).'),

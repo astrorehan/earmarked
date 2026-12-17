@@ -105,7 +105,7 @@ async function searchIndex(
       ${includeCalls ? 'messages { value { ... on MsgCall { pkg_path func args } } }' : ''}
     }
   }`
-  return readableTransactions(await queryIndexer(query, { where, limit: TRANSACTIONS_PER_PAGE + 1 }))
+  return readableTransactions(await queryIndexer(release, query, { where, limit: TRANSACTIONS_PER_PAGE + 1 }), release)
 }
 
 function attributes(event: ChainEvent) {
@@ -318,7 +318,7 @@ async function searchCapHistory(
         }],
       }),
     }
-    const { data, errors } = await queryIndexer(`query($where: FilterTransaction!, $limit: Int!) {
+    const { data, errors } = await queryIndexer(release, `query($where: FilterTransaction!, $limit: Int!) {
       getTransactions(where: $where, order: {heightAndIndex: ASC}, limit: $limit) {
         block_height index
         response { events { ... on GnoEvent { type pkg_path attrs { key value } } } }

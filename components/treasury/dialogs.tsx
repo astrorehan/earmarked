@@ -7,26 +7,29 @@ import { MAX_MEMO_BYTES, readFields, type Action, type Field } from '@/lib/actio
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
   ADENA_URL,
-  CHAIN_ID,
   CURRENT_RELEASE,
-  FAUCET_URL,
   explorerPath,
   findPolicy,
   formatAmount,
   formatGnot,
   isExitWindowOpen,
+  isMainnet,
   parseGnotToUgnot,
+  AMOUNT_COMMA_MESSAGE,
+  compactAmount,
   isNonNegativeInt64,
   isOfficialFund,
   isPositiveInt64,
   isRelease,
   LANES,
+  networkOf,
   realms,
   RELEASES,
   shortenAddress,
   STATUS_LABELS,
+  TESTNET_RELEASE,
   transactionLink,
-  SHOWCASES,
+  showcasesFor,
   type Cursor,
   type Directory,
   type Release,
@@ -37,7 +40,7 @@ import {
   connectWallet,
   gnokeyCommand,
   signBatch,
-  switchToOnyx,
+  switchNetwork,
   tokenFundingCalls,
   type Receipt,
   type TokenFundingState,
@@ -47,6 +50,7 @@ import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftove
 import { actionStorageDepositHint } from '@/lib/storage-deposit'
 import { directoryQuery } from '@/lib/treasury-queries'
 import { formatBlocksPreview, FUND_PRESETS, fundPresetValues, isCreateFundAction } from '@/lib/fund-presets'
+import type { SetupRelease } from '@/lib/setup-plan'
 import { readTreasury, useTreasuryRead } from './read'
 import { DurationChips } from './duration-chips'
 import { EvidenceInput } from './evidence'
@@ -64,15 +68,16 @@ const fieldLengths: Partial<Record<Field['kind'], number>> = {
   policyRealm: 256,
 }
 
-/** The picker leads with current funds; older treasury versions follow, newest first. */
+/** The picker leads with mainnet funds, then the testnet's current release; older testnet versions follow, newest first. */
 function pickerReleases(): Release[] {
   return [CURRENT_RELEASE, ...[...RELEASES].reverse().filter((version) => version !== CURRENT_RELEASE)]
 }
 
-/** People pick current or older funds, so the version number only tells older ones apart. */
+/** People pick mainnet, testnet or older testnet funds, so the version number only tells older ones apart. */
 export function releaseLabel(release: Release) {
-  if (release === CURRENT_RELEASE) return 'Current funds'
-  return `${Number(release) < Number(CURRENT_RELEASE) ? 'Older' : 'Newer'} funds · version ${release}`
+  if (release === 'mainnet') return 'Mainnet funds'
+  if (release === TESTNET_RELEASE) return 'Testnet funds · Onyx'
+  return `Older testnet funds · version ${release}`
 }
 
 export function SelectProgramDialog({
@@ -87,7 +92,7 @@ export function SelectProgramDialog({
   release: Release
   address?: string
   onSelect: (release: Release, value: string) => void
-  onCreate: () => void
+  onCreate: (release: SetupRelease) => void
   onClose: () => void
 }) {
   const [selected, setSelected] = useState(release)
@@ -110,6 +115,9 @@ export function SelectProgramDialog({
     { remember: true },
   )
   const listing = mine ? wallet : directory
+  const createRelease: SetupRelease = selected === 'mainnet' ? 'mainnet' : TESTNET_RELEASE
+  // The shortcuts follow the network the picker shows: mainnet's showcase funds, or the testnet's.
+  const showcases = showcasesFor(createRelease)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -120,7 +128,7 @@ export function SelectProgramDialog({
 
   return (
     <Dialog title={current ? 'Switch fund' : 'Browse funds'} onClose={onClose}>
-      <button type="button" className="quiet-link" onClick={onCreate}>
+      <button type="button" className="quiet-link" onClick={() => onCreate(createRelease)}>
         <Icon name="plus" size={16} /> Create a fund
       </button>
       <label className="form-field">
@@ -141,13 +149,14 @@ export function SelectProgramDialog({
           ))}
         </select>
       </label>
-      {selected !== CURRENT_RELEASE && (
-        <p className="picker-note muted">
-          {Number(selected) > Number(CURRENT_RELEASE)
-            ? `Funds made with version ${selected} of Earmarked (earmarks and pro-rata refunds).`
-            : 'Funds made with an earlier version of Earmarked. Onyx still keeps every one of them.'}
-        </p>
-      )}
+      {/* Mainnet funds hold real money, so every list says which chain it shows. */}
+      <p className="picker-note muted">
+        {selected === 'mainnet'
+          ? 'Funds on Gno.land mainnet. They hold real GNOT.'
+          : selected === TESTNET_RELEASE
+            ? 'Funds on the Onyx testnet, made with the same contracts as mainnet. They hold free test GNOT.'
+            : 'Funds made with an earlier version of Earmarked. The Onyx testnet still keeps every one of them.'}
+      </p>
       {address && (
         <div className="activity-tabs" role="group" aria-label="Fund list">
           <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>
@@ -300,11 +309,11 @@ export function SelectProgramDialog({
             type="button"
             aria-labelledby={`${showcaseId}-${key}-name`}
             aria-describedby={`${showcaseId}-${key}-details`}
-            onClick={() => onSelect(SHOWCASES[key].release, SHOWCASES[key].program)}
+            onClick={() => onSelect(showcases[key].release, showcases[key].program)}
           >
             <span>
               <strong id={`${showcaseId}-${key}-name`}>{name}</strong>
-              <small id={`${showcaseId}-${key}-details`}>{status} · Fund #{SHOWCASES[key].program}</small>
+              <small id={`${showcaseId}-${key}-details`}>{status} · Fund #{showcases[key].program}</small>
             </span>
             <Icon name="arrow" size={16} />
           </button>
@@ -316,11 +325,14 @@ export function SelectProgramDialog({
 
 export function WalletDialog({
   account,
+  release = CURRENT_RELEASE,
   onAccount,
   onClose,
   onReady,
 }: {
   account?: WalletAccount
+  /** The release of the fund being signed for: it names the chain the wallet must be on. */
+  release?: Release
   onAccount: (account?: WalletAccount) => void
   onClose: () => void
   onReady?: (account: WalletAccount) => void
@@ -328,8 +340,10 @@ export function WalletDialog({
   const [installed, setInstalled] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const chain = networkOf(release)
+  const onChain = account?.chainId === chain.chainId
   const funds = useTreasuryRead<{ balance: string }>(
-    account?.chainId === CHAIN_ID ? `view=balance&address=${account.address}` : null,
+    account && onChain ? `view=balance&release=${release}&address=${account.address}` : null,
   )
 
   useEffect(() => {
@@ -343,9 +357,9 @@ export function WalletDialog({
     setError('')
     setBusy(true)
     try {
-      const next = account ? await switchToOnyx() : await connectWallet()
+      const next = account ? await switchNetwork(release) : await connectWallet()
       onAccount(next)
-      if (next.chainId === CHAIN_ID) {
+      if (next.chainId === chain.chainId) {
         if (onReady) onReady(next)
         else onClose()
       }
@@ -359,7 +373,9 @@ export function WalletDialog({
   return (
     <Dialog title={account ? 'Your wallet' : 'Connect wallet'} onClose={onClose} busy={busy}>
       <p className="dialog-intro">
-        Sign fund and payment transactions with Adena on Onyx testnet.
+        {chain.testnet
+          ? `Sign fund and payment transactions with Adena on the ${chain.name}, with free test GNOT.`
+          : `Sign fund and payment transactions with Adena on ${chain.name}. They spend real GNOT.`}
       </p>
       <div className="wallet-tile">
         <BrandImage brand="adena" size={37} />
@@ -368,8 +384,8 @@ export function WalletDialog({
           <small>Gno.land wallet</small>
         </span>
         {account && (
-          <Status tone={account.chainId === CHAIN_ID ? 'green' : 'amber'}>
-            {account.chainId === CHAIN_ID ? 'Onyx' : 'Switch network'}
+          <Status tone={onChain ? 'green' : 'amber'}>
+            {onChain ? chain.short : 'Switch network'}
           </Status>
         )}
       </div>
@@ -377,7 +393,7 @@ export function WalletDialog({
       {funds.data && (
         <div className="wallet-balance">
           <CoinAmount value={funds.data.balance} />
-          <p className="muted">Onyx wallet balance. Signers pay gas and storage where applicable.</p>
+          <p className="muted">{chain.short} wallet balance. Signers pay gas and storage where applicable.</p>
         </div>
       )}
       {error && (
@@ -389,7 +405,7 @@ export function WalletDialog({
         <a href={ADENA_URL} className="button button-wide" target="_blank" rel="noreferrer">
           Get Adena <Icon name="external" />
         </a>
-      ) : account?.chainId === CHAIN_ID ? (
+      ) : onChain ? (
         <button
           className="button button-wide button-outline"
           type="button"
@@ -407,13 +423,15 @@ export function WalletDialog({
           onClick={() => void changeWallet()}
           disabled={busy}
         >
-          {busy ? 'Waiting for Adena…' : account ? 'Switch to Onyx' : 'Connect Adena'}{' '}
+          {busy ? 'Waiting for Adena…' : account ? `Switch to ${chain.short}` : 'Connect Adena'}{' '}
           <Icon name="wallet" />
         </button>
       )}
-      <a className="quiet-link" href={FAUCET_URL}>
-        Get test GNOT <Icon name="external" size={15} />
-      </a>
+      {chain.faucetUrl && (
+        <a className="quiet-link" href={chain.faucetUrl}>
+          Get test GNOT <Icon name="external" size={15} />
+        </a>
+      )}
     </Dialog>
   )
 }
@@ -426,31 +444,39 @@ const gnotLabel = (label: string) => label.replace(/\((?:ugnot|asset units)\)/, 
 export function ActionDialog({
   action,
   account,
+  release,
   onComplete,
   onClose,
 }: {
   action: Action
   account: WalletAccount
+  /** The release of the fund this action belongs to, or of the network a new fund goes on. */
+  release: Release
   onComplete: (receipt: Receipt) => void
   onClose: () => void
 }) {
-  if (action.setupWizard === '6') {
-    return <SetupWizardWithRouter account={account} onComplete={onComplete} onClose={onClose} />
+  if (action.setupWizard) {
+    return <SetupWizardWithRouter account={account} release={action.setupWizard} onComplete={onComplete} onClose={onClose} />
   }
-  return <SingleCallActionDialog action={action} account={account} onComplete={onComplete} onClose={onClose} />
+  return <SingleCallActionDialog action={action} account={account} release={release} onComplete={onComplete} onClose={onClose} />
 }
 
 function SingleCallActionDialog({
   action,
   account,
+  release,
   onComplete,
   onClose,
 }: {
   action: Action
   account: WalletAccount
+  release: Release
   onComplete: (receipt: Receipt) => void
   onClose: () => void
 }) {
+  const actionRelease = action.fundContext?.program.release ?? action.tokenFunding?.release ?? release
+  const chain = networkOf(actionRelease)
+  const mainnet = isMainnet(actionRelease)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [command, setCommand] = useState('')
@@ -463,6 +489,7 @@ function SingleCallActionDialog({
   const commandDetails = useRef<HTMLDetailsElement>(null)
   const fieldId = useId()
   const fields = action.fields ?? []
+  const singleGnotAmount = fields.length === 1 && fields[0].unit === 'ugnot'
   const isCreateFund = isCreateFundAction(action)
   const activeFundPreset = isCreateFund ? FUND_PRESETS.find((preset) => preset.id === selectedPresetId) : undefined
   const advanced = fields.filter((field) => field.kind === 'realm')
@@ -491,8 +518,8 @@ function SingleCallActionDialog({
   const parsedFundAmount = (() => {
     if (!fundContext || !fundAmountField || !rawFundAmount) return undefined
     if (fundContext.unit === 'ugnot') {
-      const clean = rawFundAmount.replace(/[,\s]/g, '').replace(/gnot$/i, '')
-      return parseGnotToUgnot(clean) ?? undefined
+      const clean = compactAmount(rawFundAmount)?.replace(/gnot$/i, '')
+      return clean === undefined ? undefined : parseGnotToUgnot(clean) ?? undefined
     }
     return isPositiveInt64(rawFundAmount) ? rawFundAmount : undefined
   })()
@@ -523,7 +550,8 @@ function SingleCallActionDialog({
       if (!inGnot(field, read)) continue
       const label = gnotLabel(field.label)
       const lowerLabel = label.toLowerCase().replace(/\(gnot\)/g, '(GNOT)')
-      const raw = String(form.get(field.name) ?? '').replace(/[,\s]/g, '').replace(/gnot$/i, '')
+      const raw = compactAmount(String(form.get(field.name) ?? ''))?.replace(/gnot$/i, '')
+      if (raw === undefined) throw new Error(`${label}: ${AMOUNT_COMMA_MESSAGE}`)
       if (!raw) {
         if (!field.optional) throw new Error(`Enter a valid ${lowerLabel}.`)
         continue
@@ -604,7 +632,7 @@ function SingleCallActionDialog({
     const gnot = inGnot(field, (name) => fieldValues[name])
     let preview: string | undefined
     if (field.kind === 'amount' && unit === 'ugnot' && !gnot && isNonNegativeInt64(value)) preview = formatGnot(value)
-    if (field.kind === 'blocks') preview = formatBlocksPreview(value, field.allowZero)
+    if (field.kind === 'blocks') preview = formatBlocksPreview(value, release, field.allowZero)
     const limit = (amount: string) => formatReadableAmount(amount, unit)
 
     if (field.kind === 'blocks') {
@@ -635,6 +663,7 @@ function SingleCallActionDialog({
           </div>
           <DurationChips
             field={field}
+            release={release}
             value={value}
             disabled={busy}
             onSelect={(blocks) => {
@@ -669,6 +698,9 @@ function SingleCallActionDialog({
           autoComplete="off"
         />
         {preview && <small className="action-field-preview" id={`${id}-preview`}>{preview}</small>}
+        {mainnet && gnot && field.name === 'amount' && (singleGnotAmount || action.fundContext) && (
+          <small className="muted">This sends real GNOT on {chain.name}.</small>
+        )}
         {field.hint && <small className="muted">{field.hint}</small>}
         {field.kind === 'text' && !field.hint && <small className="muted">Optional · {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
         {field.kind === 'text' && field.hint && <small className="muted">Up to {field.maxBytes ?? MAX_MEMO_BYTES} UTF-8 bytes</small>}
@@ -732,7 +764,7 @@ function SingleCallActionDialog({
           Treasury allowance {formatAmount(funding.data.allowance)} {funding.data.asset}.{funding.data.approvalMethod
             ? ' Adena will include an approval if this funding needs more allowance.' : ' Approve any additional allowance through the token realm.'}{' '}
           {funding.data.tokenRealm && (
-            <a className="quiet-link" href={explorerPath(funding.data.tokenRealm)}>
+            <a className="quiet-link" href={explorerPath(release, funding.data.tokenRealm)}>
               View token realm <Icon name="external" size={15} />
             </a>
           )}
@@ -778,7 +810,7 @@ function SingleCallActionDialog({
                   }}
                   onClick={() => {
                     setSelectedPresetId(preset.id)
-                    fillFields(fundPresetValues(preset, fields))
+                    fillFields(fundPresetValues(preset, fields, release))
                   }}
                 >
                   <strong>{preset.label}</strong>
@@ -805,7 +837,9 @@ function SingleCallActionDialog({
           >
             {action.title === 'Create a fund'
               ? fields.some(({ name }) => name === 'reserveFloor') ? 'Fill sample settings' : 'Fill sample budgets and timing'
-              : fields.length === 1 && fields[0].unit === 'ugnot' ? 'Use 1 test GNOT' : 'Fill sample amounts'}
+              : singleGnotAmount
+                ? mainnet ? 'Enter 1 GNOT' : 'Use 1 test GNOT'
+                : 'Fill sample amounts'}
           </button>
         )}
         {action.presets?.length ? (
@@ -889,10 +923,10 @@ function SingleCallActionDialog({
         {error && (
           <p className="form-error" role="alert">
             {error}
-            {/insufficient|storage deposit/i.test(error) && (
+            {/insufficient|storage deposit/i.test(error) && chain.faucetUrl && (
               <>
                 {' '}
-                <a className="quiet-link" href={FAUCET_URL} target="_blank" rel="noreferrer">
+                <a className="quiet-link" href={chain.faucetUrl} target="_blank" rel="noreferrer">
                   Get test GNOT <Icon name="external" size={14} />
                 </a>
               </>
@@ -904,7 +938,7 @@ function SingleCallActionDialog({
             Budget about <strong>{action.storageDepositEstimate.range}</strong> for the refundable storage deposit based on local tests.
             The deposit can vary. Your wallet pays the deposit and a separate gas fee. The fund covers the expense.
             {' '}
-            <a href={transactionLink(action.storageDepositEstimate.sampleTx)} target="_blank" rel="noreferrer" className="quiet-link">
+            <a href={transactionLink(action.storageDepositEstimate.sampleTx, TESTNET_RELEASE)} target="_blank" rel="noreferrer" className="quiet-link">
               Onyx example ({formatGnot(action.storageDepositEstimate.sampleUgnot)})
             </a>
           </p>

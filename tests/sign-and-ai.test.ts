@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Program } from '../lib/budget'
+import { SHOWCASES, type Program } from '../lib/budget'
 import { buildSetupCalls, cloneTemplatePlan, type SetupPlan } from '../lib/setup-plan'
 import { buildBatchSignUrl } from '../lib/sign-link'
 import {
@@ -241,6 +241,14 @@ test('ai-connect data includes all clients, verified snippets, prompts, tools, a
   assert.equal(toolNames.size, expectedNames.length, 'the AI page lists a tool the server does not register')
 
   assert.ok(AI_EXAMPLE_PROMPTS.length >= 10)
+  const promptById = Object.fromEntries(AI_EXAMPLE_PROMPTS.map((prompt) => [prompt.id, prompt.text]))
+  for (const id of ['period-room', 'spend-check', 'review-queue', 'prepare-deposit', 'audit-fund', 'keeper-round']) {
+    assert.ok(promptById[id]?.includes(`fund ${SHOWCASES.live.program}`), `${id} should point at mainnet live fund`)
+  }
+  assert.ok(promptById['period-room']?.includes('Gno.land mainnet'))
+  assert.ok(promptById['prepare-deposit']?.includes('Gno.land mainnet'))
+  assert.ok(promptById['open-grant']?.includes(`fund ${SHOWCASES.grants.program}`))
+  assert.ok(promptById['stipend-due']?.includes(`fund ${SHOWCASES.stipends.program}`))
   assert.ok(
     AI_EXAMPLE_PROMPTS.some((prompt) =>
       prompt.text.includes('Set up a fund for my hackathon team: three of us, a second teammate approves every expense'),
@@ -322,7 +330,7 @@ test('parseSignLink and SignBatchWorkbench handle multi-message create-fund batc
       },
     ],
   }
-  const built = buildSetupCalls(plan, '7')
+  const built = buildSetupCalls(plan, '7', '6')
   const url = buildBatchSignUrl(built.calls)
   assert.ok(url)
   const record = Object.fromEntries(new URL(url).searchParams.entries())

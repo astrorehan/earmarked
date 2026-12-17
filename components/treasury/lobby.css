@@ -365,6 +365,44 @@
   gap: 0.35rem;
 }
 
+.lobby-network {
+  display: inline-flex;
+  gap: 0.15rem;
+  margin-right: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.lobby-network-option {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 550;
+  transition:
+    color 160ms var(--ease),
+    background-color 200ms var(--ease),
+    box-shadow 200ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.lobby-network-option:hover {
+  color: var(--foreground);
+}
+
+.lobby-network-option:active {
+  transform: scale(0.96);
+}
+
+.lobby-network-option[aria-checked='true'] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow:
+    0 1px 2px light-dark(rgb(20 34 28 / 0.08), rgb(0 0 0 / 0.4)),
+    0 6px 14px -8px light-dark(rgb(20 34 28 / 0.3), rgb(0 0 0 / 0.7));
+}
+
 .lobby-top-link {
   padding: 0.42rem 0.72rem;
   border-radius: 999px;
@@ -905,9 +943,28 @@
 }
 
 @media (max-width: 520px) {
+  /* The network switch needs the room on a phone; the brand still links home, where the explainer lives. */
   .lobby-top-link {
-    padding: 0.35rem 0.5rem;
-    font-size: 0.8125rem;
+    display: none;
+  }
+}
+
+@media (max-width: 374px) {
+  .lobby-topbar {
+    gap: 0.5rem;
+  }
+
+  .lobby-brand > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .lobby-network-option {
+    padding-inline: 0.55rem;
   }
 }
 

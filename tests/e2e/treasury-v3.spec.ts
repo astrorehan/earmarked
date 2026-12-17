@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { V3_POLICY_PRESETS } from '../../lib/actions'
-import { CHAIN_ID, CURRENT_RELEASE, explorerPath, realms, RELEASES, shortenAddress, SHOWCASES, transactionLink, V3_DEMO, type LanePolicy, type Release, type Reservation, type Workspace } from '../../lib/budget'
+import { explorerPath, LEGACY_LINK_RELEASE, realms, shortenAddress, SHOWCASES, TESTNET_SHOWCASES, V3_DEMO, type LanePolicy, type Release, type Reservation, type Workspace } from '../../lib/budget'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const guardian = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
@@ -19,13 +23,14 @@ const proposalNonce = '73'.repeat(32)
 const proposalDigest = createHash('sha256').update(Buffer.from(proposalNonce, 'hex')).update(proposalReceipt.buffer).digest('hex')
 const proposalEvidence = createHash('sha256').update(`shared-budget/v1\n9\nemergency\n7\n${proposalDigest}\n`).digest('hex')
 
-test('an implicit URL opens the current release and a shared item stays on the selected v1 archive', async ({ page, context }) => {
+test('a link without a release opens the Onyx testnet fund it always meant, and a shared item stays on the selected v1 archive', async ({ page, context }) => {
   const releases: string[] = []
   const milestone: Reservation = {
     id: '1', lane: 'maintenance', recipient: guardian, status: 'approved', amount: '600', period: '0',
     deadline: '100', paid: true, canExpire: false,
   }
-  const current = CURRENT_RELEASE
+  // Links from before mainnet name no release, and they all meant the Onyx testnet.
+  const current = LEGACY_LINK_RELEASE
   const workspace = (release: Release): Workspace => ({
     height: '101', refund: null,
     program: {
@@ -71,7 +76,7 @@ test('an implicit URL opens the current release and a shared item stays on the s
   await page.getByRole('button', { name: 'Switch fund. Open: Current treasury' }).click()
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
   await expect(picker.getByLabel('Which funds')).toHaveValue(current)
-  await expect(picker.getByLabel('Which funds').locator('option:checked')).toHaveText('Current funds')
+  await expect(picker.getByLabel('Which funds').locator('option:checked')).toHaveText('Testnet funds · Onyx')
   await picker.getByLabel('Which funds').selectOption('1')
   await expect(picker.getByText('Funds made with an earlier version of Earmarked.')).toBeVisible()
   await picker.getByRole('button', { name: /Archived treasury/ }).click()
@@ -222,9 +227,11 @@ test('v3 uses the on-chain spending verdict and exposes optimistic and pruning a
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: /^Switch fund/ }).click()
   const versions = page.getByLabel('Which funds').locator('option')
-  const older = [...RELEASES].reverse().filter((release) => release !== CURRENT_RELEASE)
-  await expect(versions).toHaveText(['Current funds', ...older.map((release) =>
-    `${Number(release) < Number(CURRENT_RELEASE) ? 'Older' : 'Newer'} funds · version ${release}`)])
+  await expect(versions).toHaveText([
+    'Mainnet funds',
+    'Testnet funds · Onyx',
+    ...['5', '4', '3', '2', '1'].map((release) => `Older testnet funds · version ${release}`),
+  ])
 })
 
 test('the v3 showcase shows its reserve, permissions and a live check that keeps its verdict while typing', async ({ page }) => {
@@ -251,11 +258,11 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   const settled: Workspace = {
     height: '101', refund: null,
     program: {
-      ...workspace.program, id: SHOWCASES.settled.program, release: SHOWCASES.settled.release, title: undefined, status: 'closed',
+      ...workspace.program, id: TESTNET_SHOWCASES.settled.program, release: TESTNET_SHOWCASES.settled.release, title: undefined, status: 'closed',
       reserveFloor: undefined, activeReservations: '0', asset: 'ugnot', assetSymbol: 'ugnot',
       balance: { funded: '1000000', available: '0', reserved: '0', claimable: '0', paid: '1000000' },
       ...(() => {
-        const settledPolicies = policies.slice(0, 2).map((entry) => ({ ...entry, path: realms(SHOWCASES.settled.release)[entry.lane as 'maintenance' | 'reimbursements'] }))
+        const settledPolicies = policies.slice(0, 2).map((entry) => ({ ...entry, path: realms(TESTNET_SHOWCASES.settled.release)[entry.lane as 'maintenance' | 'reimbursements'] }))
         return { policies: Object.fromEntries(settledPolicies.map((entry) => [entry.lane, entry])), policyList: settledPolicies }
       })(),
     },
@@ -277,7 +284,7 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   }, staleAmounts)
   await page.route('**/api/treasury?*', async (route) => {
     const query = new URL(route.request().url()).searchParams
-    const current = query.get('release') === SHOWCASES.settled.release && query.get('program') === SHOWCASES.settled.program ? settled : workspace
+    const current = query.get('release') === TESTNET_SHOWCASES.settled.release && query.get('program') === TESTNET_SHOWCASES.settled.program ? settled : workspace
     switch (query.get('view')) {
       case 'check': {
         const amount = query.get('amount')!
@@ -327,7 +334,7 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   await page.goto('/treasury/members?program=1&release=3')
   const preview = page.getByRole('region', { name: 'Who can do what' })
   const custom = preview.getByRole('region', { name: 'Teams with custom rules' })
-  await expect(custom.getByRole('link', { name: 'View Micro Grants on Onyx' })).toHaveAttribute('href', explorerPath(policies[3].path, '1'))
+  await expect(custom.getByRole('link', { name: 'View Micro Grants on Onyx' })).toHaveAttribute('href', explorerPath('3', policies[3].path, '1'))
   await expect(preview.getByText(/0 ready to do · \d+ locked/)).toBeVisible()
   await preview.getByLabel('View as').selectOption('sponsor')
   await expect(preview.getByText(/1 ready to do · \d+ locked/)).toBeVisible()
@@ -402,16 +409,22 @@ test('the v3 showcase shows its reserve, permissions and a live check that keeps
   const picker = page.getByRole('dialog', { name: 'Switch fund' })
   await expect(picker.getByRole('button', { name: 'Settled showcase', exact: true })).toHaveAccessibleDescription('Closed · Fund #1')
   await picker.getByRole('button', { name: 'Settled showcase', exact: true }).click()
-  await expect(page).toHaveURL(`/treasury/check?program=${SHOWCASES.settled.program}&release=${SHOWCASES.settled.release}`)
+  await expect(page).toHaveURL(`/treasury/check?program=${TESTNET_SHOWCASES.settled.program}&release=${TESTNET_SHOWCASES.settled.release}`)
   await expect(check.getByText('This fund no longer takes requests.')).toBeVisible()
   // An earmark fund (release 5 or 6) adds its earmark and general-fund rooms after the three shared limits.
   await expect(check.locator('.spend-limits dd:not(.spend-meter), .spend-earmark-split dd')).toHaveText(['0.30 GNOT', '0.20 GNOT', '0.00 GNOT', '0.00 GNOT', '0.00 GNOT'])
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Switch fund. Open: Fund #1' }).click()
-  await expect(picker.getByRole('button', { name: 'Open grants', exact: true })).toHaveAccessibleDescription(`Active · Fund #${SHOWCASES.grants.program}`)
+  await expect(picker.getByRole('button', { name: 'Open grants', exact: true })).toHaveAccessibleDescription(`Active · Fund #${TESTNET_SHOWCASES.grants.program}`)
+  await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription(`Active · Fund #${TESTNET_SHOWCASES.live.program}`)
+  // Mainnet funds have their own showcases.
+  await picker.getByLabel('Which funds').selectOption('mainnet')
+  await expect(picker.getByText('Funds on Gno.land mainnet. They hold real GNOT.')).toBeVisible()
   await expect(picker.getByRole('button', { name: 'Live showcase', exact: true })).toHaveAccessibleDescription(`Active · Fund #${SHOWCASES.live.program}`)
+  await expect(picker.getByRole('button', { name: 'Settled showcase', exact: true })).toHaveAccessibleDescription(`Closed · Fund #${SHOWCASES.settled.program}`)
+  await picker.getByLabel('Which funds').selectOption(TESTNET_SHOWCASES.live.release)
   await picker.getByRole('button', { name: 'Live showcase', exact: true }).click()
-  await expect(page).toHaveURL(`/treasury/check?program=${SHOWCASES.live.program}&release=${SHOWCASES.live.release}`)
+  await expect(page).toHaveURL(`/treasury/check?program=${TESTNET_SHOWCASES.live.program}&release=${TESTNET_SHOWCASES.live.release}`)
 })
 
 test('a v3 sponsor can preview units, fill a policy preset and batch the three standard lanes', async ({ page }) => {

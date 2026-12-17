@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match'
 import { matchHas, prepareDestination } from 'next/dist/shared/lib/router/utils/prepare-destination'
-import { CURRENT_RELEASE, DEFAULT_PROGRAM } from '../lib/budget'
+import { CURRENT_RELEASE, DEFAULT_PROGRAM, defaultProgramFor, LEGACY_LINK_RELEASE } from '../lib/budget'
 import nextConfig from '../next.config'
 
 type Rule = { source: string; destination: string; has?: RouteHas[]; missing?: RouteHas[] }
@@ -42,6 +42,9 @@ const fallback = `/fund/${CURRENT_RELEASE}/${DEFAULT_PROGRAM}`
 
 test('a fund link is served from the page stored for that fund', async () => {
   const pages: Record<string, string> = {
+    '/treasury?program=1&release=mainnet': '/fund/mainnet/1',
+    '/treasury/requests?program=2&release=mainnet&lane=grants&item=1': '/fund/mainnet/2/requests',
+    '/treasury/teams/stipends?program=3&release=mainnet': '/fund/mainnet/3/teams/stipends',
     '/treasury?program=3&release=6': '/fund/6/3',
     '/treasury?release=4&program=12': '/fund/4/12',
     '/treasury/map?program=3&release=6': '/fund/6/3/map',
@@ -49,9 +52,11 @@ test('a fund link is served from the page stored for that fund', async () => {
     '/treasury/teams/open-grants?program=4&release=6': '/fund/6/4/teams/open-grants',
     '/treasury/check?program=3&release=6&amount=200000&checkLane=maintenance': '/fund/6/3/check',
     '/treasury/for-me?program=3&release=6': '/fund/6/3/for-me',
-    // One half of the name is enough.
-    '/treasury?program=7': `/fund/${CURRENT_RELEASE}/7`,
-    '/treasury?release=4': `/fund/4/${DEFAULT_PROGRAM}`,
+    // One half of the name is enough. Links from before mainnet name no release, and they all meant the Onyx testnet.
+    '/treasury?program=7': `/fund/${LEGACY_LINK_RELEASE}/7`,
+    '/treasury/members?program=3': `/fund/${LEGACY_LINK_RELEASE}/3/members`,
+    '/treasury?release=4': `/fund/4/${defaultProgramFor(LEGACY_LINK_RELEASE)}`,
+    '/treasury?release=mainnet': `/fund/mainnet/${defaultProgramFor('mainnet')}`,
     // A page about a fund, or a link to a request, means the default fund when it names none.
     '/treasury/plan': `${fallback}/plan`,
     '/treasury/map': `${fallback}/map`,
@@ -62,7 +67,7 @@ test('a fund link is served from the page stored for that fund', async () => {
 })
 
 test('a link that names an impossible fund is served from the page that says so', async () => {
-  for (const url of ['/treasury?program=abc&release=6', '/treasury?program=3&release=9', '/treasury?program=0', '/treasury?release=x']) {
+  for (const url of ['/treasury?program=abc&release=6', '/treasury?program=3&release=9', '/treasury?program=0', '/treasury?release=x', '/treasury?program=1&release=Mainnet', '/treasury?program=1&release=testnet']) {
     assert.equal(await storedPage(url), '/fund/0/0', url)
   }
   assert.equal(await storedPage('/treasury/members?program=-1'), '/fund/0/0/members')

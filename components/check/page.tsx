@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Footer } from '@/components/footer'
 import { Header } from '@/components/header'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
+import { LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
 import { BrandImage, Icon } from '@/components/ui'
 import { DEMO, formatAmount } from '@/lib/budget'
 import type { RecordedCheck } from './recorded'
@@ -26,7 +26,7 @@ export function RecordedCheckPage({ check }: { check: RecordedCheck | null }) {
               This is a recorded v2 example from an earlier Onyx block. Test a request below to see whether the
               treasury realm would accept it and which on-chain limit decides—nothing is sent anywhere, and the
               receipts below prove every number. Want the current fund?{' '}
-              <Link href={LIVE_PROGRAM_URL}>Open live Fund #{LIVE_PROGRAM.id} (v{LIVE_PROGRAM.release})</Link>.
+              <Link href={LIVE_PROGRAM_URL}>Open live Fund #{LIVE_PROGRAM.id} on {LIVE_PLACE}</Link>.
             </p>
             <ul className="check-facts" role="list">
               <li><Icon name="coins" size={16} /> {formatAmount(DEMO.balance.funded)} ugnot funded</li>

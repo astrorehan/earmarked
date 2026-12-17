@@ -1,13 +1,17 @@
 // The docs text, as data. The reader renders it, Copy Markdown joins it, search filters it and tests/docs.test.ts
 // checks it. Inline text uses the Markdown subset in inline.ts. Function names, limits and error messages were checked
 // against contracts/ on 2026-12-07; recorded figures come from docs/ONYX.md through evidence.ts.
-import { ADENA_URL, CHAIN_ID, FAUCET_URL, REPO_URL, programURL, spendingCheckURL } from '@/lib/budget'
+import { ADENA_URL, REPO_URL, programURL, spendingCheckURL } from '@/lib/budget'
+import { NETWORKS } from '@/lib/network'
 import {
   BUDGET_V4, LEDGERS, LIVE_CHECKS, LIVE_CHECKS_V5, LIVE_CHECKS_V6, REALM_NAMESPACE, REALM_NAMESPACE_V5,
   REALM_NAMESPACE_V6, RECORDED, SNAPSHOTS, V3, V5, V6, V4_PACKAGES, V5_PACKAGES, V6_PACKAGES,
   repoFile, snapshotURL, sourceURL, txLink,
 } from './evidence'
 import { mapLinks, plainText } from './inline'
+import {
+  MAINNET_CHECKS, MAINNET_DEPLOYER, MAINNET_FUNDS, MAINNET_LEDGERS, MAINNET_PACKAGES, MAINNET_RECORDED, mainnetTxLink,
+} from './mainnet'
 
 export type Block =
   | { kind: 'p'; text: string }
@@ -34,6 +38,9 @@ export type Chapter = {
 
 const NAMESPACE_PREFIX = /^gno\.land\/[pr]\/(?:g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct\/shared_budget|g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6\/earmarked)\//
 const code = (path: string) => `[\`${path.replace(NAMESPACE_PREFIX, '')}\`](${sourceURL(path)})`
+/** The same, linked to the source on mainnet. */
+const mainnetCode = (path: string) =>
+  `[\`${path.replace(NAMESPACE_PREFIX, '')}\`](${NETWORKS.mainnet.explorerUrl}${path.slice('gno.land'.length)}$source)`
 
 export const CHAPTERS: Chapter[] = [
   {
@@ -42,7 +49,7 @@ export const CHAPTERS: Chapter[] = [
     title: 'Guide',
     heading: 'Using Earmarked, start to finish',
     summary:
-      'Read any treasury without a wallet, test a spend before anyone asks for it, then run a program on Onyx with Adena: create it, fund general or earmarked buckets, decide, pay out and redeem.',
+      'Read any treasury without a wallet, test a spend before anyone asks for it, then run a program on Gno.land mainnet with Adena, or rehearse it on the Onyx testnet: create it, fund general or earmarked buckets, decide, pay out and redeem.',
     blurb: 'Read a treasury, check a spend, create a program, decide, pay out and redeem.',
     sections: [
       {
@@ -51,7 +58,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Open the [app lobby](/treasury). From there you can open the live fund, try the interactive demo, connect Adena or start a new fund. The app reads Onyx directly, so looking around needs no wallet and no account. Start with the live release 6 [Fund #3](${programURL('6', '3')}), which shows per-team earmark buckets, donor receipts and the AI agent team, or [Fund #4](${programURL('6', '4')}), an open micro-grants pool anyone can apply to. Release 5 stays live as a fallback and older funds such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
+            text: `Open the [app lobby](/treasury). From there you can open the live fund, try the interactive demo, connect Adena or start a new fund. The app reads the chain directly, so looking around needs no wallet and no account. Start with mainnet [Fund #1](${programURL('mainnet', '1')}), which shows per-team earmark buckets, donor receipts and the AI agent team, or mainnet [Fund #2](${programURL('mainnet', '2')}), an open micro-grants pool anyone can apply to. The lobby’s Mainnet/Testnet switch shows the same showcases on the Onyx testnet, such as [testnet Fund #3](${programURL('6', '3')}), where release 5 stays live as a fallback and older funds such as [v4 Program #1](${programURL('4', '1')}) stay readable. The workspace calls each lane a **team**: one group that spends from the shared fund under its own approval rule.`,
           },
           {
             kind: 'list',
@@ -64,7 +71,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'note',
-            text: `The workspace link carries the program and the release, for example [\`program=3&release=6\`](${programURL('6', '3')}) for the live release 6 showcase, [\`program=4&release=6\`](${programURL('6', '4')}) for the open micro-grants pool, [\`program=1&release=6\`](${programURL('6', '1')}) for the settled release 6 showcase, or [\`program=3&release=5\`](${programURL('5', '3')}) for the release 5 fallback.`,
+            text: `The workspace link carries the program and the release, for example [\`program=1&release=mainnet\`](${programURL('mainnet', '1')}) for the live mainnet showcase, [\`program=3&release=6\`](${programURL('6', '3')}) for the live testnet showcase, [\`program=4&release=6\`](${programURL('6', '4')}) for the open micro-grants pool, [\`program=1&release=6\`](${programURL('6', '1')}) for the settled release 6 showcase, or [\`program=3&release=5\`](${programURL('5', '3')}) for the release 5 fallback.`,
           },
         ],
       },
@@ -79,9 +86,9 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'steps',
             items: [
-              'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from Onyx at the current block.',
+              'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from the fund’s chain at the current block.',
               '**Copy this check** copies a link with the team and the amount. Whoever opens it sees the same question.',
-              `Without the app, the realm answers too: [\`treasury/v6:3/check/maintenance/300000\`](${LIVE_CHECKS_V6.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Releases 5 and 6 also return \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the fallback [\`treasury/v5:3\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) and [\`treasury/v4:1\`](${LIVE_CHECKS.reimbursements}) routes still work.`,
+              `Without the app, the realm answers too (on Onyx): [\`treasury/v6:3/check/maintenance/300000\`](${LIVE_CHECKS_V6.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Releases 5 and 6 also return \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the fallback [\`treasury/v5:3\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) and [\`treasury/v4:1\`](${LIVE_CHECKS.reimbursements}) routes still work.`,
             ],
           },
           {
@@ -96,7 +103,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Connect [Adena](${ADENA_URL}), switch it to Onyx (\`${CHAIN_ID}\`) and get test GNOT from the [Gno Faucet](${FAUCET_URL}). Then choose **Create a program** in the treasury.`,
+            text: `Connect [Adena](${ADENA_URL}) and choose where the fund lives. On Gno.land mainnet (\`${NETWORKS.mainnet.chainId}\`) it holds real GNOT, and the wizard switches Adena to mainnet for you. To practise first, pick the Onyx testnet (\`${NETWORKS.testnet.chainId}\`) and get free test GNOT from the [Gno Faucet](${NETWORKS.testnet.faucetUrl}). Then choose **Create a program** in the treasury.`,
           },
           {
             kind: 'steps',
@@ -212,7 +219,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: `Release 6 is live on Onyx under \`${REALM_NAMESPACE_V6}\` (deployed 7 December 2026). Release 5 (\`${REALM_NAMESPACE_V5}/.../v5\`) stays live beside it as the fallback, and releases 1–4 remain live under \`${REALM_NAMESPACE}\`, where the v4 suite runs \`budget/v3\` and v3 runs \`budget/v2\`.`,
+            text: `Release 6 is live on Gno.land mainnet and on Onyx under \`${REALM_NAMESPACE_V6}\` (deployed on Onyx 7 December 2026, on mainnet 16 December 2026). Release 5 (\`${REALM_NAMESPACE_V5}/.../v5\`) stays live beside it as the fallback, and releases 1–4 remain live under \`${REALM_NAMESPACE}\`, where the v4 suite runs \`budget/v3\` and v3 runs \`budget/v2\`.`,
           },
         ],
       },
@@ -802,10 +809,10 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'list',
             items: [
-              '**Release 5 and 6 allowlist only.** `lib/sign-link.ts` accepts only releases 5 and 6, the Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`, plus `deposit` and `openGrants` on release 6), and listed methods (`SIGNABLE_METHODS`). Links targeting any other realm, an unlisted method, or a release 6 method on release 5 are rejected.',
+              '**Mainnet, release 5 and release 6 only.** `lib/sign-link.ts` accepts only mainnet and releases 5 and 6, the Earmarked realms (`treasury`, `maintenance`, `reimbursements`, `optimistic`, `escalation`, plus `deposit`, `openGrants` and `stipends` on mainnet and release 6), and listed methods (`SIGNABLE_METHODS`). Links targeting any other realm, an unlisted method, or a release 6 method on release 5 are rejected, and the page asks Adena to switch to the link’s chain before it signs.',
               '**Every argument validated.** The sign page rejects repeated parameters, unexpected keys, invalid `g1` addresses, non-positive integers, malformed 64-character hex digests, text over 80 bytes or containing `|[]<>`, and unexpected coin attachments.',
               '**Summary rebuilt from the call.** The sign page ignores any chat explanation and builds its plain-English headline and argument table directly from the validated call.',
-              '**Live on-chain spending check.** For spending requests, `/sign` runs `CheckSpend` against Onyx before enabling the sign button and disables signing if the chain would refuse the request.',
+              '**Live on-chain spending check.** For spending requests, `/sign` runs `CheckSpend` against the fund’s chain before enabling the sign button and disables signing if the chain would refuse the request.',
             ],
           },
         ],
@@ -816,7 +823,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `With the local stdio server, an AI agent can hold its own \`gnokey\` key (or a scoped session key) as a bounded proposer on an optimistic team. In the live release 6 showcase ([\`scripts/onyx_release6.py\`](${repoFile('scripts/onyx_release6.py')})), [Fund #3](${programURL('6', '3')}) includes an [\`agent\`](${LEDGERS.v6Program3Agent}) team running \`optimistic/v6\` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (\`guardian1\` and \`guardian2\`).`,
+            text: `With the local stdio server, an AI agent can hold its own \`gnokey\` key (or a scoped session key) as a bounded proposer on an optimistic team. In the Onyx release 6 showcase ([\`scripts/onyx_release6.py\`](${repoFile('scripts/onyx_release6.py')})), [Fund #3](${programURL('6', '3')}) includes an [\`agent\`](${LEDGERS.v6Program3Agent}) team running \`optimistic/v6\` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (\`guardian1\` and \`guardian2\`).`,
           },
           {
             kind: 'p',
@@ -834,7 +841,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: 'Run permissionless upkeep on a schedule with `npm run keeper -- --fund <id> [--release 6] [--broadcast] [--watch <seconds>]` (`mcp/keeper.ts`). It uses the same reads as `get_next_actions` and keeps only calls anyone can run: expire overdue holds, settle optimistic proposals, resolve deadlocks, run stipend payments whose block has arrived, execute queued changes, and finalize funds whose issuance has closed. Without a key it prints sign links (releases 5 and 6) or gnoweb help links (older releases). With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set (plus optional `EARMARKED_AGENT_MASTER`), it simulates each call with `gnokey`, broadcasts with `--broadcast`, and repeats with `--watch` (at least 10 seconds), skipping calls it sent the round before. This matters most where a ready limit change keeps its team paused until someone executes it.',
+            text: 'Run permissionless upkeep on a schedule with `npm run keeper -- --fund <id> [--release mainnet|6] [--broadcast] [--watch <seconds>]` (`mcp/keeper.ts`). It reads mainnet unless `--release` names an Onyx release, and `--broadcast` needs an explicit `--release`. It uses the same reads as `get_next_actions` and keeps only calls anyone can run: expire overdue holds, settle optimistic proposals, resolve deadlocks, run stipend payments whose block has arrived, execute queued changes, and finalize funds whose issuance has closed. Without a key it prints sign links (mainnet and releases 5 and 6) or gnoweb help links (older releases). With `EARMARKED_AGENT_KEY` and `EARMARKED_AGENT_PASSWORD_FILE` set (plus optional `EARMARKED_AGENT_MASTER`), it simulates each call with `gnokey`, broadcasts with `--broadcast`, and repeats with `--watch` (at least 10 seconds), skipping calls it sent the round before. This matters most where a ready limit change keeps its team paused until someone executes it.',
           },
         ],
       },
@@ -893,9 +900,54 @@ export const CHAPTERS: Chapter[] = [
     title: 'Evidence',
     heading: 'Deployed, recorded, reproducible',
     summary:
-      'Release 6 is live on Onyx under the earmarked namespace alongside the release 5 fallback and the historical v3 and v4 suites, with all 15 release 6 source files matched to the deployed vm/qfile bytes.',
-    blurb: 'Deployed release 6 packages, release 5 fallback, historical packages, recorded funds, storage reclaimed and local checks.',
+      'Release 6 is live on Gno.land mainnet with five showcase funds holding real GNOT, and on the Onyx testnet under the same namespace alongside the release 5 fallback and the historical v3 and v4 suites.',
+    blurb: 'Mainnet packages and funds, deployed release 6 packages on Onyx, release 5 fallback, historical packages, recorded funds and local checks.',
     sections: [
+      {
+        id: 'mainnet',
+        title: 'Gno.land mainnet',
+        blocks: [
+          {
+            kind: 'p',
+            text: `**Release 6 on mainnet** (chain \`gnoland-1\`): the nine core packages under the same namespace as on Onyx, deployed by \`${MAINNET_DEPLOYER}\` and live since 16 December 2026. The treasury, policy, stipends and deposit code is byte-identical to Onyx release 6; only \`budget/v4/presentation.gno\` changed to pass mainnet’s type check (renaming \`cap\` to \`limit\`, hoisting two named segment types and adding an \`svgText\` helper, commit \`7de98b7\`), affecting only how the budget bar is drawn, and went live on its third upload. Every step is recorded in [\`docs/evidence/mainnet.json\`](${repoFile('docs/evidence/mainnet.json')}). [Mainnet directory](${MAINNET_LEDGERS.directory})`,
+          },
+          {
+            kind: 'table',
+            head: ['Mainnet package', 'Kind', 'Deployed in block'],
+            rows: MAINNET_PACKAGES.map((pkg) => [mainnetCode(pkg.path), pkg.kind, mainnetTxLink(pkg.deploy)]),
+          },
+          {
+            kind: 'table',
+            head: ['Mainnet fund (real GNOT)', 'What it shows'],
+            rows: [
+              [
+                `[Fund #1 · Live showcase](${MAINNET_LEDGERS.fund1}) ([workspace](${MAINNET_FUNDS.live}))`,
+                `Active (15 assertions passed). Five teams with 900,000-block holds, donor earmarks and the [\`agent\`](${MAINNET_LEDGERS.fund1Agent}) team: proposal #1 settled by a keeper and collected (${MAINNET_RECORDED.liveAgentSettled.map(mainnetTxLink).join(', ')}), #2 vetoed by a guardian (${MAINNET_RECORDED.liveAgentVetoed.map(mainnetTxLink).join(', ')}), #3 open (${MAINNET_RECORDED.liveAgentOpen.map(mainnetTxLink).join(', ')}), and #4 proposed with a gnokey session key that may only call \`optimistic/v6\` (${MAINNET_RECORDED.liveAgentSession.map(mainnetTxLink).join(', ')}; a bank send with it was refused). 1,350,000 ugnot funded, 510,000 available, 800,000 reserved across 6 holds, 40,000 paid.`,
+              ],
+              [
+                `[Fund #2 · Open micro-grants](${MAINNET_LEDGERS.fund2}) ([workspace](${MAINNET_FUNDS.grants}))`,
+                `Active (11 assertions passed). 200,000 sent to the \`docs\` [deposit address](${MAINNET_LEDGERS.fund2Deposit}) with a plain \`bank/send\` and swept (${MAINNET_RECORDED.grantsDeposit.map(mainnetTxLink).join(', ')}), grant #1 approved for 50,000 of 60,000 and collected (${MAINNET_RECORDED.grantsPartial.map(mainnetTxLink).join(', ')}), two \`tooling\` applications waiting (${MAINNET_RECORDED.grantsTooling.map(mainnetTxLink).join(', ')}).`,
+              ],
+              [
+                `[Fund #3 · Contributor stipends](${MAINNET_LEDGERS.fund3}) ([workspace](${MAINNET_FUNDS.stipends}))`,
+                `Active (19 assertions passed). [Schedule #1](${MAINNET_LEDGERS.fund3Stipends}/1) pays 20,000 every 30 blocks for 3 payments, approved once (${MAINNET_RECORDED.stipendsSchedule.map(mainnetTxLink).join(', ')}); payment 1 run by a third account and collected (${MAINNET_RECORDED.stipendsPaid.map(mainnetTxLink).join(', ')}). Schedule #2 brings a 500 ugnot payment due every ~6 hours for 60 payments (${MAINNET_RECORDED.stipendsJudges.map(mainnetTxLink).join(', ')}), for anyone to run.`,
+              ],
+              [
+                `[Fund #4 · Settled showcase](${MAINNET_LEDGERS.fund4}) ([workspace](${MAINNET_FUNDS.settled}))`,
+                `Closed (21 assertions passed). 950,000 funded, including 50,000 by plain transfer to a deposit address (${MAINNET_RECORDED.settledDeposit.map(mainnetTxLink).join(', ')}); a 200,000 of 250,000 partial approval (${MAINNET_RECORDED.settledPartial.map(mainnetTxLink).join(', ')}); a Tier 3 escalation (${MAINNET_RECORDED.settledTier3.map(mainnetTxLink).join(', ')}); a freeze and a timelocked unfreeze (${MAINNET_RECORDED.settledFreeze.map(mainnetTxLink).join(', ')}); then \`Return\` of 50,000 (${MAINNET_RECORDED.settledReturn.map(mainnetTxLink).join(', ')}) and pro-rata \`Redeem\` of 100,000 and 440,000 (${MAINNET_RECORDED.settledRedeem.map(mainnetTxLink).join(', ')}).`,
+              ],
+              [
+                `[Fund #5 · GovDAO return](${MAINNET_LEDGERS.fund5}) ([workspace](${MAINNET_FUNDS.govdao}))`,
+                `Closed (16 assertions passed). The \`ops\` [deposit address](${MAINNET_LEDGERS.fund5Deposit}) names the mainnet [GovDAO treasury](${MAINNET_LEDGERS.govdaoTreasury}) as its refund address: 200,000 sent and swept (${MAINNET_RECORDED.govdaoDeposit.map(mainnetTxLink).join(', ')}), 50,000 spent under dual control, and the unspent 150,000 returned straight into the GovDAO treasury (${MAINNET_RECORDED.govdaoReturn.map(mainnetTxLink).join(', ')}), whose balance rose from 0 to 150,000 ugnot.`,
+              ],
+            ],
+          },
+          {
+            kind: 'p',
+            text: `Live \`CheckSpend\` routes on mainnet Fund #1: [Maintenance 300k](${MAINNET_CHECKS.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${MAINNET_CHECKS.reserveFloor}) (\`reserve_floor\`) and [Agent 80k](${MAINNET_CHECKS.agentItemCap}) (\`item_cap\`). The tables below are the Onyx testnet records.`,
+          },
+        ],
+      },
       {
         id: 'deployed-packages',
         title: 'Deployed packages',
@@ -981,7 +1033,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: `Live release 6 \`CheckSpend\` routes on Fund #3: [Maintenance 300k](${LIVE_CHECKS_V6.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V6.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V6.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V6.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V6.agentItemCap}) (\`item_cap\`, max 50,000).`,
+            text: `Live release 6 \`CheckSpend\` routes on Onyx Fund #3: [Maintenance 300k](${LIVE_CHECKS_V6.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V6.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V6.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V6.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V6.agentItemCap}) (\`item_cap\`, max 50,000).`,
           },
           {
             kind: 'table',
@@ -1070,11 +1122,26 @@ export const CHAPTERS: Chapter[] = [
       },
       {
         id: 'query-onyx',
-        title: 'Query Onyx with gnokey',
+        title: 'Query the chain with gnokey',
         blocks: [
           {
             kind: 'code',
-            label: 'Read-only queries (live v6 and fallback v5)',
+            label: 'Read-only queries on Gno.land mainnet',
+            lang: 'sh',
+            code: [
+              'RPC=https://rpc.gno.land:443',
+              `TREASURY=${V6.treasury}`,
+              '',
+              '# Fund #1 is live; #2 is open grants; #3 is stipends; #4 is settled; #5 returned to GovDAO',
+              'gnokey query -remote "$RPC" -data "$TREASURY:1" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY:1/check/agent/80000" vm/qrender',
+              'gnokey query -remote "$RPC" -data "$TREASURY.CheckSpend(1, \\"maintenance\\", 150000)" vm/qeval',
+              'gnokey query -remote "$RPC" -data "$TREASURY.GetProgram(4).Status" vm/qeval',
+            ].join('\n'),
+          },
+          {
+            kind: 'code',
+            label: 'Read-only queries on the Onyx testnet (live v6 and fallback v5)',
             lang: 'sh',
             code: [
               'RPC=https://rpc.onyx.testnets.gno.land:443',

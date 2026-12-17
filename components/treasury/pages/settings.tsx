@@ -11,6 +11,8 @@ import {
 } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
+  chainName,
+  type Release,
   explorerPath,
   formatAmount,
   formatBlocksDuration,
@@ -30,14 +32,14 @@ import { PanelHeading, ProgramMeta, ProgramPage, useProgramEyebrow } from './com
 
 /** How long the fund takes requests, in time. The exact blocks stay in the tooltip. Onyx reports an unset close
  * height as "0". */
-function issuance(start: string, closed: string | undefined, end: string, height: string, status?: ProgramStatus) {
+function issuance(start: string, closed: string | undefined, end: string, height: string, release: Release, status?: ProgramStatus) {
   if (status === 'draft' && end === '0') return <span>Starts when the fund opens</span>
   const closedEarly = closed && closed !== '0'
   const last = closedEarly ? closed : end
   const blocks = last === '0' ? `From block ${formatAmount(start)}` : `Blocks ${formatAmount(start)} to ${formatAmount(last)}`
   const text = closedEarly ? 'Closed early by the treasurer'
     : last === '0' ? 'No end date'
-      : height !== '0' && BigInt(last) > BigInt(height) ? `For ${formatBlocksDuration((BigInt(last) - BigInt(height)).toString())} more`
+      : height !== '0' && BigInt(last) > BigInt(height) ? `For ${formatBlocksDuration((BigInt(last) - BigInt(height)).toString(), release)} more`
         : height !== '0' ? 'Closed' : `Until block ${formatAmount(last)}`
   return <span title={blocks}>{text}</span>
 }
@@ -72,13 +74,13 @@ export function SettingsPage() {
             <div className="dash-settings-grid">
             <section className="dashboard-panel" aria-labelledby="settings-sponsor">
               <PanelHeading id="settings-sponsor" title="Treasurer">
-                <a href={explorerPath(realms(release).treasury, current.id)} className="quiet-link" target="_blank" rel="noreferrer">
-                  View on Onyx <Icon name="external" size={15} />
+                <a href={explorerPath(release, realms(release).treasury, current.id)} className="quiet-link" target="_blank" rel="noreferrer">
+                  View on {chainName(current.release)} <Icon name="external" size={15} />
                 </a>
               </PanelHeading>
               <dl className="dash-facts dash-facts-list">
                 <div><dt>Address</dt><dd><Address address={current.sponsor} copyLabel="Copy treasurer address" short /></dd></div>
-                {sponsorRealm && <div><dt>Acts through the DAO realm</dt><dd><a className="quiet-link mono" href={explorerPath(sponsorRealm)} target="_blank" rel="noreferrer">{sponsorRealm.replace(/^gno\.land/, '')}</a></dd></div>}
+                {sponsorRealm && <div><dt>Acts through the DAO realm</dt><dd><a className="quiet-link mono" href={explorerPath(current.release, sponsorRealm)} target="_blank" rel="noreferrer">{sponsorRealm.replace(/^gno\.land/, '')}</a></dd></div>}
                 {current.pendingSponsor && <div><dt>New treasurer, not yet accepted</dt><dd><Address address={current.pendingSponsor} copyLabel="Copy new treasurer address" short /></dd></div>}
                 <div><dt>Status</dt><dd>{STATUS_LABELS[current.status]}{current.pruned ? ' · old records cleared' : ''}</dd></div>
                 {refund && (
@@ -140,7 +142,7 @@ export function SettingsPage() {
             <section className="dashboard-panel" aria-labelledby="settings-rules">
               <PanelHeading id="settings-rules" title="Money rules" />
               <dl className="dash-facts dash-facts-list">
-                <div><dt>Currency</dt><dd className="mono" title={unit === 'ugnot' ? 'Stored on Onyx as ugnot (1 GNOT = 1,000,000 ugnot)' : undefined}>{unit === 'ugnot' ? 'GNOT' : current.assetSymbol ?? unit}</dd></div>
+                <div><dt>Currency</dt><dd className="mono" title={unit === 'ugnot' ? 'Stored on chain as ugnot (1 GNOT = 1,000,000 ugnot)' : undefined}>{unit === 'ugnot' ? 'GNOT' : current.assetSymbol ?? unit}</dd></div>
                 <div>
                   <dt>Emergency reserve</dt>
                   <dd>
@@ -150,10 +152,10 @@ export function SettingsPage() {
                     )}
                   </dd>
                 </div>
-                <div><dt>Each budget period</dt><dd title={`${formatAmount(current.periodBlocks)} blocks`}>{formatBlocksDuration(current.periodBlocks)}</dd></div>
-                <div><dt>Longest wait for a decision</dt><dd title={`${formatAmount(current.maxHoldBlocks)} blocks`}>{formatBlocksDuration(current.maxHoldBlocks)}</dd></div>
-                <div><dt>Takes requests</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight, workspace.height, current.status)}</dd></div>
-                {current.govDelay !== undefined && <div><dt>Safety delay on changes</dt><dd title={`${formatAmount(current.govDelay)} blocks`}>{current.govDelay === '0' ? 'None' : formatBlocksDuration(current.govDelay)}</dd></div>}
+                <div><dt>Each budget period</dt><dd title={`${formatAmount(current.periodBlocks)} blocks`}>{formatBlocksDuration(current.periodBlocks, current.release)}</dd></div>
+                <div><dt>Longest wait for a decision</dt><dd title={`${formatAmount(current.maxHoldBlocks)} blocks`}>{formatBlocksDuration(current.maxHoldBlocks, current.release)}</dd></div>
+                <div><dt>Takes requests</dt><dd>{issuance(current.startHeight, current.issueClosedHeight, current.issueEndHeight, workspace.height, current.release, current.status)}</dd></div>
+                {current.govDelay !== undefined && <div><dt>Safety delay on changes</dt><dd title={`${formatAmount(current.govDelay)} blocks`}>{current.govDelay === '0' ? 'None' : formatBlocksDuration(current.govDelay, current.release)}</dd></div>}
               </dl>
             </section>
             </div>
@@ -173,8 +175,8 @@ export function SettingsPage() {
                         {policy.frozen && ' · frozen'}
                         {policy.retired && ' · retired'}
                         <small>
-                          <a className="quiet-link" href={explorerPath(policy.path, policyExplorerSuffix(current, policy, policy.lane))} target="_blank" rel="noreferrer">
-                            Team rules on Onyx <Icon name="external" size={14} />
+                          <a className="quiet-link" href={explorerPath(current.release, policy.path, policyExplorerSuffix(current, policy, policy.lane))} target="_blank" rel="noreferrer">
+                            Team rules on {chainName(current.release)} <Icon name="external" size={14} />
                           </a>
                         </small>
                       </dd>

@@ -247,38 +247,38 @@ test('F03: DepositAddressesPanel warns when a bucket is backed below its live co
 test('F13(c): storage deposit hint covers release 5/6 write actions with maxDeposit and skips legacy v4 warning', () => {
   assert.equal(
     storageDepositHintForCall({ release: '6', method: 'Fund' }),
-    'This may lock a small storage deposit (up to 2 GNOT) from your wallet.',
+    'Gas fee 0.0288 GNOT. It may also lock up to 2 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     storageDepositHintForCall({ release: '6', method: 'Vote' }),
-    'This may lock a small storage deposit (up to 0.5 GNOT) from your wallet.',
+    'Gas fee 0.0384 GNOT. It may also lock up to 0.5 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     storageDepositHintForCall({ release: '5', method: 'Withdraw' }),
-    'This may lock a small storage deposit (up to 0.5 GNOT) from your wallet.',
+    'Gas fee 0.0288 GNOT. It may also lock up to 0.5 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(storageDepositHintForCall({ release: '4', method: 'Fund' }), null)
 
   // Real action builders on release 6
   assert.equal(
     actionStorageDepositHint(createProgram('6')),
-    'This may lock a small storage deposit (up to 2 GNOT) from your wallet.',
+    'Gas fee 0.0288 GNOT. It may also lock up to 2 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     actionStorageDepositHint(fundProgram(v6Program)),
-    'This may lock a small storage deposit (up to 2 GNOT) from your wallet.',
+    'Gas fee 0.0288 GNOT. It may also lock up to 2 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     actionStorageDepositHint(applyOpenGrant(v6Program, 'docs')),
-    'This may lock a small storage deposit (up to 2 GNOT) from your wallet.',
+    'Gas fee 0.0576 GNOT. It may also lock up to 2 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     actionStorageDepositHint(sweepDeposit(v6Program, 'docs', donor1)),
-    'This may lock a small storage deposit (up to 2 GNOT) from your wallet.',
+    'Gas fee 0.0576 GNOT. It may also lock up to 2 GNOT of storage deposit for the data it writes.',
   )
   assert.equal(
     actionStorageDepositHint(returnDeposit(v6Program, 'docs', donor1)),
-    'This may lock a small storage deposit (up to 0.5 GNOT) from your wallet.',
+    'Gas fee 0.0576 GNOT. It may also lock up to 0.5 GNOT of storage deposit for the data it writes.',
   )
   const sampleItem: Reservation = {
     id: '1',
@@ -294,12 +294,12 @@ test('F13(c): storage deposit hint covers release 5/6 write actions with maxDepo
   const withdrawAction = treasuryAction(v6Program, 'Collect payout', 'Collect payout.', 'Withdraw', [v6Program.id, 'docs', '1'])
   assert.equal(
     actionStorageDepositHint(withdrawAction),
-    'This may lock a small storage deposit (up to 0.5 GNOT) from your wallet.',
+    'Gas fee 0.0288 GNOT. It may also lock up to 0.5 GNOT of storage deposit for the data it writes.',
   )
   const sampleCommitment = 'b'.repeat(64)
   assert.equal(
     actionStorageDepositHint(decideItem(v6Program, sampleItem, sampleCommitment, true, 'open_grants')),
-    'This may lock a small storage deposit (up to 0.5 GNOT) from your wallet.',
+    'Gas fee 0.0384 GNOT. It may also lock up to 0.5 GNOT of storage deposit for the data it writes.',
   )
 
   // Legacy v4 reimbursements keeps its detailed storageDepositEstimate instead of the short hint

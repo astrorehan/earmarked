@@ -27,7 +27,7 @@ export default function NotFound() {
           </>
         }
       >
-        This page does not exist. The link may be old or mistyped; every program is still on Onyx.
+        This page does not exist. The link may be old or mistyped; every fund is still on chain.
       </RouteState>
       <Footer scene />
     </>

@@ -9,7 +9,7 @@ import { GET as getUpdatesFeed } from '../app/updates/feed.xml/route'
 import { FollowDialog, PersonalFeedPanel } from '../components/treasury/follow-dialog'
 import {
   realms,
-  SECONDS_PER_BLOCK,
+  secondsPerBlock,
   SITE_URL,
   type Bucket,
   type HistoryTransaction,
@@ -284,9 +284,12 @@ test('buildFundFeedEntries produces plain-English titles, stable tx+event ids, a
   assert.equal(entries[1].link, `${SITE_URL}/treasury/members?program=3&release=6&by=donors`)
   assert.equal(
     entries[0].updated,
-    new Date(anchorTimeMs - Math.round(10 * SECONDS_PER_BLOCK * 1000)).toISOString(),
+    new Date(anchorTimeMs - Math.round(10 * secondsPerBlock('6') * 1000)).toISOString(),
   )
-  assert.equal(blockHeightToIso(1693183, clock), '2026-12-07T12:00:00.000Z')
+  assert.equal(blockHeightToIso(1693183, '6', clock), '2026-12-07T12:00:00.000Z')
+  // Mainnet blocks come slower, so the same distance in blocks is further back in time.
+  assert.equal(blockHeightToIso(1693173, '6', clock), new Date(anchorTimeMs - 37_000).toISOString())
+  assert.equal(blockHeightToIso(1693173, 'mainnet', clock), new Date(anchorTimeMs - 39_200).toISOString())
 
   assert.equal(
     formatFundEventTitle(
@@ -612,4 +615,18 @@ test('FollowDialog and PersonalFeedPanel render feed URLs and Discord, Slack and
     }),
   )
   assert.match(panelHtml, new RegExp(`/api/feed/address\\?address=${reviewer}&amp;release=6`))
+})
+
+test('a feed link without a release keeps reading the Onyx release 6 fund it was made for', async (t) => {
+  const hosts = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    hosts.add(new URL(input).host)
+    return new Response('down', { status: 503 })
+  })
+  const fund = await getFundFeed(new NextRequest('https://earmarked.space/api/feed/fund?program=3'))
+  const address = await getAddressFeed(new NextRequest(`https://earmarked.space/api/feed/address?address=${reviewer}`))
+  assert.equal(fund.status, 200)
+  assert.equal(address.status, 200)
+  assert.ok(hosts.size > 0)
+  for (const host of hosts) assert.match(host, /onyx/, `${host} is not an Onyx endpoint`)
 })

@@ -1,4 +1,4 @@
-import { REPO_URL, SITE_URL } from './budget'
+import { REPO_URL, SHOWCASES, SITE_URL } from './budget'
 
 export const MCP_SERVER_URL = `${SITE_URL}/api/mcp`
 
@@ -71,7 +71,7 @@ export const AI_CLIENTS: readonly AiClientSetup[] = [
     badge: 'CLI',
     steps: [
       'Run the command below in your terminal to register Earmarked over HTTP.',
-      'Start a Claude Code session and ask about any Onyx fund.',
+      'Start a Claude Code session and ask about any Earmarked fund.',
     ],
     snippetLabel: 'Terminal command',
     snippet: `claude mcp add --transport http earmarked ${MCP_SERVER_URL}`,
@@ -163,21 +163,25 @@ export type AiExamplePrompt = {
   text: string
 }
 
+const liveFund = SHOWCASES.live.program
+const grantsFund = SHOWCASES.grants.program
+const stipendsFund = SHOWCASES.stipends.program
+
 export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
   {
     id: 'period-room',
     category: 'Budget left',
-    text: 'What can team maintenance in Earmarked fund 3 still spend this period?',
+    text: `What can team maintenance in Earmarked fund ${liveFund} on Gno.land mainnet still spend this period?`,
   },
   {
     id: 'spend-check',
     category: 'Spending check',
-    text: 'Can reimbursements in fund 3 pay 0.15 GNOT? Explain any limit.',
+    text: `Can reimbursements in fund ${liveFund} pay 0.15 GNOT? Explain any limit.`,
   },
   {
     id: 'review-queue',
     category: 'Review queue',
-    text: 'What needs my review in fund 3? My address is g1…',
+    text: `What needs my review in fund ${liveFund}? My address is g1…`,
   },
   {
     id: 'verify-payout',
@@ -187,27 +191,27 @@ export const AI_EXAMPLE_PROMPTS: readonly AiExamplePrompt[] = [
   {
     id: 'prepare-deposit',
     category: 'Prepare deposit',
-    text: 'Prepare a 0.1 GNOT deposit into fund 3 for reimbursements and give me the sign link.',
+    text: `Prepare a 0.1 GNOT deposit into fund ${liveFund} on Gno.land mainnet for reimbursements and give me the sign link.`,
   },
   {
     id: 'open-grant',
     category: 'Open grants',
-    text: 'Which grant applications in fund 4 are waiting for review, and could I apply for 0.05 GNOT on tooling?',
+    text: `Which grant applications in fund ${grantsFund} are waiting for review, and could I apply for 0.05 GNOT on tooling?`,
   },
   {
     id: 'stipend-due',
     category: 'Stipends',
-    text: 'Is a stipend payment due in fund 6? Prepare it for me.',
+    text: `Is a stipend payment due in fund ${stipendsFund}? Prepare it for me.`,
   },
   {
     id: 'audit-fund',
     category: 'Audit',
-    text: 'Audit fund 3.',
+    text: `Audit fund ${liveFund}.`,
   },
   {
     id: 'keeper-round',
     category: 'Keeper duty',
-    text: 'Run a keeper round on fund 3.',
+    text: `Run a keeper round on fund ${liveFund}.`,
   },
   {
     id: 'hackathon-team-fund',
@@ -232,7 +236,7 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
   {
     id: 'read',
     title: 'Read',
-    summary: 'Inspect funds, spending limits, requests, receipts, and roles on Onyx.',
+    summary: 'Inspect funds, spending limits, requests, receipts, and roles on Gno.land mainnet or the Onyx testnet.',
     items: [
       { name: 'list_funds', description: 'List funds with status, asset, and current balances.' },
       { name: 'get_fund', description: 'Read a fund’s balances, teams, caps, roles, earmarks, and pending changes.' },

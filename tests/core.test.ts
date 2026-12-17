@@ -11,15 +11,19 @@ import {
   updateReserveFloor, vetoProposal, V3_POLICY_PRESETS, type Action,
 } from '../lib/actions'
 import {
-  blocksForSeconds, CHAIN_ID, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
-  MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, RPC_URL, STATUS_LABELS, transactionLink,
+  blocksForSeconds, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
+  MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, STATUS_LABELS, transactionLink,
   V3_DEMO, type Program, type Reservation, type SpendCheckResult,
 } from '../lib/budget'
+import { NETWORKS } from '../lib/network'
 import { evidenceCommitment, generateNonce, proofDigest } from '../lib/evidence'
 import { needsConfirmation, reconcileReceipt, restoreReceipts } from '../lib/receipts'
 import { historyActor } from '../lib/onyx-indexer'
 import { onChainSpendView } from '../lib/spending'
 import { gnokeyCommand, signBatch, signCall, type Call, type Receipt } from '../lib/wallet'
+
+/** The fixtures below are Onyx releases 1-5, so the wallet and commands answer on the Onyx testnet. */
+const { chainId: CHAIN_ID, rpcUrl: RPC_URL } = NETWORKS.testnet
 
 test('proof digest uses nonce bytes and commitment binds the original program, lane and item', async () => {
   const nonce = generateNonce()
@@ -152,11 +156,12 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 }
 
 test('treasury releases keep explicit archive links and the settled showcase uses v2', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6'])
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6', 'mainnet'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '6')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? 'mainnet')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
+  assert.equal(programURL('mainnet', '1'), '/treasury?program=1&release=mainnet')
   assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')
   assert.equal(programURL('2', '1'), '/treasury?program=1&release=2')
   assert.equal(programURL('3', '1'), '/treasury?program=1&release=3')
@@ -192,21 +197,30 @@ test('v3 demo links point to the verified Program 1 and Program 2 receipts', () 
   ]
   for (const [index, hash] of Object.values(receipts).entries()) {
     assert.match(hash, /^[a-f0-9]{64}$/)
-    assert.ok(docs.includes(`[${blocks[index]}](${transactionLink(hash)})`))
+    assert.ok(docs.includes(`[${blocks[index]}](${transactionLink(hash, DEMO.release)})`))
   }
   assert.equal(new Set(Object.values(receipts)).size, 10)
 })
 
 test('block durations use the Onyx estimate and switch to readable units', () => {
-  assert.equal(formatBlocksDuration('0'), '~0 sec')
-  assert.equal(formatBlocksDuration('10'), '~37 sec')
-  assert.equal(formatBlocksDuration('24'), '~1 min')
-  assert.equal(formatBlocksDuration('300'), '~19 min')
-  assert.equal(formatBlocksDuration('3000'), '~3.1 hours')
-  assert.equal(formatBlocksDuration('300000'), '~12.8 days')
-  assert.equal(formatBlocksDuration(''), '')
-  assert.equal(blocksForSeconds(86_400), '23352')
-  assert.equal(blocksForSeconds(1), '1')
+  assert.equal(formatBlocksDuration('0', '6'), '~0 sec')
+  assert.equal(formatBlocksDuration('10', '6'), '~37 sec')
+  assert.equal(formatBlocksDuration('24', '6'), '~1 min')
+  assert.equal(formatBlocksDuration('300', '6'), '~19 min')
+  assert.equal(formatBlocksDuration('3000', '6'), '~3.1 hours')
+  assert.equal(formatBlocksDuration('300000', '6'), '~12.8 days')
+  assert.equal(formatBlocksDuration('', '6'), '')
+  assert.equal(blocksForSeconds(86_400, '6'), '23352')
+  assert.equal(blocksForSeconds(1, '6'), '1')
+})
+
+test('block durations on mainnet use the slower Gno.land pace', () => {
+  assert.equal(formatBlocksDuration('10', 'mainnet'), '~39 sec')
+  assert.equal(formatBlocksDuration('300', 'mainnet'), '~20 min')
+  assert.equal(formatBlocksDuration('300000', 'mainnet'), '~13.6 days')
+  assert.equal(blocksForSeconds(86_400, 'mainnet'), '22041')
+  assert.equal(blocksForSeconds(1, 'mainnet'), '1')
+  assert.notEqual(blocksForSeconds(86_400, 'mainnet'), blocksForSeconds(86_400, '6'))
 })
 
 test('GNOT inputs convert to ugnot exactly and reject malformed decimal amounts', () => {
@@ -255,7 +269,7 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
     args: ["Director's relief fund", '100000', '300', '1800', '100'],
   })
   assert.equal(gnokeyCommand(call, sponsor),
-    `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func CreateProgram -args 'Director'"'"'s relief fund' -args 100000 -args 300 -args 1800 -args 100 -gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot -broadcast=true ${sponsor}`)
+    `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func CreateProgram -args 'Director'"'"'s relief fund' -args 100000 -args 300 -args 1800 -args 100 -gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 2000000ugnot -broadcast=true ${sponsor}`)
   assert.deepEqual(prepare(create, { reserveFloor: '0', ...schedule }).args, ['', '0', '300', '1800', '100'])
   assert.throws(() => prepare(create, { reserveFloor: '-1', ...schedule }), /emergency reserve/i)
 
@@ -334,7 +348,8 @@ test('Adena signs an entire batch with one prompt and the sum of each call budge
       type: '/vm.m_call',
       value: { caller: sponsor, send: '', max_deposit: '2000000ugnot', pkg_path: call.realm, func: call.method, args: call.args },
     })),
-    gasFee: 126_000, gasWanted: 108_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+    // Three AddPolicy calls, 24M gas and a 28,800 ugnot fee each (lib/gas.ts).
+    gasFee: 86_400, gasWanted: 72_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
   }, { isVisibleResult: false }])
 
   const vote: Call = { realm: paths.maintenance, method: 'Vote', args: ['12', '6', proof, 'true'], release: '3', program: '12' }
@@ -352,19 +367,28 @@ test('Adena signs an entire batch with one prompt and the sum of each call budge
         value: { caller: sponsor, send: '10ugnot', max_deposit: '2000000ugnot', pkg_path: fund.realm, func: fund.method, args: fund.args },
       },
     ],
-    gasFee: 70_000, gasWanted: 60_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+    gasFee: 67_200, gasWanted: 56_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
   })
 })
 
-test('gnokey uses lower gas and deposits for lightweight actions and higher limits for storage', () => {
+test('gnokey signs each method with its measured gas tier and storage deposit cap', () => {
   const command = (method: string) => gnokeyCommand({ realm: paths.treasury, method, release: '3', args: [] }, sponsor)
-  for (const method of ['Vote', 'Withdraw', 'Expire', 'Settle', 'CancelMilestone', 'CancelExpense', 'CancelProposal']) {
-    assert.match(command(method), /-gas-fee 28000ugnot -gas-wanted 24000000 -max-deposit 500000ugnot/)
+  for (const method of ['Withdraw', 'Redeem', 'FreezeLane']) {
+    assert.match(command(method), /-gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 500000ugnot/)
   }
-  assert.match(command('PruneClosed'), /-gas-fee 35000ugnot -gas-wanted 30000000 -max-deposit 500000ugnot/)
-  for (const method of ['CreateProgram', 'AddPolicy', 'SubmitExpense', 'SubmitMilestone', 'Propose']) {
-    assert.match(command(method), /-gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot/)
+  for (const method of ['CreateProgram', 'AddPolicy', 'Open', 'Fund']) {
+    assert.match(command(method), /-gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 2000000ugnot/)
   }
+  for (const method of ['Vote', 'Expire', 'Settle', 'Veto', 'CancelMilestone', 'CancelExpense', 'CancelProposal']) {
+    assert.match(command(method), /-gas-fee 38400ugnot -gas-wanted 32000000 -max-deposit 500000ugnot/)
+  }
+  for (const method of ['Return', 'Rescue', 'PruneClosed']) {
+    assert.match(command(method), /-gas-fee 57600ugnot -gas-wanted 48000000 -max-deposit 500000ugnot/)
+  }
+  for (const method of ['SubmitExpense', 'SubmitMilestone', 'Submit', 'Propose', 'Apply', 'PayDue', 'Sweep']) {
+    assert.match(command(method), /-gas-fee 57600ugnot -gas-wanted 48000000 -max-deposit 2000000ugnot/)
+  }
+  assert.match(command('Configure'), /-gas-fee 76800ugnot -gas-wanted 64000000 -max-deposit 2000000ugnot/)
 })
 
 test('v3 Configure and role rotation calls use lane aliases and the contract seat indices', () => {
@@ -439,12 +463,13 @@ test('the expense storage estimate is available before signing on the measured O
   const markup = renderToStaticMarkup(createElement(ActionDialog, {
     action: expense,
     account: { address: clerk, chainId: CHAIN_ID },
+    release: measuredProgram.release,
     onComplete: () => {},
     onClose: () => {},
   }))
   assert.match(markup, /0\.6–0\.8 GNOT/)
   assert.match(markup, /0\.5758 GNOT/)
-  assert.ok(markup.includes(transactionLink(estimate.sampleTx)))
+  assert.ok(markup.includes(transactionLink(estimate.sampleTx, measuredProgram.release)))
   assert.ok(markup.indexOf('0.5758 GNOT') < markup.indexOf('Review in Adena'))
 })
 

@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
-import { CURRENT_RELEASE, formatAmount, percentageOf, policyInfo } from '@/lib/budget'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
+import { formatAmount, percentageOf, policyInfo, versionOf } from '@/lib/budget'
+import { LIVE_CHAIN, LIVE_LABEL, LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const PHONE_WIDTH = 433
 const PHONE_HEIGHT = 882
@@ -33,7 +33,7 @@ const allocation = [
   { state: 'paid', amount: LIVE_PROGRAM.balance.paid },
 ]
 
-// Per-team figures from the same Onyx snapshot as LIVE_PROGRAM.
+// Per-team figures from the same snapshot as LIVE_PROGRAM.
 const policyRows = [
   { lane: 'maintenance', kind: 'maintenance', rule: '2-of-3 quorum', value: formatAmount('300000'), status: 'ugnot held' },
   { lane: 'reimbursements', kind: 'reimbursements', rule: 'Finance approver', value: formatAmount('400000'), status: 'ugnot earmarked' },
@@ -150,7 +150,7 @@ function PhoneScreen() {
         </span>
         <span className="phone-live-chip">
           <span className="amount-dot dot-green" />
-          Onyx · v{LIVE_PROGRAM.release}
+          {LIVE_LABEL} · v{versionOf(LIVE_PROGRAM.release)}
         </span>
       </div>
 
@@ -174,7 +174,7 @@ function PhoneScreen() {
           <span className="mono">{formatAmount(LIVE_PROGRAM.balance.funded)} ugnot</span>
         </div>
         <div className="phone-subrow">
-          <span>Onyx snapshot</span>
+          <span>{LIVE_CHAIN} snapshot</span>
           <span className="mono">Block {formatAmount(LIVE_PROGRAM.snapshotHeight)}</span>
         </div>
 

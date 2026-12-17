@@ -1,8 +1,20 @@
-import { explorerPath, formatAmount, programURL, realms, SHOWCASES, transactionLink, type PolicyLane } from '@/lib/budget'
+import {
+  explorerPath,
+  formatAmount,
+  networkOf,
+  programURL,
+  realms,
+  releaseLabel,
+  releasePlace,
+  SHOWCASES,
+  transactionLink,
+  type PolicyLane,
+} from '@/lib/budget'
 
 /**
- * The live release 6 showcase, Fund #3, as the landing page and the docs show it. The figures are a snapshot: they
- * matched GetProgram(3) and the fund's gnoweb ledger on Onyx at `snapshotHeight`.
+ * The live showcase, mainnet Fund #1 (release 6 contracts on Gno.land mainnet), as the landing page and the docs show
+ * it. The figures are a snapshot: they matched GetProgram(1) and the fund's gnoweb ledger on mainnet at `snapshotHeight`.
+ * The same script built testnet Fund #3 on Onyx with the same figures; docs/evidence/mainnet.json records every step.
  */
 export const LIVE_PROGRAM = {
   id: SHOWCASES.live.program,
@@ -20,7 +32,7 @@ export const LIVE_PROGRAM = {
   /** Free money in the general fund, which any team may reserve down to the floor. */
   generalFree: '200000',
   reserveFloor: '100000',
-  snapshotHeight: '1693463',
+  snapshotHeight: '2339074',
   /** Per-team caps, usage and free earmarks at `snapshotHeight`. */
   lanes: {
     maintenance: {
@@ -65,27 +77,33 @@ export const LIVE_PROGRAM = {
     },
   },
   /** Maintenance milestone #1: the evidence commitment every reviewer vote must repeat. */
-  milestone: { id: '1', commitment: 'ad85b3de5210930b8e9817a0a582101142d7756518cc9173d122622e35a986bb' },
+  milestone: { id: '1', commitment: '79956775772146bc7a19d3a9488ae46d8d8e98be5a81dfbadec94bda501c96c2' },
   /** The AI agent's first proposal: no guardian vetoed it, a keeper settled it and the payee collected it. */
   agentPayout: {
     id: '1',
     amount: '40000',
-    proposedHeight: '1693178',
-    settledHeight: '1693211',
-    paidHeight: '1693212',
-    withdrawTx: '0074195e1c4852a4e8bfa1d76fde149cef26716ef3e6eb983c5cfaa467ce5999',
+    proposedHeight: '2338810',
+    settledHeight: '2338843',
+    paidHeight: '2338845',
+    withdrawTx: 'b2b08a0a9f86efce12cab8bed83a4c895a7e6db7d6d17289d781856f94c7d1d7',
   },
   /** Named on-chain proof transaction hashes referenced across the landing page. */
   proofs: {
-    maintenanceVoteTx: '7471feef09e38d4654f6d6f3cbd66094b1200d693c621623f1550a2dd1c99767',
-    partialApprovalTx: 'a33389bb9a9668f75b97214fe80ccbd3d8dce99a4897c2d0da9ab468e4aff7eb',
-    agentVetoTx: '816411388a0785409a9aec1ee19c0881d8afa86312999e5fdc6a28229d5eee2f',
-    settledRedeemTx: '67ed1716fe5f1d3c0072fe81eed34e5d75d22ab0d45eb49e476d357aa4e7f936',
+    maintenanceVoteTx: '99002c95fd6d7095953b5728e207ed3889d33ff55e7566e0d2194c26d5d074be',
+    /** In the settled showcase (mainnet Fund #4), like settledRedeemTx. */
+    partialApprovalTx: '1a0d9be542221f0015bd10533b38f6620e06b322609d4fa1436cad8b6bfc502f',
+    agentVetoTx: 'f8b960d395289abc6732e023c934f38de42add926bf275bcf545d4109f43a022',
+    settledRedeemTx: 'f6e12df775d2a80cfebf8382e0794e220137966afe47d7c9dd10c88ae0666813',
   },
 } as const
 
 /** General money a routine team can still reserve: what is free above the protected floor. */
 export const LIVE_FREE_BALANCE = (BigInt(LIVE_PROGRAM.generalFree) - BigInt(LIVE_PROGRAM.reserveFloor)).toString()
+
+/** The live showcase's chain for short copy ("Gno.land"), its place for sentences ("Gno.land mainnet") and its label ("Mainnet"). */
+export const LIVE_CHAIN = networkOf(SHOWCASES.live.release).short
+export const LIVE_PLACE = releasePlace(SHOWCASES.live.release)
+export const LIVE_LABEL = releaseLabel(SHOWCASES.live.release)
 
 export const LIVE_SNAPSHOT_LABEL = `Snapshot · block ${formatAmount(LIVE_PROGRAM.snapshotHeight)}`
 
@@ -101,34 +119,35 @@ export function liveSpendingCheckURL(amount: string, lane: PolicyLane) {
 
 export const LIVE_SPENDING_CHECK_URL = liveSpendingCheckURL('200000', 'reimbursements')
 
-/** Onyx gnoweb link that evaluates CheckSpend for a team and amount on the live fund. */
+/** gnoweb link that evaluates CheckSpend for a team and amount on the live fund. */
 export function liveCheckURL(lane: string, amount: string) {
-  return explorerPath(realms(LIVE_PROGRAM.release).treasury, `${LIVE_PROGRAM.id}/check/${lane}/${amount}`)
+  return explorerPath(LIVE_PROGRAM.release, realms(LIVE_PROGRAM.release).treasury, `${LIVE_PROGRAM.id}/check/${lane}/${amount}`)
 }
 
-/** Onyx refusing a 150,000 ugnot Maintenance request because it would dig into the reserve floor. */
+/** The chain refusing a 150,000 ugnot Maintenance request because it would dig into the reserve floor. */
 export const RESERVE_FLOOR_PROOF_URL = liveCheckURL('maintenance', '150000')
 
-/** Onyx refusing a 300,000 ugnot Maintenance request because the free money is earmarked for other teams. */
+/** The chain refusing a 300,000 ugnot Maintenance request because the free money is earmarked for other teams. */
 export const EARMARK_PROOF_URL = liveCheckURL('maintenance', '300000')
 
-/** Onyx page for Maintenance milestone #1 (program/lane/item). */
+/** gnoweb page for Maintenance milestone #1 (program/lane/item). */
 export const MILESTONE_PROOF_URL = explorerPath(
+  LIVE_PROGRAM.release,
   realms(LIVE_PROGRAM.release).maintenance,
   `${LIVE_PROGRAM.id}/maintenance/${LIVE_PROGRAM.milestone.id}`,
 )
 
 /** Where the AI agent's payout was collected. */
-export const AGENT_PAYOUT_TX_URL = transactionLink(LIVE_PROGRAM.agentPayout.withdrawTx)
+export const AGENT_PAYOUT_TX_URL = transactionLink(LIVE_PROGRAM.agentPayout.withdrawTx, LIVE_PROGRAM.release)
 
 /** First reviewer vote on Maintenance milestone #1. */
-export const MAINTENANCE_VOTE_TX_URL = transactionLink(LIVE_PROGRAM.proofs.maintenanceVoteTx)
+export const MAINTENANCE_VOTE_TX_URL = transactionLink(LIVE_PROGRAM.proofs.maintenanceVoteTx, LIVE_PROGRAM.release)
 
 /** Partial approval by the finance approver on Reimbursements. */
-export const PARTIAL_APPROVAL_TX_URL = transactionLink(LIVE_PROGRAM.proofs.partialApprovalTx)
+export const PARTIAL_APPROVAL_TX_URL = transactionLink(LIVE_PROGRAM.proofs.partialApprovalTx, LIVE_PROGRAM.release)
 
 /** Guardian veto of an AI agent proposal during the challenge window. */
-export const AGENT_VETO_TX_URL = transactionLink(LIVE_PROGRAM.proofs.agentVetoTx)
+export const AGENT_VETO_TX_URL = transactionLink(LIVE_PROGRAM.proofs.agentVetoTx, LIVE_PROGRAM.release)
 
 /** Donor pro-rata Redeem receipt on the settled showcase fund. */
-export const SETTLED_REDEEM_TX_URL = transactionLink(LIVE_PROGRAM.proofs.settledRedeemTx)
+export const SETTLED_REDEEM_TX_URL = transactionLink(LIVE_PROGRAM.proofs.settledRedeemTx, LIVE_PROGRAM.release)

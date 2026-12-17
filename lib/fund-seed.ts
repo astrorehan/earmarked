@@ -19,7 +19,7 @@ const REQUEST_TIMEOUT_MS = 1_500
 function within<T>(timeoutMs: number, read: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(reject, timeoutMs, new Error('Onyx took too long.'))
+    timer = setTimeout(reject, timeoutMs, new Error('The chain took too long.'))
   })
   return Promise.race([read, late]).finally(() => clearTimeout(timer))
 }

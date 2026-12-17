@@ -220,8 +220,8 @@ const sampleProgram: Program = {
 }
 
 test('release 5 plumbing follows the configured CURRENT_RELEASE and exposes escalation and reserved lane checks', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6'])
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? '6')
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6', 'mainnet'])
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE) ?? 'mainnet')
   assert.equal(hasDynamicLanes('5'), true)
   assert.equal(hasMultiAsset('5'), true)
   assert.equal(hasEarmarks('5'), true)
@@ -439,7 +439,7 @@ test('v5 indexer history and proof decode earmarks, redemptions, freeze/retire, 
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
     const url = new URL(input)
     if (url.pathname === '/abci_query') return qeval(gnoV5Program())
-    if (String(input) === transactionLink(hash)) {
+    if (String(input) === transactionLink(hash, '5')) {
       return Response.json({
         result: {
           height: '1600250',
@@ -696,9 +696,9 @@ test('v5 partial approvals and escalation policy builders enforce all contract v
     realm: v5.escalation, method: 'CancelPendingLimits', args: ['5', 'grants'], release: '5', program: '5',
   })
 
-  // Light gas budget for v5 methods
-  assert.match(gnokeyCommand(prepare(redeemStake(sampleProgram, '')), donor1), /-gas-fee 28000ugnot/)
-  assert.match(gnokeyCommand(prepare(freezeLane(sampleProgram, 'grants')), sponsor), /-gas-fee 28000ugnot/)
+  // Small gas budget for v5 payouts and lane freezes
+  assert.match(gnokeyCommand(prepare(redeemStake(sampleProgram, '')), donor1), /-gas-fee 28800ugnot -gas-wanted 24000000/)
+  assert.match(gnokeyCommand(prepare(freezeLane(sampleProgram, 'grants')), sponsor), /-gas-fee 28800ugnot -gas-wanted 24000000/)
 })
 
 test('v5 evaluatePolicySpend and fundProgram block teams with a queued cap change regardless of height', () => {
@@ -785,7 +785,7 @@ test('a donor with no stakes decodes as an empty receipt, not an Onyx error', as
     // Onyx sends a nil slice as its type with no value.
     return qeval(record(gnoAddress(donor1), { T: { '@type': '/gno.SliceType', Elt: { '@type': '/gno.RefType', ID: 'StakeView' } } }))
   })
-  assert.deepEqual(await getDonor('2', donor1), { donor: donor1, stakes: [] })
+  assert.deepEqual(await getDonor('2', donor1, '5'), { donor: donor1, stakes: [] })
 })
 
 test('v5 wallet directory queries EscalationRolesRotated with petty_approver and matches CSV reviewers in Configure and RotateRoles', async (t) => {

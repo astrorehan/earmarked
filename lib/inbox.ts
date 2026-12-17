@@ -1,6 +1,7 @@
 import { rolesOf } from '@/components/treasury/attention'
 import { formatReadableAmount, isTokenAsset, programAssetUnit } from './assets'
 import {
+  networkOf,
   canOpenProgram,
   findPolicy,
   hasOpenFunding,
@@ -724,7 +725,7 @@ export async function getWalletInbox(
             error:
               outcome.reason instanceof OnyxError
                 ? outcome.reason.message
-                : 'Could not read this fund from Onyx right now.',
+                : `Could not read this fund from ${networkOf(release).short} right now.`,
           },
         })
       }
@@ -733,7 +734,7 @@ export async function getWalletInbox(
 
   if (succeeded === 0 && targetIds.length > 0 && !indexerError) {
     if (firstError instanceof OnyxError) throw firstError
-    throw new OnyxError('Onyx is temporarily unavailable. Try again.', 502)
+    throw new OnyxError(`${networkOf(release).short} is temporarily unavailable. Try again.`, 502)
   }
 
   return combineWalletInbox(release, address, fundResults, {

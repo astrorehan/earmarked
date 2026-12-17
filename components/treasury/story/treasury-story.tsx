@@ -588,14 +588,14 @@ export function TreasuryStory({
             <h3>Take the wheel</h3>
           </div>
           <p className="story-rule-note">
-            Switch roles in Free play on a separate fund with three teams, or inspect a live fund on Onyx.
+            Switch roles in Free play on a separate fund with three teams, or inspect a live fund on Gno.land mainnet.
           </p>
           <div className="story-rail-ctas">
             <button type="button" className="button button-small" onClick={onTryYourself}>
               Try it yourself <Icon name="arrow" size={15} />
             </button>
             <Link href={LIVE_PROGRAM_URL} className="button button-outline button-small">
-              See a real fund on Onyx <Icon name="external" size={15} />
+              See a real fund on Gno.land <Icon name="external" size={15} />
             </Link>
           </div>
         </section>

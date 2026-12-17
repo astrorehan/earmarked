@@ -1,12 +1,16 @@
 import { formatAssetAmount, formatReadableAmount, isTokenAsset, programAssetUnit, programDenom } from '@/lib/assets'
 import {
+  releasePlace,
   canOpenProgram,
+  chainName,
   findPolicy,
   formatAmount,
   formatBlocksDuration,
   policyInfo,
   programURL,
+  TESTNET_RELEASE,
   type Program,
+  type Release,
   type StipendSchedule,
 } from '@/lib/budget'
 import { parseSignPayload, type SignBatchRequest, type SignGroup, type SignRequest } from '@/lib/sign-link'
@@ -194,7 +198,8 @@ export function isMonospaceArgument(name: string): boolean {
   )
 }
 
-export function formatSignArgumentValue(name: string, value: string, unit?: string): string {
+/** `release` sets the block pace for durations; the sign page passes the fund's release. */
+export function formatSignArgumentValue(name: string, value: string, unit?: string, release: Release = TESTNET_RELEASE): string {
   switch (name) {
     case 'programID':
       return `Fund #${value}`
@@ -228,12 +233,12 @@ export function formatSignArgumentValue(name: string, value: string, unit?: stri
     case 'maxHold':
     case 'everyBlocks':
     case 'challengeBlocks': {
-      const approx = formatBlocksDuration(value)
+      const approx = formatBlocksDuration(value, release)
       return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
     }
     case 'govDelay': {
       if (value === '0') return 'No delay (0 blocks)'
-      const approx = formatBlocksDuration(value)
+      const approx = formatBlocksDuration(value, release)
       return approx ? `${formatAmount(value)} blocks (${approx})` : `${formatAmount(value)} blocks`
     }
     case 'approve':
@@ -341,7 +346,7 @@ export function signGroupNote(request: SignRequest): SignGroupNote {
     case 'fund':
       return {
         tone: 'neutral',
-        text: 'Your wallet sends the attached coins directly into this fund on Onyx.',
+        text: `Your wallet sends the attached coins directly into this fund on ${releasePlace(call.release)}.`,
       }
     case 'request':
       return values.amount !== undefined
@@ -357,13 +362,14 @@ export function signGroupNote(request: SignRequest): SignGroupNote {
 }
 
 /**
- * Says why Onyx would refuse a stipends call on this schedule right now, mirroring stipends/v6, so the sign page can
- * hold the button instead of letting Adena submit a transaction that is bound to fail.
+ * Says why the chain would refuse a stipends call on this schedule right now, mirroring stipends/v6, so the sign page
+ * can hold the button instead of letting Adena submit a transaction that is bound to fail.
  */
 export function stipendScheduleRefusal(
   method: string,
   schedule: StipendSchedule | undefined,
   height?: string,
+  release: Release = TESTNET_RELEASE,
 ): string | undefined {
   if (!schedule) return undefined
   const label = `Schedule #${schedule.id}`
@@ -374,10 +380,10 @@ export function stipendScheduleRefusal(
       if (schedule.dueNow) return undefined
       const next = BigInt(schedule.nextDueHeight)
       const wait = height && /^\d+$/.test(height) && next > BigInt(height) ? (next - BigInt(height)).toString() : undefined
-      const approx = wait ? formatBlocksDuration(wait) : ''
+      const approx = wait ? formatBlocksDuration(wait, release) : ''
       return `Payment ${BigInt(schedule.paidCount) + 1n} of ${schedule.totalPayments} is not due until block ${formatAmount(schedule.nextDueHeight)}` +
         (wait ? `, ${formatAmount(wait)} blocks from now${approx ? ` (${approx})` : ''}` : '') +
-        '. Onyx refuses it until then.'
+        `. ${chainName(release)} refuses it until then.`
     }
     case 'ApproveSchedule':
     case 'RejectSchedule':

@@ -3,13 +3,16 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { CHAPTERS, SECTIONS, chapterMarkdown, matchSections, sectionFromHash, type Block } from '../components/docs/chapters'
 import { LIVE_CHECKS, LIVE_CHECKS_V5, LIVE_CHECKS_V6, RECORDED, V4_PACKAGES, V5_PACKAGES, V6_PACKAGES, type RecordedTx } from '../components/docs/evidence'
+import { MAINNET_CHECKS, MAINNET_PACKAGES, MAINNET_RECORDED } from '../components/docs/mainnet'
 import { FLOWS } from '../components/docs/flows'
 import { inlineTokens, linkKind, mapLinks, plainText } from '../components/docs/inline'
 import nextConfig from '../next.config'
-import { transactionLink } from '../lib/budget'
+import { TESTNET_RELEASE, transactionLink } from '../lib/budget'
 import { PREPARE_TOOL_NAMES, PROMPT_NAMES, READ_TOOL_NAMES, SIGNER_TOOL_NAMES } from '../lib/mcp/server'
 
 const onyx = readFileSync(new URL('../docs/ONYX.md', import.meta.url), 'utf8')
+const mainnet = readFileSync(new URL('../docs/MAINNET.md', import.meta.url), 'utf8')
+const mainnetEvidence = JSON.parse(readFileSync(new URL('../docs/evidence/mainnet.json', import.meta.url), 'utf8'))
 
 /** Every piece of docs text that can hold a link. */
 function blockTexts(block: Block): string[] {
@@ -121,11 +124,35 @@ test('every recorded transaction matches its block in docs/ONYX.md', () => {
   assert.ok(txs.length >= 60)
   for (const { block, hash } of txs) {
     assert.match(hash, /^[0-9a-f]{64}$/, block)
-    assert.ok(onyx.includes(`[${block}](${transactionLink(hash)})`), `${block} ${hash}`)
+    assert.ok(onyx.includes(`[${block}](${transactionLink(hash, TESTNET_RELEASE)})`), `${block} ${hash}`)
   }
   for (const url of Object.values(LIVE_CHECKS)) assert.match(url, /treasury\/v4:1\/check\/[a-z]+\/150000$/)
   for (const url of Object.values(LIVE_CHECKS_V5)) assert.match(url, /treasury\/v5:3\/check\/[a-z]+\/[0-9]+$/)
   for (const url of Object.values(LIVE_CHECKS_V6)) assert.match(url, /treasury\/v6:3\/check\/[a-z]+\/[0-9]+$/)
+})
+
+test('every mainnet transaction in the evidence and the docs site is linked from docs/MAINNET.md with its block', () => {
+  type Sent = { tx_hash: string | null; block_height: number | null }
+  const { create, proposal } = mainnetEvidence.agent_session as { create: Sent; proposal: Sent }
+  const sent = [...mainnetEvidence.steps as Sent[], create, proposal].filter((step) => step.tx_hash)
+  assert.ok(sent.length >= 90, `${sent.length} mainnet transactions`)
+  for (const { tx_hash, block_height } of sent) {
+    const hash = tx_hash!.replace(/^0x/, '')
+    assert.match(hash, /^[0-9a-f]{64}$/)
+    assert.ok(mainnet.includes(`[${block_height!.toLocaleString('en-US')}](${transactionLink(hash, 'mainnet')})`), `${block_height} ${hash}`)
+  }
+  const recorded: RecordedTx[] = [...Object.values(MAINNET_RECORDED).flat(), ...MAINNET_PACKAGES.map(({ deploy }) => deploy)]
+  for (const { block, hash } of recorded) {
+    assert.ok(mainnet.includes(`[${block}](${transactionLink(hash, 'mainnet')})`), `${block} ${hash}`)
+    assert.ok(transactionLink(hash, 'mainnet').startsWith('https://rpc.gno.land:443/'))
+  }
+  // Every docs-site receipt is a real step of the run, at the same block.
+  const blocks = new Map(sent.map((step) => [step.tx_hash!.replace(/^0x/, ''), step.block_height!.toLocaleString('en-US')]))
+  for (const { block, hash } of Object.values(MAINNET_RECORDED).flat()) assert.equal(blocks.get(hash), block, hash)
+  for (const url of Object.values(MAINNET_CHECKS)) {
+    assert.match(url, /^https:\/\/gno\.land\/r\/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6\/earmarked\/treasury\/v6:1\/check\/[a-z]+\/[0-9]+$/)
+    assert.ok(mainnet.includes(url), url)
+  }
 })
 
 test('search keeps sections holding every word, case- and apostrophe-insensitive', () => {

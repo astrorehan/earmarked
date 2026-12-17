@@ -225,7 +225,7 @@ test('multi-message batch sign links round-trip release 6 setup batches and refu
     ],
   }
 
-  const built = buildSetupCalls(plan, '6')
+  const built = buildSetupCalls(plan, '6', '6')
   const url = buildBatchSignUrl(built.calls, { signer: r1 })
   assert.ok(url, 'expected batch sign URL for Sub-DAO + AI Agent setup')
   assert.ok(url.startsWith(`${SITE_URL}/sign?`))

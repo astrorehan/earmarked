@@ -28,7 +28,7 @@ export default function AiConnectPage() {
           <header className="ai-hero">
             <p className="ai-eyebrow label-mono">
               <Icon name="code" size={14} />
-              Model Context Protocol · Onyx testnet
+              Model Context Protocol · Gno.land mainnet
             </p>
             <h1 className="ai-title">Connect your AI</h1>
             <p className="ai-intro">
@@ -134,7 +134,7 @@ export default function AiConnectPage() {
             <div className="ai-section-head">
               <h2 id="ai-tools-title">What your AI can use</h2>
               <p>
-                Read tools check Onyx directly. Prepare tools return unsigned Earmarked calls with a
+                Read tools check the chain directly. Prepare tools return unsigned Earmarked calls with a
                 sign link that you inspect and sign in Adena.
               </p>
             </div>

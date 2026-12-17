@@ -17,24 +17,25 @@ reviews their own request. [JUDGE.md](JUDGE.md#built-for-the-treasury-rules-in-t
 each rule to the code.
 
 Built for the [Gnome Tavern Hackathon](https://dorahacks.io/hackathon/gnome-tavern/detail) (23 November to
-18 December 2026) and live on the Onyx testnet (`onyx-1`).
+18 December 2026). **Live on Gno.land mainnet** (`gnoland-1`) with real GNOT, and on the Onyx testnet (`onyx-1`) for
+practice with free test GNOT. The app opens mainnet by default; the lobby's **Mainnet / Testnet** switch shows the other.
 
 | | |
 |---|---|
 | **Web app** | https://earmarked.space |
 | **Judge path** (two minutes, no wallet) | https://earmarked.space/treasury/playground?story=release5 |
-| **Live fund on Onyx** (Fund #3, open for requests) | [In the app](https://earmarked.space/treasury?program=3&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:3) |
-| **Settled fund on Onyx** (Fund #1, closed and paid back) | [In the app](https://earmarked.space/treasury?program=1&release=6) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
-| **Open micro-grants on Onyx** (Fund #4, anyone can apply) | [In the app](https://earmarked.space/treasury?program=4&release=6) · [Grant teams in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:4) |
-| **Recurring stipends on Onyx** (Fund #6, a payment is due now) | [In the app](https://earmarked.space/treasury/teams/stipends?program=6&release=6) · [Schedules in gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:6/stipends) |
-| **Set up in one signature** (Fund #7: created, two teams configured and opened in one transaction) | [In the app](https://earmarked.space/treasury?program=7&release=6) · [The transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a) |
-| **Release 5** (the previous release, still live) | [Fund #3 in the app](https://earmarked.space/treasury?program=3&release=5) · [In gnoweb](https://onyx.testnets.gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v5:3) |
+| **Live fund on mainnet** (Fund #1, open for requests) | [In the app](https://earmarked.space/treasury?program=1&release=mainnet) · [In gnoweb](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:1) |
+| **Open micro-grants on mainnet** (Fund #2, anyone can apply) | [In the app](https://earmarked.space/treasury?program=2&release=mainnet) · [Grant teams in gnoweb](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/open_grants/v6:2) |
+| **Recurring stipends on mainnet** (Fund #3, a payment comes due every six hours) | [In the app](https://earmarked.space/treasury/teams/stipends?program=3&release=mainnet) · [Schedules in gnoweb](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:3/stipends) |
+| **Settled fund on mainnet** (Fund #4, closed and paid back pro rata) | [In the app](https://earmarked.space/treasury?program=4&release=mainnet) · [In gnoweb](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:4) |
+| **GovDAO return on mainnet** (Fund #5, the unspent share went back to the real GovDAO treasury) | [In the app](https://earmarked.space/treasury?program=5&release=mainnet) · [In gnoweb](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6:5) |
+| **The same release on the Onyx testnet** | [Live Fund #3](https://earmarked.space/treasury?program=3&release=6) · [Fund #7, set up in one signature](https://earmarked.space/treasury?program=7&release=6) ([the transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0xe998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a)) · [Release 5 Fund #3](https://earmarked.space/treasury?program=3&release=5) |
 | **Connect your AI** (Claude, ChatGPT, Gemini, Cursor, VS Code, Claude Code) | https://earmarked.space/ai · MCP endpoint `https://earmarked.space/api/mcp` |
 | **Documentation website** | https://docs.earmarked.space |
 | **Guide for judges** | [JUDGE.md](JUDGE.md) |
 | **Demo video** | [One Treasury, Different Spending Rules](https://youtu.be/ngIifWu1V_g) (YouTube) |
-| **On-chain record** | [`docs/ONYX.md`](docs/ONYX.md): every deployment and transaction, with hashes |
-| **Main realm path** | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6` |
+| **On-chain record** | [`docs/MAINNET.md`](docs/MAINNET.md) for mainnet and [`docs/ONYX.md`](docs/ONYX.md) for Onyx: every deployment and transaction, with hashes |
+| **Main realm path** (the same on mainnet and Onyx) | `gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/treasury/v6` |
 
 ## Who it's for
 
@@ -42,7 +43,7 @@ Earmarked is for money that more than one person puts in and more than one perso
 
 | Situation | What it does | Start |
 |---|---|---|
-| **Running a hackathon?** | Open applications for initial awards and judge-reviewed month 3 and month 6 milestones, with per-team sponsor earmarks and pro-rata leftovers ([Fund #7](https://earmarked.space/treasury?program=7&release=6) was set up from this template in one signature). | [Start from the hackathon template](https://earmarked.space/treasury?setup=hackathon-prize-pool) |
+| **Running a hackathon?** | Open applications for initial awards and judge-reviewed month 3 and month 6 milestones, with per-team sponsor earmarks and pro-rata leftovers ([testnet Fund #7](https://earmarked.space/treasury?program=7&release=6) was set up from this template in one signature). | [Start from the hackathon template](https://earmarked.space/treasury?setup=hackathon-prize-pool) |
 | **Building as a team?** | One team fund instead of one teammate's wallet: a second teammate approves every expense, two teammates approve each prize split, and leftovers return at close. | [Start a team fund](https://earmarked.space/treasury?setup=hackathon-team) |
 | **Maintaining open source?** | Two of three maintainers approve each milestone payout, and maintainer stipends are approved once then paid every period. | [Start an open-source budget](https://earmarked.space/treasury?setup=oss-project-budget) |
 | **Running a DAO or a grant program?** | Fund it straight from the GovDAO treasury, let anyone on Gno.land apply while a committee decides, and give an AI agent its own capped team that a guardian can veto. | [Start a grant program](https://earmarked.space/treasury?setup=gno-grant-program) |
@@ -110,10 +111,10 @@ page of each donor list. Open **Transactions** for the full history.
 [mainnet](https://gno.land/r/gov/dao/treasury/v0) and [Onyx](https://onyx.testnets.gno.land/r/gov/dao/treasury/v0)) can
 only send flat payments. Sending a GovDAO payment to an Earmarked deposit address whose refund address is the GovDAO
 treasury (`g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t`) turns it into a purpose-bound earmark whose unused share returns
-to GovDAO at close. See [`examples/govdao_funding/`](examples/govdao_funding/) for the proposal script and end-to-end
-test, and [`docs/ONYX.md`](docs/ONYX.md#release-6--fund-5--govdao-treasury-return-proof-govdao-return-proof) for the
-Onyx return proof (Fund #5; only GovDAO members can vote on chain, so Onyx proves the return leg into the live GovDAO
-treasury and the local test covers the proposal vote).
+to GovDAO at close. On mainnet, [Fund #5](docs/MAINNET.md#what-each-fund-did) did exactly that with real GNOT: 200,000
+ugnot in, 50,000 spent under dual control, and the unspent 150,000 back in the mainnet GovDAO treasury at close. Only
+GovDAO members can vote to send GovDAO money, so the chain proves the return leg, and
+[`examples/govdao_funding/`](examples/govdao_funding/) holds the proposal script and its end-to-end test.
 
 **With your AI.** Add the MCP endpoint to the assistant you already use. It can read funds and requests, check
 whether a payment fits, list what needs your attention, and prepare a transaction. Every prepared transaction comes
@@ -145,10 +146,13 @@ to CSV for the books.
 Each team realm registers with the treasury through `cross(cur)`, and the treasury checks the calling realm on every
 reserve and decision. A new rule is a new realm, with no change to the treasury. Every change to the ledger ends with a
 conservation check: funded = available + reserved + claimable + paid, for every bucket and their total. The deployed
-files match this repository byte for byte: `node scripts/verify-release-hashes.mjs --onyx` reads each one back from the
-chain with `vm/qfile`.
+files match this repository byte for byte: `node scripts/verify-release-hashes.mjs --mainnet --onyx` reads each one
+back from both chains with `vm/qfile`. The treasury, policy, stipends and deposit code on mainnet is byte-identical
+to Onyx release 6. Only `budget/v4`'s `presentation.gno` differs: mainnet refuses a parameter named after a builtin,
+so `cap` became `limit`, and the code that draws the budget bar was adjusted to pass the same check ([why](docs/MAINNET.md#the-packages)).
 
-More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [on-chain record](docs/ONYX.md)
+More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [mainnet record](docs/MAINNET.md) ·
+[Onyx record](docs/ONYX.md)
 
 ## What is where
 
@@ -158,9 +162,9 @@ More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [on-c
 | [`examples/`](examples/) | The custom team rule and the DAO sponsor |
 | [`app/`](app/), [`components/`](components/), [`lib/`](lib/) | The web app (Next.js): landing, treasury workspace, playground, `/sign`, `/ai`, docs, and the remote MCP endpoint at `app/api/mcp` |
 | [`mcp/`](mcp/) | The local MCP server (stdio) and the keeper that runs due permissionless duties |
-| [`scripts/`](scripts/) | Onyx deployment and showcase runner, release hash checks, Gno test runner |
+| [`scripts/`](scripts/) | Deployment and showcase runner (mainnet and Onyx), release hash checks, Gno test runner |
 | [`tests/`](tests/) | Unit tests, Playwright browser tests and Go chain tests |
-| [`docs/`](docs/) | Architecture, MCP guide, the Onyx record and its evidence JSON |
+| [`docs/`](docs/) | Architecture, MCP guide, the mainnet and Onyx records and their evidence JSON |
 
 ## Run it
 
@@ -181,19 +185,23 @@ npm run typecheck && npm test   # unit tests
 npm run build && npm run test:e2e
 npm run dev                     # http://localhost:3000
 npm run mcp                     # local stdio MCP server, see docs/mcp.md
-npm run keeper -- --fund 3 --release 6   # sign links for due duties (expire, settle, stipend payments, queued changes, close)
+npm run keeper -- --fund 3                # sign links for due duties on mainnet (expire, settle, stipend payments, queued changes, close)
+npm run keeper -- --fund 6 --release 6    # the same on the Onyx testnet
 ```
 
-The server reads the public Onyx node and its index. Set `ONYX_RPC_URL` and `ONYX_INDEXER_URL` to use your own.
+The server reads the public Gno.land mainnet and Onyx nodes and their indexers. Set `MAINNET_RPC_URL`,
+`MAINNET_INDEXER_URL`, `ONYX_RPC_URL` and `ONYX_INDEXER_URL` to use your own.
 
-To deploy to Onyx and run the showcases, see [`scripts/README-onyx-release6.md`](scripts/README-onyx-release6.md).
+To deploy and run the showcases, see [`scripts/README-onyx-release6.md`](scripts/README-onyx-release6.md); the same
+script ran them on mainnet.
 
 ## Before and after the hackathon
 
 The repository's first commit is dated **28 November 2026**, five days after submissions opened. Everything here
 was built during the event, across six releases on Onyx: releases 1 to 4 under `.../shared_budget/...`, the
 project's first name, and releases 5 and 6 under `.../earmarked/...`. All six stay live. [`docs/ONYX.md`](docs/ONYX.md)
-records each one.
+records each one. Release 6 went to Gno.land mainnet on 16 December 2026 and its five showcase funds on 17 December;
+[`docs/MAINNET.md`](docs/MAINNET.md) records every transaction.
 
 Reused: the layout of the docs page follows the author's earlier project Pusaka. The landing and footer illustrations
 were made with an image model.

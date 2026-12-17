@@ -49,6 +49,7 @@ import {
 } from '@/lib/actions'
 import { programDenom } from '@/lib/assets'
 import {
+  chainName,
   canOpenProgram,
   explorerPath,
   findPolicy,
@@ -74,6 +75,7 @@ import {
   type PolicyLane,
   type Program,
   type ProgramRoles,
+  type Release,
   type RequestDetails,
   type Reservation,
 } from '@/lib/budget'
@@ -109,12 +111,12 @@ function isGovernanceReady(height: string, eta?: string) {
 }
 
 /** A block as time from now; the block number stays in the tooltip, or shows when the height is unknown. */
-function untilBlock(block: string, height: string, passed: string) {
+function untilBlock(block: string, height: string, passed: string, release: Release) {
   if (height === '0') return <>Block <Amount value={block} /></>
   const left = BigInt(block) - BigInt(height)
   return (
     <span title={`Block ${formatAmount(block)}`}>
-      {left > 0n ? `In ${formatBlocksDuration(left.toString())}` : passed}
+      {left > 0n ? `In ${formatBlocksDuration(left.toString(), release)}` : passed}
     </span>
   )
 }
@@ -184,7 +186,7 @@ export function ProgramDialog({
       {sponsorRealm && (
         <p className="muted">
           A DAO acts as the treasurer here, through its realm.{' '}
-          <a className="quiet-link" href={explorerPath(sponsorRealm)}>View the DAO realm <Icon name="external" size={15} /></a>
+          <a className="quiet-link" href={explorerPath(program.release, sponsorRealm)}>View the DAO realm <Icon name="external" size={15} /></a>
         </p>
       )}
       {program.status === 'draft' && (
@@ -248,8 +250,8 @@ export function ProgramDialog({
               ? program.status === 'draft' ? 'Starts when the fund opens' : 'No end date'
               : <Amount value={program.issueEndHeight} />,
           },
-          { label: 'Each budget period', value: formatBlocksDuration(program.periodBlocks) },
-          { label: 'Longest wait for a decision', value: formatBlocksDuration(program.maxHoldBlocks) },
+          { label: 'Each budget period', value: formatBlocksDuration(program.periodBlocks, program.release) },
+          { label: 'Longest wait for a decision', value: formatBlocksDuration(program.maxHoldBlocks, program.release) },
           { label: 'Requests waiting', value: <Amount value={program.activeReservations} /> },
           ...(program.status === 'closed' && program.closedHeight && program.closedPeriod !== undefined ? [
             { label: 'Closed at block', value: <Amount value={program.closedHeight} /> },
@@ -389,8 +391,8 @@ export function ProgramDialog({
           Register grc20reg token
         </button>
       )}
-      <a className="quiet-link" href={explorerPath(realms(program.release).treasury, program.id)}>
-        View fund on Onyx <Icon name="external" size={15} />
+      <a className="quiet-link" href={explorerPath(program.release, realms(program.release).treasury, program.id)}>
+        View fund on {chainName(program.release)} <Icon name="external" size={15} />
       </a>
     </Dialog>
   )
@@ -565,7 +567,7 @@ export function PolicyDialog({
               value: <Address address={guardian} />,
             })),
             ...(detailsData.challengeBlocks ? [{
-              label: 'Review window', value: formatBlocksDuration(detailsData.challengeBlocks),
+              label: 'Review window', value: formatBlocksDuration(detailsData.challengeBlocks, program.release),
             }] : []),
             ...(kind === 'open_grants' ? [
               ...(detailsData.quorum !== undefined ? [{ label: 'Quorum', value: `${detailsData.quorum} of ${detailsData.reviewers.length} reviewers` }] : []),
@@ -573,7 +575,7 @@ export function PolicyDialog({
                 label: 'Open applications',
                 value: `${detailsData.openApplications?.length ?? 0} of ${detailsData.maxOpen} max`,
               }] : []),
-              ...(detailsData.maxHoldBlocks ? [{ label: 'Review window', value: formatBlocksDuration(detailsData.maxHoldBlocks) }] : []),
+              ...(detailsData.maxHoldBlocks ? [{ label: 'Review window', value: formatBlocksDuration(detailsData.maxHoldBlocks, program.release) }] : []),
             ] : []),
             ...(kind === 'stipends' && detailsData.quorum !== undefined ? [
               { label: 'Quorum', value: `${detailsData.quorum} of ${detailsData.reviewers.length} approvers` },
@@ -606,7 +608,7 @@ export function PolicyDialog({
       )}
       {canConfigure && missingSettlementWindow && <p className="muted">This team needs a longest wait of at least 4 blocks.</p>}
       {canConfigure && kind === 'custom' && (!details.loading || detailsData) && (
-        <p className="muted">Set up this team in its own rules realm on Onyx.</p>
+        <p className="muted">Set up this team in its own rules realm on {chainName(program.release)}.</p>
       )}
       {canSubmit &&
         (canReserve ? (
@@ -717,8 +719,8 @@ export function PolicyDialog({
           Clear stipend records
         </button>
       )}
-      <a className="quiet-link" href={explorerPath(policy.path, explorerSuffix)}>
-        View {info.title} rules on Onyx <Icon name="external" size={15} />
+      <a className="quiet-link" href={explorerPath(program.release, policy.path, explorerSuffix)}>
+        View {info.title} rules on {chainName(program.release)} <Icon name="external" size={15} />
       </a>
     </Dialog>
   )
@@ -765,8 +767,8 @@ export function ItemDialog({
   const kind = roles?.kind ?? (policy ? knownPolicyKind(program.release, lane, policy.path) : 'custom')
   const info = policyInfo(lane, kind)
   const title = `${info.item} #${itemId}`
-  const onyxItem = explorerPath(realms(program.release).treasury, `${program.id}/${lane}/${itemId}`)
-  // The fund is read again every few seconds. A remembered answer from before it changed waits for Onyx instead.
+  const onyxItem = explorerPath(program.release, realms(program.release).treasury, `${program.id}/${lane}/${itemId}`)
+  // The fund is read again every few seconds. A remembered answer from before it changed waits for the chain instead.
   const outdated = Boolean(
     !details.confirmed && details.data && listed &&
     (details.data.reservation.status !== listed.status || details.data.reservation.paid !== listed.paid),
@@ -784,7 +786,7 @@ export function ItemDialog({
           <Skeleton label="Reading the request…" />
         )}
         <a href={onyxItem} className="quiet-link">
-          View on Onyx <Icon name="external" size={15} />
+          View on {chainName(program.release)} <Icon name="external" size={15} />
         </a>
       </Dialog>
     )
@@ -796,7 +798,7 @@ export function ItemDialog({
   const laneFrozen = Boolean(policy?.frozen)
   const daoRecipient = sponsorRealm && item.recipient === program.sponsor
   const openHold = item.status === 'reserved' && !item.canExpire
-  // A remembered answer can be read, and only one Onyx gave since the dialog opened can be acted on.
+  // A remembered answer can be read, and only one the chain gave since the dialog opened can be acted on.
   const pending = openHold && details.confirmed && !details.error
   const tier = data.tier
   const {
@@ -894,14 +896,14 @@ export function ItemDialog({
             ),
           }] : []),
           { label: 'Counts against', value: item.period === program.period ? "This period's budget" : <>The budget of period <Amount value={item.period} /></> },
-          ...(data.challengeEnd !== undefined ? [{ label: 'Review window', value: untilBlock(data.challengeEnd, height, 'Ended') }] : []),
+          ...(data.challengeEnd !== undefined ? [{ label: 'Review window', value: untilBlock(data.challengeEnd, height, 'Ended', program.release) }] : []),
           ...(data.vetoedBy ? [{ label: 'Blocked by', value: <Address address={data.vetoedBy} /> }] : []),
           ...(data.vetoReason ? [{ label: 'Why it was blocked', value: data.vetoReason }] : []),
           ...(data.settled ? [{ label: 'Outcome', value: 'Finalized' }] : []),
-          ...(item.status === 'reserved' ? [{ label: 'Decide by', value: untilBlock(item.deadline, height, 'Time is up') }] : []),
+          ...(item.status === 'reserved' ? [{ label: 'Decide by', value: untilBlock(item.deadline, height, 'Time is up', program.release) }] : []),
         ]}
       />
-      {data.evidence && <EvidenceBanner label="Receipt fingerprint on Onyx" value={data.evidence} />}
+      {data.evidence && <EvidenceBanner label={`Receipt fingerprint on ${chainName(program.release)}`} value={data.evidence} />}
       {kind === 'optimistic' && openHold && data.evidence && (
         <details className="advanced-settings proposal-evidence">
           <summary>{challengeOpen ? 'Check the receipt before blocking' : 'Check the receipt'}</summary>
@@ -1128,7 +1130,7 @@ export function ItemDialog({
         </button>
       )}
       {claimable && daoRecipient && (
-        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
+        <a className="quiet-link" href={explorerPath(program.release, sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
       )}
       {!address && (item.status === 'reserved' || (claimable && !daoRecipient)) && (
         <button type="button" className="button button-outline button-wide" onClick={onWallet}>
@@ -1137,7 +1139,7 @@ export function ItemDialog({
       )}
       <div className="dialog-shortcuts">
         <a className="quiet-link" href={onyxItem}>
-          View on Onyx <Icon name="external" size={15} />
+          View on {chainName(program.release)} <Icon name="external" size={15} />
         </a>
         <button
           type="button"
@@ -1182,7 +1184,7 @@ export function RefundDialog({
         ]}
       />
       {!refund.paid && daoRecipient && (
-        <a className="quiet-link" href={explorerPath(sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
+        <a className="quiet-link" href={explorerPath(program.release, sponsorRealm)}>Collect through the DAO realm <Icon name="external" size={15} /></a>
       )}
       {!refund.paid && address === refund.recipient && !daoRecipient && (
         <button
@@ -1205,9 +1207,9 @@ export function RefundDialog({
       )}
       <a
         className="quiet-link"
-        href={explorerPath(realms(program.release).treasury, `${program.id}/refund/0`)}
+        href={explorerPath(program.release, realms(program.release).treasury, `${program.id}/refund/0`)}
       >
-        View on Onyx <Icon name="external" size={15} />
+        View on {chainName(program.release)} <Icon name="external" size={15} />
       </a>
     </Dialog>
   )

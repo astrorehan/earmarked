@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID,
   realms,
   shortenAddress,
   type Claim,
@@ -10,6 +9,10 @@ import {
   type Reservation,
 } from '../../lib/budget'
 import { TREASURY_READ_TIMEOUT_MS } from '../../components/treasury/read'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const wallet = {
   sponsor: 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct',
@@ -403,6 +406,11 @@ test('sponsor, clerk, finance officer, reviewers and recipient complete the web 
   await page.getByLabel('Receipt file').setInputFiles(proofFile)
   await page.getByRole('button', { name: 'Make the fingerprint' }).click()
   const nonce = await page.getByLabel('Secret code to share').inputValue()
+  // "0,3" is three tenths in much of the world and 3 elsewhere: the dialog refuses it instead of guessing.
+  await page.getByLabel('Amount (GNOT)').fill('0,3')
+  await page.getByRole('button', { name: 'Review in Adena' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Use a dot for decimals and no commas')
+  await page.getByLabel('Amount (GNOT)').fill('0.3')
   await sign(page)
   expect(fixture.proof()).toBe(
     createHash('sha256').update(Buffer.from(nonce, 'hex')).update(proofFile.buffer).digest('hex'),

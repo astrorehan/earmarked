@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import {
+  chainName,
   DEMO,
   hasDynamicLanes,
   hasEarmarks,
@@ -83,20 +84,21 @@ export async function GET(request: NextRequest) {
   const address = query.get('address') ?? ''
   const before = query.get('before') ?? undefined
   try {
+    if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
     if (view === 'proof' || view === 'transaction') {
       if (!/^[a-f0-9]{64}$/i.test(hash)) throw new OnyxError('Enter a 64-character transaction hash.', 400)
       const normalized = hash.toLowerCase()
-      if (view === 'transaction') return dynamicJson(await getTransaction(normalized))
+      // The release names the chain: both chains could hold a transaction with this hash.
+      if (view === 'transaction') return dynamicJson(await getTransaction(normalized, release))
       // A transaction in a block never changes.
-      return NextResponse.json(await getProof(normalized), {
+      return NextResponse.json(await getProof(normalized, release), {
         headers: { 'Cache-Control': 'public, max-age=300, s-maxage=86400' },
       })
     }
-    if (!isRelease(release)) throw new OnyxError('Choose a treasury version.', 400)
     if (view === 'latest') return dynamicJson(await getLatestProgram(release))
     if (view === 'balance' || view === 'wallet-programs' || view === 'inbox') {
       if (!isAddress(address)) throw new OnyxError('Enter a valid wallet address.', 400)
-      if (view === 'balance') return dynamicJson(await getWalletBalance(address))
+      if (view === 'balance') return dynamicJson(await getWalletBalance(address, release))
       if (view === 'inbox') {
         const openProgramId = query.get('program') ?? undefined
         if (openProgramId !== undefined && !isPositiveInt64(openProgramId)) {
@@ -210,6 +212,6 @@ export async function GET(request: NextRequest) {
     throw new OnyxError('Enter a valid activity request.', 400)
   } catch (error) {
     if (error instanceof OnyxError) return dynamicJson({ error: error.message }, error.status)
-    return dynamicJson({ error: 'Onyx is temporarily unavailable. Try again.' }, 502)
+    return dynamicJson({ error: `${isRelease(release) ? chainName(release) : 'The chain'} is temporarily unavailable. Try again.` }, 502)
   }
 }

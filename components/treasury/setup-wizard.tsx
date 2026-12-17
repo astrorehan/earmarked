@@ -6,12 +6,16 @@ import { Icon } from '@/components/ui'
 import { formatReadableAmount, readableUnit } from '@/lib/assets'
 import {
   ADENA_URL,
-  CHAIN_ID,
-  FAUCET_URL,
+  chainName,
+  CURRENT_RELEASE,
   formatGnot,
+  hasOpenFunding,
+  isPositiveInt64,
   MAX_POLICIES,
+  networkOf,
   policyInfo,
   SITE_URL,
+  TESTNET_RELEASE,
   transactionLink,
   type Release,
 } from '@/lib/budget'
@@ -22,11 +26,11 @@ import {
   estimateSetupBatchBudget,
   parseAddressList,
   predictNextProgramId,
-  SETUP_RELEASE,
   SETUP_TEMPLATES,
   TEAM_KIND_COPY,
   validateSetupPlan,
   type SetupPlan,
+  type SetupRelease,
   type SetupTeamKind,
   type SetupTeamPlan,
   type SetupTemplateId,
@@ -38,7 +42,7 @@ import {
   isAddress,
   setWalletRemembered,
   signBatch,
-  switchToOnyx,
+  switchNetwork,
   type Receipt,
   type WalletAccount,
 } from '@/lib/wallet'
@@ -46,7 +50,65 @@ import { Dialog } from './dialog'
 import { Medallion, teamMark, type CoinMark } from './medallion'
 import { readTreasury, useTreasuryRead } from './read'
 
-type WizardStep = 'template' | 'basics' | 'teams' | 'review' | 'done'
+type WizardStep = 'template' | 'basics' | 'teams' | 'review' | 'pending' | 'done'
+
+type PendingSetupTransaction = {
+  receipt: Receipt
+  hash: string
+  predictedId: string
+  release: SetupRelease
+  opensFund: boolean
+}
+
+export type SetupTransactionLookup = {
+  status: 'submitted' | 'confirmed' | 'rejected'
+  id: string | null
+  error?: string
+}
+
+export type SetupTransactionOutcome =
+  | { kind: 'pending' }
+  | { kind: 'confirmed'; id: string }
+  | { kind: 'failed'; error?: string; checkRace: boolean }
+
+export const SETUP_POLL_INITIAL_MS = 1_000
+export const SETUP_POLL_MAX_MS = 15_000
+
+/** Backoff between transaction confirmation checks: 1 s, 2 s, 4 s, 8 s, then 15 s. */
+export function setupPollDelay(attempt: number): number {
+  return Math.min(SETUP_POLL_INITIAL_MS * 2 ** Math.max(0, attempt), SETUP_POLL_MAX_MS)
+}
+
+/** Turns a transaction status lookup into a wizard outcome without ever falling back to a predicted ID. */
+export function resolveSetupTransaction(
+  result: SetupTransactionLookup,
+  release: SetupRelease,
+): SetupTransactionOutcome {
+  if (result.status === 'submitted') return { kind: 'pending' }
+  if (result.status === 'confirmed') {
+    if (isPositiveInt64(result.id)) return { kind: 'confirmed', id: result.id }
+    return {
+      kind: 'failed',
+      error: `The transaction was confirmed on ${chainName(release)}, but no fund number was returned. Check your recent funds before retrying.`,
+      checkRace: false,
+    }
+  }
+  return { kind: 'failed', error: result.error, checkRace: true }
+}
+
+/** Honest headline and one-line summary for the confirmed done step (live fund vs saved draft). */
+export function setupDoneCopy(opensFund: boolean, programId: string, release: SetupRelease) {
+  const place = networkOf(release).name
+  return opensFund
+    ? {
+        title: 'Your fund is live',
+        summary: `Fund #${programId} was created on ${place}.`,
+      }
+    : {
+        title: 'Your draft is ready',
+        summary: `Fund #${programId} is saved as a draft on ${place}. Add an opening deposit to open it for requests.`,
+      }
+}
 
 const TEMPLATE_MARKS: Record<SetupTemplateId, CoinMark> = {
   'hackathon-prize-pool': 'trophy',
@@ -57,7 +119,7 @@ const TEMPLATE_MARKS: Record<SetupTemplateId, CoinMark> = {
   'sub-dao-ai-agent': 'agent',
 }
 
-const STEP_ORDER: readonly { id: Exclude<WizardStep, 'done'>; label: string }[] = [
+const STEP_ORDER: readonly { id: Exclude<WizardStep, 'pending' | 'done'>; label: string }[] = [
   { id: 'template', label: 'Template' },
   { id: 'basics', label: 'Basics' },
   { id: 'teams', label: 'Teams' },
@@ -80,11 +142,14 @@ function shareBaseOrigin(): string {
   return SITE_URL
 }
 
-function buildFundPath(id: string, release: Release = SETUP_RELEASE): string {
+/** The networks a new fund can go on: mainnet, or the testnet's current release. */
+const SETUP_NETWORKS: readonly SetupRelease[] = ['mainnet', TESTNET_RELEASE]
+
+function buildFundPath(id: string, release: Release): string {
   return `/treasury?program=${encodeURIComponent(id)}&release=${encodeURIComponent(release)}`
 }
 
-function buildTeamPath(id: string, teamSlug: string, release: Release = SETUP_RELEASE): string {
+function buildTeamPath(id: string, teamSlug: string, release: Release): string {
   return `/treasury/teams/${encodeURIComponent(teamSlug)}?program=${encodeURIComponent(id)}&release=${encodeURIComponent(release)}`
 }
 
@@ -303,8 +368,11 @@ export function SetupWizard({
   onNavigate,
   onClose,
   initialTemplate = 'oss-project-budget',
+  release: initialRelease = hasOpenFunding(CURRENT_RELEASE) ? CURRENT_RELEASE : 'mainnet',
 }: {
   account?: WalletAccount
+  /** The network the fund starts on; the review step can switch it before signing. */
+  release?: SetupRelease
   onAccount?: (account?: WalletAccount) => void
   onComplete?: (receipt: Receipt) => void
   /** The fund exists now. It opens when the visitor is done with the links to share. */
@@ -331,9 +399,15 @@ export function SetupWizard({
   const [latestRevision, setLatestRevision] = useState(0)
   const [resultReceipt, setResultReceipt] = useState<Receipt>()
   const [createdProgramId, setCreatedProgramId] = useState<string>()
+  const [createdOpensFund, setCreatedOpensFund] = useState(false)
+  const [pendingTx, setPendingTx] = useState<PendingSetupTransaction>()
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [network, setNetwork] = useState<SetupRelease>(initialRelease)
+  const chain = networkOf(network)
   const pendingRef = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const onCreatedRef = useRef(onCreated)
+  onCreatedRef.current = onCreated
 
   useEffect(() => {
     setAccount(initialAccount)
@@ -354,7 +428,7 @@ export function SetupWizard({
 
   // Read LatestProgramID when reviewing so the summary shows the expected fund number.
   const latestRead = useTreasuryRead<{ id: string }>(
-    step === 'review' ? `view=latest&release=${SETUP_RELEASE}` : null,
+    step === 'review' ? `view=latest&release=${network}` : null,
     latestRevision,
   )
 
@@ -369,21 +443,21 @@ export function SetupWizard({
     return '1'
   }, [latestRead.data?.id])
 
-  const validation = useMemo(() => validateSetupPlan(plan), [plan])
+  const validation = useMemo(() => validateSetupPlan(plan, network), [plan, network])
   const asset = plan.asset.trim() || 'ugnot'
   const unitLabel = readableUnit(asset)
   const basicsValid = Object.keys(validation.basicsErrors).length === 0
   const teamsValid = Object.keys(validation.teamsErrors).length === 0
-  const onOnyx = account?.chainId === CHAIN_ID
+  const onChain = account?.chainId === chain.chainId
 
   const previewBuild = useMemo(() => {
     if (!validation.valid) return null
     try {
-      return buildSetupCalls(plan, predictedIdForReview)
+      return buildSetupCalls(plan, predictedIdForReview, network)
     } catch {
       return null
     }
-  }, [plan, predictedIdForReview, validation.valid])
+  }, [plan, predictedIdForReview, validation.valid, network])
 
   function applyTemplate(id: SetupTemplateId) {
     setSelectedTemplate(id)
@@ -420,7 +494,7 @@ export function SetupWizard({
     })
   }
 
-  function goToStep(next: Exclude<WizardStep, 'done'>) {
+  function goToStep(next: Exclude<WizardStep, 'pending' | 'done'>) {
     setSubmitError('')
     if (next === 'teams' && !basicsValid) {
       setShowErrors((prev) => ({ ...prev, basics: true }))
@@ -447,7 +521,7 @@ export function SetupWizard({
     setSubmitError('')
     setWalletBusy(true)
     try {
-      const next = account ? await switchToOnyx() : await connectWallet()
+      const next = account ? await switchNetwork(network) : await connectWallet()
       setWalletRemembered(true)
       setAccount(next)
       onAccount?.(next)
@@ -458,8 +532,78 @@ export function SetupWizard({
     }
   }
 
+  function finishCreated(receipt: Receipt, finalId: string, txRelease: SetupRelease, didOpenFund: boolean) {
+    setPendingTx(undefined)
+    setResultReceipt({ ...receipt, program: finalId, status: 'confirmed' })
+    setCreatedProgramId(finalId)
+    setCreatedOpensFund(didOpenFund)
+    setStep('done')
+    onCreatedRef.current?.(buildFundPath(finalId, txRelease))
+  }
+
+  async function reportSetupFailure(
+    txRelease: SetupRelease,
+    predictedId: string,
+    errorMessage?: string,
+    checkRace = true,
+    signal?: AbortSignal,
+  ) {
+    setLatestRevision((value) => value + 1)
+    const txChain = networkOf(txRelease)
+    let raceNote = ''
+    if (checkRace) {
+      const refreshed = await readTreasury<{ id: string }>(`view=latest&release=${txRelease}`, signal).catch(() => undefined)
+      if (signal?.aborted) return
+      const freshNext = refreshed ? predictNextProgramId(refreshed.id) : undefined
+      if (freshNext && freshNext !== predictedId) {
+        raceNote = ` Another fund was created on ${txChain.short} while signing. The next fund number is now #${freshNext} — press sign again to retry.`
+      }
+    }
+    setPendingTx(undefined)
+    setStep('review')
+    setSubmitError(
+      `${errorMessage ?? `${txChain.short} rejected the transaction. Nothing was created.`}${raceNote}`,
+    )
+  }
+
+  useEffect(() => {
+    if (!pendingTx) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempts = 0
+    const { receipt, hash, predictedId, release: txRelease, opensFund: didOpenFund } = pendingTx
+
+    async function poll() {
+      try {
+        const result = await readTreasury<SetupTransactionLookup>(
+          `view=transaction&release=${txRelease}&hash=${hash}`,
+          controller.signal,
+        )
+        if (controller.signal.aborted) return
+        const outcome = resolveSetupTransaction(result, txRelease)
+        if (outcome.kind === 'confirmed') {
+          finishCreated(receipt, outcome.id, txRelease, didOpenFund)
+          return
+        }
+        if (outcome.kind === 'failed') {
+          await reportSetupFailure(txRelease, predictedId, outcome.error, outcome.checkRace, controller.signal)
+          return
+        }
+      } catch {
+        if (controller.signal.aborted) return
+      }
+      timer = setTimeout(() => void poll(), setupPollDelay(attempts++))
+    }
+
+    timer = setTimeout(() => void poll(), setupPollDelay(attempts++))
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      controller.abort()
+    }
+  }, [pendingTx])
+
   async function handleSign() {
-    if (!account || account.chainId !== CHAIN_ID || pendingRef.current) return
+    if (!account || account.chainId !== chain.chainId || pendingRef.current) return
     if (!validation.valid) {
       setShowErrors({ basics: true, teams: true })
       setStep(basicsValid ? 'teams' : 'basics')
@@ -470,9 +614,9 @@ export function SetupWizard({
     setSigning(true)
     try {
       // Always read the latest fund ID right before signing so our predicted ID matches chain state.
-      const latest = await readTreasury<{ id: string }>(`view=latest&release=${SETUP_RELEASE}`)
+      const latest = await readTreasury<{ id: string }>(`view=latest&release=${network}`)
       const predictedId = predictNextProgramId(latest.id)
-      const built = buildSetupCalls(plan, predictedId)
+      const built = buildSetupCalls(plan, predictedId, network)
 
       // Adena does not expose a multi-message simulation endpoint in the browser. We rely on
       // Gno's transaction atomicity: if another fund is created between LatestProgramID() and
@@ -480,26 +624,27 @@ export function SetupWizard({
       const receipt = await signBatch(built.calls, account.address)
 
       if (receipt.status === 'rejected') {
-        // Re-read LatestProgramID so the user can retry immediately with a fresh predicted ID.
-        setLatestRevision((value) => value + 1)
-        const refreshed = await readTreasury<{ id: string }>(`view=latest&release=${SETUP_RELEASE}`).catch(() => undefined)
-        const freshNext = refreshed ? predictNextProgramId(refreshed.id) : undefined
-        const raceNote =
-          freshNext && freshNext !== predictedId
-            ? ` Another fund was created on Onyx while signing. The next fund number is now #${freshNext} — press sign again to retry.`
-            : ''
-        setSubmitError(
-          `${receipt.error ?? 'Onyx rejected the transaction. Nothing was created.'}${raceNote}`,
-        )
+        await reportSetupFailure(network, predictedId, receipt.error)
+        return
+      }
+
+      if (receipt.status === 'submitted') {
+        if (!receipt.hash) {
+          await reportSetupFailure(
+            network,
+            predictedId,
+            'Adena returned no transaction hash. Check your recent funds before retrying.',
+            false,
+          )
+          return
+        }
+        setPendingTx({ receipt, hash: receipt.hash, predictedId, release: network, opensFund: built.opensFund })
+        setStep('pending')
         return
       }
 
       const finalId = receipt.program ?? predictedId
-      setResultReceipt({ ...receipt, program: finalId })
-      setCreatedProgramId(finalId)
-      setStep('done')
-
-      onCreated?.(buildFundPath(finalId))
+      finishCreated(receipt, finalId, network, built.opensFund)
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'The transaction could not be signed.')
     } finally {
@@ -511,9 +656,12 @@ export function SetupWizard({
   function finishAndClose() {
     if (resultReceipt) {
       onComplete?.(resultReceipt)
+    } else if (pendingTx) {
+      // Closed while the chain was still including it: the workspace keeps checking the receipt on its chain.
+      onComplete?.(pendingTx.receipt)
     }
     onClose()
-    if (createdProgramId) onNavigate?.(buildFundPath(createdProgramId))
+    if (createdProgramId) onNavigate?.(buildFundPath(createdProgramId, network))
   }
 
   async function copyText(key: string, value: string) {
@@ -528,7 +676,7 @@ export function SetupWizard({
   const origin = shareBaseOrigin()
   const shareLinks = useMemo(() => {
     if (!createdProgramId) return []
-    const fundUrl = `${origin}${buildFundPath(createdProgramId)}`
+    const fundUrl = `${origin}${buildFundPath(createdProgramId, network)}`
     return [
       {
         key: 'fund',
@@ -538,10 +686,10 @@ export function SetupWizard({
       ...plan.teams.map((team) => ({
         key: `team-${team.lane}`,
         label: `${policyInfo(team.lane, team.kind).title} team`,
-        url: `${origin}${buildTeamPath(createdProgramId, team.lane.trim().toLowerCase())}`,
+        url: `${origin}${buildTeamPath(createdProgramId, team.lane.trim().toLowerCase(), network)}`,
       })),
     ]
-  }, [createdProgramId, origin, plan.teams, plan.title])
+  }, [createdProgramId, origin, plan.teams, plan.title, network])
 
   const stepIndex = STEP_ORDER.findIndex((item) => item.id === step)
   const budget = previewBuild?.budget ?? estimateSetupBatchBudget([])
@@ -556,14 +704,22 @@ export function SetupWizard({
     </h3>
   )
 
+  const doneCopy = createdProgramId ? setupDoneCopy(createdOpensFund, createdProgramId, network) : undefined
+
   return (
     <Dialog
-      title={step === 'done' ? 'Your fund is live' : 'Create a fund'}
+      title={
+        step === 'done' && doneCopy
+          ? doneCopy.title
+          : step === 'pending' && pendingTx
+            ? `Waiting for ${chainName(pendingTx.release)}`
+            : 'Create a fund'
+      }
       onClose={finishAndClose}
       busy={locked}
-      className={`setup-wizard-dialog${step === 'done' ? ' is-done' : ''}`}
+      className={`setup-wizard-dialog${step === 'done' || step === 'pending' ? ' is-done' : ''}`}
     >
-      {step !== 'done' && (
+      {step !== 'done' && step !== 'pending' && (
         <ol className="wizard-stepper" aria-label="Fund setup steps">
           {STEP_ORDER.map((item, idx) => (
             <li key={item.id}>
@@ -1115,6 +1271,35 @@ export function SetupWizard({
             </ul>
           </div>
 
+          <div className="wizard-network" role="radiogroup" aria-label="Network">
+            {SETUP_NETWORKS.map((option) => {
+              const optionChain = networkOf(option)
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={network === option}
+                  className="wizard-network-option"
+                  disabled={locked}
+                  onClick={() => {
+                    setNetwork(option)
+                    setSubmitError('')
+                    setLatestRevision((value) => value + 1)
+                  }}
+                >
+                  <strong>{optionChain.testnet ? 'Testnet' : 'Mainnet'}</strong>
+                  <small>{optionChain.testnet ? 'Free test GNOT' : 'Real GNOT'}</small>
+                </button>
+              )
+            })}
+          </div>
+          <p className="wizard-hint">
+            {chain.testnet
+              ? `${chain.name}: the same contracts with free GNOT from the faucet. Good for a dry run.`
+              : `${chain.name}: the deposit, fee and storage below are paid in real GNOT.`}
+          </p>
+
           <dl className="wizard-costs">
             <div>
               <dt>Opening deposit</dt>
@@ -1168,10 +1353,10 @@ export function SetupWizard({
               <Icon name="alert" size={17} />
               <span>
                 {submitError}
-                {/insufficient|storage deposit/i.test(submitError) && (
+                {/insufficient|storage deposit/i.test(submitError) && chain.faucetUrl && (
                   <>
                     {' '}
-                    <a className="quiet-link" href={FAUCET_URL} target="_blank" rel="noreferrer">
+                    <a className="quiet-link" href={chain.faucetUrl} target="_blank" rel="noreferrer">
                       Get test GNOT <Icon name="external" size={14} />
                     </a>
                   </>
@@ -1195,10 +1380,10 @@ export function SetupWizard({
                   Get Adena to create <Icon name="external" size={16} />
                 </a>
               )
-            ) : !onOnyx ? (
+            ) : !onChain ? (
               <button type="button" className="button" disabled={walletBusy} onClick={() => void handleConnectWallet()}>
                 <Icon name="refresh" size={16} />
-                {walletBusy ? 'Switching network…' : 'Switch Adena to Onyx'}
+                {walletBusy ? 'Switching network…' : `Switch Adena to ${chain.short}`}
               </button>
             ) : (
               <button type="button" className="button" disabled={signing} onClick={() => void handleSign()}>
@@ -1210,14 +1395,31 @@ export function SetupWizard({
         </div>
       )}
 
-      {step === 'done' && createdProgramId && (
+      {step === 'pending' && pendingTx && (
+        <div className="wizard-section">
+          <h3 className="wizard-question" ref={headingRef} tabIndex={-1}>
+            Transaction sent
+          </h3>
+          <p className="wizard-hint" role="status">
+            Waiting for {networkOf(pendingTx.release).name} to include it in a block. Your share links will appear here once it confirms.{' '}
+            <a className="quiet-link" href={transactionLink(pendingTx.hash, pendingTx.release)} target="_blank" rel="noreferrer">
+              View transaction <Icon name="external" size={14} />
+            </a>
+          </p>
+          <div className="wizard-footer">
+            <button type="button" className="button wizard-back" onClick={finishAndClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'done' && createdProgramId && doneCopy && (
         <div className="wizard-section">
           <p className="wizard-hint" role="status">
-            {resultReceipt?.status === 'confirmed'
-              ? `Fund #${createdProgramId} was created on Onyx.`
-              : `Transaction submitted for Fund #${createdProgramId}.`}{' '}
+            {doneCopy.summary}{' '}
             {resultReceipt?.hash && (
-              <a className="quiet-link" href={transactionLink(resultReceipt.hash)} target="_blank" rel="noreferrer">
+              <a className="quiet-link" href={transactionLink(resultReceipt.hash, network)} target="_blank" rel="noreferrer">
                 View transaction <Icon name="external" size={14} />
               </a>
             )}
