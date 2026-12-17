@@ -212,6 +212,14 @@ function verifyMainnet() {
       assert.ok(body.toString().includes("Live on Gno.land mainnet"), "Expected the landing page to say it runs on mainnet");
       return "Live on Gno.land mainnet";
     }),
+    // The lobby follows the app's default release, which a NEXT_PUBLIC_SHARED_BUDGET_RELEASE override would change.
+    probe("App lobby opens mainnet", async () => {
+      const { body } = await read(new URL("/treasury", app));
+      const html = body.toString();
+      assert.ok(html.includes("Running on Gno.land mainnet."), "Expected the lobby to open mainnet by default");
+      assert.ok(!html.includes("Running on the Gno.land Onyx testnet."), "The lobby opened the testnet by default");
+      return "Running on Gno.land mainnet";
+    }),
   ];
 }
 
