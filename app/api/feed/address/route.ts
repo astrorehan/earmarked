@@ -1,5 +1,5 @@
 import { type NextRequest } from 'next/server'
-import { CURRENT_RELEASE, isPositiveInt64, isRelease, SITE_URL } from '@/lib/budget'
+import { isPositiveInt64, isRelease, LEGACY_LINK_RELEASE, SITE_URL } from '@/lib/budget'
 import { atomResponse, badRequestResponse, buildAddressFeed, renderAtomFeed } from '@/lib/feeds'
 import { resolveRequestLocalOrigin } from '@/lib/mcp/format'
 import '@/lib/server-cache'
@@ -14,7 +14,9 @@ export async function GET(request: NextRequest): Promise<Response> {
   const rawProgram = query.get('program')?.trim()
   const program = rawProgram === undefined || rawProgram === '' ? undefined : rawProgram
   const rawRelease = query.get('release')?.trim()
-  const release = rawRelease === undefined || rawRelease === '' ? CURRENT_RELEASE : rawRelease
+  // Feed links made before mainnet carried no release and meant the Onyx release 6 showcase. New links name their
+  // release, so a subscription never moves to another chain when the default does (like the treasury rewrites).
+  const release = rawRelease === undefined || rawRelease === '' ? LEGACY_LINK_RELEASE : rawRelease
 
   if (!isAddress(address)) {
     return badRequestResponse('Enter a valid wallet address (g1...).')

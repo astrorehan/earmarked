@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { isRequestDeadlocked, resolveDeadlock } from '../lib/actions'
 import { realms, type ItemDetails, type PolicyDetails, type Program, type Reservation } from '../lib/budget'
-import { packageAddress } from '../lib/deposit'
+import { depositAddress, packageAddress } from '../lib/deposit'
 import { linkProofDigest } from '../lib/evidence'
 import { isItemDeadlocked } from '../lib/mcp/authority'
 import { keeperTasks, runKeeperRound } from '../lib/mcp/keeper'
@@ -224,12 +224,15 @@ test('get_deposit_address derives known-good chain vector and rejects bad refund
 
   let programAsset = 'ugnot'
   let depositRpcShouldFail = true
+  let emergencyState = { state: 'fund', reason: '' }
   let fetchCount = 0
 
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
     fetchCount++
     const expr = decodeExpr(input)
     if (expr.includes('GetProgram(1)')) return qeval(v6ProgramRecord({ asset: programAsset }))
+    // Fund #9 does not exist: the treasury panics, as GetProgram does on chain.
+    if (expr.includes('GetProgram(9)')) return rpcError('program not found')
     if (expr.includes('GetDeposit(1, "emergency"')) {
       if (depositRpcShouldFail) return rpcError('deposit view unavailable')
       return qeval(
@@ -237,14 +240,19 @@ test('get_deposit_address derives known-good chain vector and rejects bad refund
           address: VECTOR_DEPOSIT_ADDR,
           subpath: `1/emergency.lane/${VECTOR_REFUND_TO}`,
           waiting: 500_000,
-          state: 'fund',
           contributed: 0,
           redeemable: false,
+          ...emergencyState,
         }),
       )
     }
     if (expr.includes('GetDeposit(1, ""')) {
-      return rpcError('deposit view unavailable')
+      return qeval(
+        depositViewRecord({
+          address: depositAddress('1', '', VECTOR_REFUND_TO, '6'),
+          subpath: `1/general/${VECTOR_REFUND_TO}`,
+        }),
+      )
     }
     throw new Error(`Unexpected qeval: ${expr}`)
   })
@@ -288,8 +296,27 @@ test('get_deposit_address derives known-good chain vector and rejects bad refund
   }
   assert.equal(fetchCount, 0)
 
-  // 4. Derives the exact known-good chain vector off-chain (even when GetDeposit RPC fails)
+  // 4. The off-chain derivation matches the chain's known-good vector, but without the deposit state read back
+  //    the tool recommends nothing: no address to pay, no send command.
+  assert.equal(depositAddress('1', 'emergency', VECTOR_REFUND_TO, '6'), VECTOR_DEPOSIT_ADDR)
   depositRpcShouldFail = true
+  const unread = await handleGetDepositAddress({
+    fund: '1',
+    earmark: 'emergency',
+    refundTo: VECTOR_REFUND_TO,
+    release: '6',
+  })
+  assert.equal(unread.isError, true)
+  assert.match(unread.content[0].text, /could not be read on Onyx testnet/)
+  assert.equal(unread.structuredContent, undefined)
+
+  // 4b. A fund that does not exist gets no deposit address: coins sent for it could not be swept or returned.
+  const missing = await handleGetDepositAddress({ fund: '9', refundTo: VECTOR_REFUND_TO, release: '6' })
+  assert.equal(missing.isError, true)
+  assert.match(missing.content[0].text, /Fund #9 could not be read/)
+  assert.match(missing.content[0].text, /cannot be swept or returned/)
+
+  depositRpcShouldFail = false
   const offChain = await handleGetDepositAddress({
     fund: '1',
     earmark: 'emergency',
@@ -318,6 +345,8 @@ test('get_deposit_address derives known-good chain vector and rejects bad refund
   assert.equal(offChainData.subpath, `1/emergency.lane/${VECTOR_REFUND_TO}`)
   assert.equal(offChainData.depositAddress, VECTOR_DEPOSIT_ADDR)
   assert.match(offChainData.gnokeySendCommand, new RegExp(`-to ${VECTOR_DEPOSIT_ADDR}`))
+  assert.match(offChainData.gnokeySendCommand, / -gas-fee 10000ugnot /)
+  assert.match(offChain.content[0].text, /pays a 0\.01 GNOT fee/)
   assert.equal(
     offChainData.explorerUrl,
     `https://onyx.testnets.gno.land${VECTOR_DEPOSIT_REALM.slice('gno.land'.length)}:1/emergency/${VECTOR_REFUND_TO}`,
@@ -340,6 +369,18 @@ test('get_deposit_address derives known-good chain vector and rejects bad refund
   assert.equal(withDepositData.deposit?.state, 'fund')
   assert.equal(withDepositData.deposit?.waiting, '500000')
   assert.match(withDeposit.content[0].text, /Status: fund/)
+
+  // 5a. A bucket that will never take deposits again gets no send command; one that waits says so.
+  emergencyState = { state: 'refund', reason: 'the fund is closed' }
+  const closed = await handleGetDepositAddress({ fund: '1', earmark: 'emergency', refundTo: VECTOR_REFUND_TO, release: '6' })
+  assert.equal(closed.isError, true)
+  assert.match(closed.content[0].text, /no longer takes deposits on Onyx testnet \(release 6\): the fund is closed/)
+  assert.match(closed.content[0].text, /Do not send coins/)
+  emergencyState = { state: 'wait', reason: 'a limit change is pending' }
+  const waiting = await handleGetDepositAddress({ fund: '1', earmark: 'emergency', refundTo: VECTOR_REFUND_TO, release: '6' })
+  assert.equal(waiting.isError, undefined)
+  assert.match(waiting.content[0].text, /does not take deposits right now \(a limit change is pending\)/)
+  emergencyState = { state: 'fund', reason: '' }
 
   // 5b. General bucket (omitted earmark) uses subpath "<id>/general/<refundTo>"
   const general = await handleGetDepositAddress({
@@ -1096,7 +1137,7 @@ test('keeper detects open_grants application in quorum deadlock and produces Res
   t.mock.method(process.stdout, 'write', () => true)
   try {
     await runKeeperRound(
-      { funds: ['1'], release: '6', broadcast: false },
+      { funds: ['1'], release: '6', releaseGiven: true, broadcast: false },
       {
         agentKey: 'keeper-session',
         agentMaster: 'keeper-master',
@@ -1515,14 +1556,34 @@ test('prepare_create_fund predicts next program id, builds batch signUrl, and en
   assert.equal(hackData.opensFund, false)
   assert.equal(parseSignBatchParams(new URL(hackData.signUrl).searchParams).calls.length, 5)
 
-  // 2b. Hackathon team fund template (expenses reimbursements + prize split stipends)
-  const teamFund = await handlePrepareCreateFund({
-    template: 'hackathon-team',
-    teams: [
-      { lane: 'expenses', clerk, financeOfficer: reviewer1 },
-      { lane: 'prize', reviewers: [reviewer1, reviewer2, reviewer3], quorum: 2 },
-    ],
-  })
+  // 2b. Hackathon team fund template (expenses reimbursements + prize split stipends). On mainnet an omitted opening
+  //     deposit attaches nothing: real GNOT moves only when the caller names an amount.
+  const teamTeams = [
+    { lane: 'expenses', clerk, financeOfficer: reviewer1 },
+    { lane: 'prize', reviewers: [reviewer1, reviewer2, reviewer3], quorum: 2 },
+  ]
+  const mainnetDraft = await handlePrepareCreateFund({ template: 'hackathon-team', teams: teamTeams })
+  assert.equal(mainnetDraft.isError, undefined, mainnetDraft.content[0]?.text)
+  const draftData = mainnetDraft.structuredContent as { release: string; messageCount: number; opensFund: boolean; signUrl: string }
+  assert.equal(draftData.release, 'mainnet')
+  assert.equal(draftData.opensFund, false)
+  assert.equal(draftData.messageCount, 5)
+  assert.ok(!parseSignBatchParams(new URL(draftData.signUrl).searchParams).calls.some((call) => call.method === 'Open'))
+  assert.match(mainnetDraft.content[0].text, /No opening deposit/)
+
+  // 2c. "0.1" is 0.1 GNOT here (human units), never 0.1 ugnot or 100,000 GNOT.
+  const tenth = await handlePrepareCreateFund({ template: 'hackathon-team', initialDeposit: '0.1', teams: teamTeams })
+  assert.equal(tenth.isError, undefined, tenth.content[0]?.text)
+  const tenthOpen = parseSignBatchParams(new URL((tenth.structuredContent as { signUrl: string }).signUrl).searchParams)
+    .calls.find((call) => call.method === 'Open')
+  assert.equal(tenthOpen?.amount, '100000')
+  assert.match(tenth.content[0].text, /Opening deposit: 0\.10 GNOT \(real GNOT on mainnet\)/)
+  const commaDeposit = await handlePrepareCreateFund({ template: 'hackathon-team', initialDeposit: '0,1', teams: teamTeams })
+  assert.equal(commaDeposit.isError, true)
+  assert.match(commaDeposit.content[0].text, /Use a dot for decimals/)
+
+  // 2d. On the Onyx testnet the template's opening deposit still applies.
+  const teamFund = await handlePrepareCreateFund({ template: 'hackathon-team', release: '6', teams: teamTeams })
   assert.equal(teamFund.isError, undefined, teamFund.content[0]?.text)
   const teamData = teamFund.structuredContent as { messageCount: number; opensFund: boolean; signUrl: string }
   assert.equal(teamData.messageCount, 6)

@@ -91,13 +91,16 @@ Optional environment variables:
 
 Keepers run the permissionless upkeep a fund needs. On mainnet and releases 5 and 6, a ready limit change keeps its team paused until someone executes it.
 
-Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`). `--release` defaults to the current release (`6`):
+Run the local keeper CLI (`mcp/keeper.ts`, logic in `lib/mcp/keeper.ts`). `--release` defaults to Gno.land mainnet (`mainnet`). `--broadcast` refuses to start without an explicit `--release`, so a keeper you leave running never follows a changed default to another chain, and the keeper prints its chain when it starts:
 
 ```bash
-npm run keeper -- --fund 3
-npm run keeper -- --fund 3 --fund 4 --release 6 --broadcast --watch 60
-npm run keeper -- --fund 6   # Fund #6 always has a stipend payment due or coming up
+npm run keeper -- --fund 1                      # mainnet Fund #1: sign links for its due duties
+npm run keeper -- --fund 3                      # mainnet Fund #3 always has a stipend payment due or coming up
+npm run keeper -- --fund 1 --fund 3 --release mainnet --broadcast --watch 60
+npm run keeper -- --fund 6 --release 6          # the same stipends on the Onyx testnet (Fund #6)
 ```
+
+If you ran a broadcasting keeper before mainnet became the default, it now stops at startup until you add `--release 6` (to stay on Onyx) or `--release mainnet`.
 
 It reads due duties with the same code as `get_next_actions` and keeps only permissionless calls (`who === "anyone"`): expire overdue holds, settle optimistic proposals, resolve `maintenance`, `escalation`, and `open_grants` deadlocks, run stipend payments whose block has arrived (`pay_due`, one installment per call), execute queued changes, and finalize funds whose issuance has closed. It reads every page of each team's requests, so a fund with a long history still gets its newest items looked after. A repeated fund ID is read once, and a queued escalation limit change left by a previous sponsor is skipped, because only the current sponsor can cancel it.
 

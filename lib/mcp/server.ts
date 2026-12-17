@@ -129,7 +129,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         'Check before preparing: call get_authority and check_spend before prepare_submit_request or prepare_apply_open_grant, and verify_evidence before approving a request. ' +
         'Release 6 adds open_grants lanes (anyone can apply with prepare_apply_open_grant), plain-transfer deposit addresses (get_deposit_address and prepare_deposit), and grc20reg token registration (prepare_register_token). ' +
         'Never ask the user for a seed phrase or private key. ' +
-        'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot). ' +
+        'All token amounts are raw integer asset units (for GNOT, 1 GNOT = 1,000,000 ugnot), with one exception: prepare_create_fund takes human units, so 0.1 GNOT is "0.1" there, never "100000". ' +
         'Prepare tools never sign or broadcast; give the user the signUrl to review and sign with Adena (local stdio can also run sign_and_broadcast when configured). ' +
         'Refusals from the chain are final: explain the binding rule instead of trying to bypass it.',
     },
@@ -336,7 +336,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         earmark: z.string().optional().describe('Team name to earmark for, or omit/empty for the general pool.'),
         amount: z.string().describe('Positive integer amount in ugnot (1 GNOT = 1,000,000 ugnot).'),
         reason: z.string().optional().describe('Short plain-English reason shown on the GovDAO proposal.'),
-        network: z.enum(['onyx', 'mainnet']).optional().describe('Target network for the gnokey command (onyx or mainnet). Defaults to onyx.'),
+        network: z.enum(['onyx', 'mainnet']).optional().describe('Optional chain for the gnokey command (onyx or mainnet). It must match release; with only network given, that chain\'s release 6 is used. Defaults to the release\'s chain, which is mainnet unless release names an Onyx release.'),
         release: releaseSchema,
       },
       annotations: {
@@ -412,7 +412,7 @@ export function createEarmarkedMcpServer(options: CreateServerOptions): McpServe
         initialDeposit: z
           .string()
           .optional()
-          .describe('Opening deposit in GNOT (or raw bank units). Pass "0" to save as a configured draft and open later.'),
+          .describe('Opening deposit in GNOT, like "0.1" (not ugnot; whole raw units only for non-GNOT assets). "0" saves a configured draft to open later. On mainnet it defaults to "0", so real GNOT moves only when you pass an amount; on the Onyx testnet it defaults to the template amount.'),
         teams: z
           .array(
             z.object({

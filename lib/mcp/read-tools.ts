@@ -13,6 +13,7 @@ import {
   normalizeHash,
   programPolicies,
   realms,
+  releasePlace,
   SHOWCASES,
   showcasesFor,
   TESTNET_RELEASE,
@@ -24,6 +25,7 @@ import {
   type SpendConstraint,
 } from '../budget'
 import {
+  DEPOSIT_SEND_GAS,
   depositAddress,
   depositExplorerPath,
   depositSubpath,
@@ -777,36 +779,60 @@ export async function handleGetDepositAddress(args: {
     const refundError = validateRefundAddress(refundTo, release)
     if (refundError) return toolError(refundError)
 
-    const [program, deposit] = await Promise.all([
-      getProgram(release, id).catch(() => undefined),
-      getDeposit(id, earmark, refundTo, release).catch(() => undefined),
-    ])
+    const place = releasePlace(release)
+    // Coins sent for a fund that does not exist cannot be swept, returned or rescued while it does not exist, so
+    // nothing below is offered unless the fund and its deposit state read back.
+    let program: Awaited<ReturnType<typeof getProgram>>
+    try {
+      program = await getProgram(release, id)
+    } catch (error) {
+      return toolError(
+        `Fund #${id} could not be read on ${place} (${formatError(error)}). Do not send coins to a deposit address for it: coins sent for a fund that does not exist cannot be swept or returned.`,
+      )
+    }
 
-    const asset = program ? (programDenom(program) ?? 'ugnot') : 'ugnot'
-    if (program && isTokenAsset(asset)) {
+    const asset = programDenom(program) ?? 'ugnot'
+    if (isTokenAsset(asset)) {
       return toolError(
         `Fund #${id} uses a GRC20 token (${asset}). Plain-transfer deposit addresses only support native bank coins; use prepare_fund (FundToken) instead.`,
       )
     }
-    if (program && earmark && !findPolicy(program, earmark)) {
+    if (earmark && !findPolicy(program, earmark)) {
       return toolError(`Team "${earmark}" does not exist in Fund #${id}. Call get_fund to list its teams.`)
     }
 
-    const address = deposit?.address || depositAddress(id, earmark, refundTo, release)
+    let deposit: Awaited<ReturnType<typeof getDeposit>>
+    try {
+      deposit = await getDeposit(id, earmark, refundTo, release)
+    } catch (error) {
+      return toolError(
+        `The deposit address of Fund #${id} could not be read on ${place} (${formatError(error)}). Try again before sending coins.`,
+      )
+    }
+
+    const address = deposit.address || depositAddress(id, earmark, refundTo, release)
     const subpath = depositSubpath(id, earmark, refundTo)
     const explorerUrl = depositExplorerPath(id, earmark, refundTo, release)
-    const gnokeySendCommand = gnokeyDepositSendCommand({ to: address, release, amount: '1000000', denom: asset })
     const bucketLabel = earmark ? `earmark "${earmark}"` : 'the general fund'
-    const unit = program ? programUnit(program) : asset
+    const unit = programUnit(program)
     const shown = (value: string) => readableAmount(value, unit)
+    const status =
+      ` Status: ${deposit.state} (waiting: ${shown(deposit.waiting)}, contributed: ${shown(deposit.contributed)}, redeemed: ${shown(deposit.redeemed)}${deposit.reason ? ` — ${deposit.reason}` : ''}).`
 
-    const statusPart = deposit
-      ? ` Status: ${deposit.state} (waiting: ${shown(deposit.waiting)}, contributed: ${shown(deposit.contributed)}, redeemed: ${shown(deposit.redeemed)}${deposit.reason ? ` — ${deposit.reason}` : ''}).`
+    if (deposit.state === 'refund') {
+      return toolError(
+        `Fund #${id} (${bucketLabel}) no longer takes deposits on ${place}${deposit.reason ? `: ${deposit.reason}` : ''}. Do not send coins to its deposit address ${address}: a sweep only sends them back to ${refundTo}.${status}`,
+      )
+    }
+
+    const gnokeySendCommand = gnokeyDepositSendCommand({ to: address, release, amount: '1000000', denom: asset })
+    const waitNote = deposit.state === 'wait'
+      ? ` The ${earmark ? 'earmark' : 'fund'} does not take deposits right now${deposit.reason ? ` (${deposit.reason})` : ''}: coins sent now wait at the address until it does, and only then can they be swept.`
       : ''
-
     const summary =
-      `Deposit address for Fund #${id} (${bucketLabel}, refunds to ${refundTo}, release ${release}): ${address}. ` +
-      `Send native ${asset} with a plain bank transfer, then call prepare_deposit(action="sweep") to credit the fund.${statusPart}`
+      `Deposit address for Fund #${id} (${bucketLabel}, refunds to ${refundTo}) on ${place}: ${address}. ` +
+      `Send native ${asset} with a plain bank transfer, then call prepare_deposit(action="sweep") to credit the fund. ` +
+      `The gnokey command sends ${shown('1000000')} (edit -send for another amount) and pays a ${readableAmount(String(DEPOSIT_SEND_GAS.gasFee), 'ugnot')} fee.${waitNote}${status}`
 
     return toolSuccess(summary, {
       release,
@@ -819,7 +845,8 @@ export async function handleGetDepositAddress(args: {
       depositRealm: realms(release).deposit,
       explorerUrl,
       gnokeySendCommand,
-      ...(deposit && { deposit }),
+      gnokeySendFeeUgnot: String(DEPOSIT_SEND_GAS.gasFee),
+      deposit,
     })
   } catch (error) {
     return toolError(formatError(error))
@@ -827,10 +854,6 @@ export async function handleGetDepositAddress(args: {
 }
 
 const GOVDAO_TREASURY_PKG = 'gno.land/r/gov/dao/treasury/v0'
-const GOVDAO_NETWORKS = {
-  onyx: { chainId: 'onyx-1', rpc: 'https://rpc.onyx.testnets.gno.land:443' },
-  mainnet: { chainId: 'gnoland-1', rpc: 'https://rpc.gno.land:443' },
-} as const
 
 export async function handleDraftGovDaoFunding(args: {
   fund: string
@@ -841,19 +864,30 @@ export async function handleDraftGovDaoFunding(args: {
   release?: string
 }): Promise<ToolResult> {
   try {
-    const release = resolveRelease(args.release)
+    if (args.network !== undefined && args.network !== 'onyx' && args.network !== 'mainnet') {
+      return toolError(`Unknown network "${String(args.network)}". Use "onyx" or "mainnet".`)
+    }
+    // One release decides everything below: the deposit realm, the explorer link, the RPC and the chain ID. A bare
+    // network picks that chain's release 6, and a network that contradicts the release is refused.
+    const release = args.release === undefined && args.network !== undefined
+      ? (args.network === 'mainnet' ? 'mainnet' : TESTNET_RELEASE)
+      : resolveRelease(args.release)
     if (!hasOpenFunding(release)) {
       return toolError(
-        `GovDAO funding through deposit addresses requires release 6 (requested release "${release}").`,
+        `GovDAO funding through deposit addresses requires mainnet or release 6 (requested release "${release}").`,
+      )
+    }
+    const net = networkOf(release)
+    const network = net.chainId === networkOf('mainnet').chainId ? 'mainnet' : 'onyx'
+    if (args.network !== undefined && args.network !== network) {
+      return toolError(
+        `Release "${release}" runs on ${releasePlace(release)}, not ${args.network === 'mainnet' ? 'Gno.land mainnet' : 'the Onyx testnet'}. Pass a matching network and release, or only one of them.`,
       )
     }
     const id = requireProgramId(args.fund)
     const rawEarmark = args.earmark?.trim() ?? ''
     const earmark = rawEarmark ? requireTeam(rawEarmark, release) : ''
     const amount = requireAmount(args.amount, 'amount')
-    const network = args.network ?? 'onyx'
-    const net = GOVDAO_NETWORKS[network]
-    if (!net) return toolError(`Unknown network "${String(args.network)}". Use "onyx" or "mainnet".`)
 
     const bucketLabel = earmark ? `${earmark} earmark` : 'general pool'
     const reasonText = (args.reason?.trim() || `Fund Earmarked fund #${id} ${bucketLabel}; unused share returns to GovDAO treasury at close.`)
@@ -898,7 +932,7 @@ export async function handleDraftGovDaoFunding(args: {
 
     const baseRun = [
       'gnokey maketx run',
-      `-remote ${net.rpc}`,
+      `-remote ${net.rpcUrl}`,
       `-chainid ${net.chainId}`,
       '-gas-wanted 20000000',
       '-gas-fee 20000ugnot',
@@ -917,7 +951,7 @@ export async function handleDraftGovDaoFunding(args: {
       release,
       network,
       chainId: net.chainId,
-      rpc: net.rpc,
+      rpc: net.rpcUrl,
       fund: id,
       earmark: earmark || 'general',
       amount,

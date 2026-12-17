@@ -7,8 +7,10 @@
 // this machine.
 //
 //   npm run keeper -- --fund 1                          (Gno.land mainnet, the default)
-//   npm run keeper -- --fund 3 --fund 2 --broadcast
-//   npm run keeper -- --fund 3 --release 6 --broadcast --watch 60   (Onyx testnet)
+//   npm run keeper -- --fund 3 --fund 1 --release mainnet --broadcast
+//   npm run keeper -- --fund 6 --release 6 --broadcast --watch 60   (Onyx testnet)
+//
+// --broadcast needs an explicit --release, so a keeper left running never follows a changed default.
 //
 // Environment (only needed to simulate or broadcast):
 //   EARMARKED_AGENT_KEY            gnokey key name, for example earmarked-keeper

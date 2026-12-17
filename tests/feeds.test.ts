@@ -616,3 +616,17 @@ test('FollowDialog and PersonalFeedPanel render feed URLs and Discord, Slack and
   )
   assert.match(panelHtml, new RegExp(`/api/feed/address\\?address=${reviewer}&amp;release=6`))
 })
+
+test('a feed link without a release keeps reading the Onyx release 6 fund it was made for', async (t) => {
+  const hosts = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    hosts.add(new URL(input).host)
+    return new Response('down', { status: 503 })
+  })
+  const fund = await getFundFeed(new NextRequest('https://earmarked.space/api/feed/fund?program=3'))
+  const address = await getAddressFeed(new NextRequest(`https://earmarked.space/api/feed/address?address=${reviewer}`))
+  assert.equal(fund.status, 200)
+  assert.equal(address.status, 200)
+  assert.ok(hosts.size > 0)
+  for (const host of hosts) assert.match(host, /onyx/, `${host} is not an Onyx endpoint`)
+})

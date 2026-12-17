@@ -15,6 +15,7 @@ test('draft_govdao_funding computes the Onyx Fund #5 deposit address and returns
     earmark: 'ops',
     amount: '200000',
     reason: 'Fund ops earmark with return to GovDAO',
+    release: '6',
   })
 
   assert.equal(result.isError, undefined)
@@ -33,6 +34,42 @@ test('draft_govdao_funding computes the Onyx Fund #5 deposit address and returns
 
   assert.match(String(data.gnokeySimulateCommand), /gnokey maketx run .* -chainid onyx-1 .* -simulate only/)
   assert.match(String(data.gnokeyCommand), /gnokey maketx run .* -chainid onyx-1 .* -broadcast/)
+})
+
+test('draft_govdao_funding takes every output from one release, mainnet by default', async () => {
+  const outputs = async (args: { network?: 'onyx' | 'mainnet'; release?: string }) => {
+    const result = await handleDraftGovDaoFunding({ fund: '5', earmark: 'ops', amount: '150000', ...args })
+    assert.equal(result.isError, undefined, result.content[0]?.text)
+    const data = result.structuredContent as Record<string, string>
+    return { data, chain: data.chainId, explorer: data.explorerUrl, command: data.gnokeyCommand }
+  }
+
+  const byDefault = await outputs({})
+  assert.equal(byDefault.data.release, 'mainnet')
+  assert.equal(byDefault.data.network, 'mainnet')
+  assert.equal(byDefault.chain, 'gnoland-1')
+  assert.match(byDefault.explorer, /^https:\/\/gno\.land\//)
+  assert.match(byDefault.command, /-remote https:\/\/rpc\.gno\.land:443 -chainid gnoland-1 /)
+
+  for (const args of [{ release: 'mainnet' }, { network: 'mainnet' as const }, { network: 'mainnet' as const, release: 'mainnet' }]) {
+    const mainnet = await outputs(args)
+    assert.equal(mainnet.chain, 'gnoland-1')
+    assert.match(mainnet.explorer, /^https:\/\/gno\.land\//)
+  }
+
+  for (const args of [{ release: '6' }, { network: 'onyx' as const }, { network: 'onyx' as const, release: '6' }]) {
+    const onyx = await outputs(args)
+    assert.equal(onyx.data.release, '6')
+    assert.equal(onyx.chain, 'onyx-1')
+    assert.doesNotMatch(onyx.explorer, /^https:\/\/gno\.land\//)
+    assert.match(onyx.command, /-chainid onyx-1 /)
+  }
+
+  for (const args of [{ network: 'onyx' as const, release: 'mainnet' }, { network: 'mainnet' as const, release: '6' }]) {
+    const contradiction = await handleDraftGovDaoFunding({ fund: '5', amount: '150000', ...args })
+    assert.equal(contradiction.isError, true)
+    assert.match(String(contradiction.content[0]?.text), /Pass a matching network and release/)
+  }
 })
 
 test('draft_govdao_funding supports general pool, mainnet commands, and rejects invalid inputs', async () => {
