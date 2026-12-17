@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { RECORDED } from '../../components/docs/evidence'
+import { FLOWS } from '../../components/docs/flows'
 import { TESTNET_RELEASE, transactionLink } from '../../lib/budget'
 
 /** The explorer marks its tab pill ready in a layout effect, so the page has hydrated and keys and clicks land. */
@@ -23,11 +24,16 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   const explorer = page.getByRole('region', { name: 'Request explorer' })
   const tabs = explorer.getByRole('tab')
   await expect(tabs).toHaveText([
-    'Maintenance', 'Reimbursements', 'Open grants', 'Emergency', 'AI agent', 'Stipends', 'Deposit addresses', 'Spending check', 'Close & refund',
+    'Maintenance', 'Reimbursements', 'Open grants', 'Emergency', 'AI agent', 'Stipends', 'Fund operations',
   ])
+  expect(await tabs.evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1)
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
   const panel = explorer.getByRole('tabpanel')
   await expect(panel).toHaveAccessibleName('Maintenance')
+  const details = panel.getByRole('button', { name: 'Technical details' })
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.getByRole('figure')).toContainText('Reviewer 3')
+  await details.click()
   await expect(panel.getByRole('link', { name: '1,552,738' })).toHaveAttribute('href', transactionLink(RECORDED.quorum[0].hash, TESTNET_RELEASE))
 
   // Arrow keys move along the tabs and wrap around.
@@ -35,6 +41,18 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await page.keyboard.press('ArrowLeft')
   await expect(tabs.last()).toBeFocused()
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowDown')
+  const operations = explorer.getByRole('menu', { name: 'Fund operations' })
+  await expect(operations.getByRole('menuitemradio')).toHaveText(['Deposit addresses', 'Spending check', 'Close & refund'])
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(tabs.last()).toBeFocused()
+  await expect(panel).toHaveAccessibleName('Spending check')
+  await expect(panel.getByRole('figure')).toContainText('200,000 ugnot')
+  await tabs.last().click()
+  await page.keyboard.press('Escape')
+  await expect(operations).toBeHidden()
+  await expect(tabs.last()).toBeFocused()
   await page.keyboard.press('Home')
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
@@ -42,11 +60,11 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   await page.keyboard.press('ArrowRight')
   await expect(panel).toHaveAccessibleName('Emergency')
 
-  const outcomes = panel.getByRole('group', { name: 'Outcome' }).getByRole('button')
-  await expect(outcomes.first()).toHaveAttribute('aria-pressed', 'true')
-  await outcomes.filter({ hasText: 'A guardian vetoes' }).click()
-  await expect(outcomes.filter({ hasText: 'A guardian vetoes' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(panel.getByRole('img', { name: /Veto\(\) on the optimistic realm/ })).toBeVisible()
+  const outcomes = panel.getByRole('combobox', { name: 'Outcome' })
+  await expect(outcomes).toHaveValue('settled')
+  await outcomes.selectOption({ label: 'A guardian vetoes' })
+  await expect(panel.getByRole('figure')).toContainText('Veto during review')
+  await expect(panel.getByRole('list', { name: 'Contract calls' })).toContainText('Veto()')
   await expect(panel.getByRole('link', { name: '1,552,761' })).toHaveAttribute('href', transactionLink(RECORDED.veto[1].hash, TESTNET_RELEASE))
 
   // The spec link lands on its section in the reader, which the sidebar marks as current.
@@ -56,6 +74,63 @@ test('the docs follow a request through each lane and link its Onyx receipts', a
   const sidebar = page.getByRole('complementary', { name: 'Docs sections' }).getByRole('navigation', { name: 'Sections' })
   await expect(sidebar.getByRole('link', { name: 'Emergency: optimistic challenge-veto' }))
     .toHaveAttribute('aria-current', 'location')
+})
+
+test('the explorer resizes with the example, the outcome and the disclosure', async ({ page }) => {
+  await page.goto('/docs')
+  await hydrated(page)
+  const explorer = page.getByRole('region', { name: 'Request explorer' })
+  const panel = explorer.getByRole('tabpanel')
+  const details = panel.getByRole('button', { name: 'Technical details' })
+  const sizer = explorer.locator('.lx-sizer')
+  const height = () => sizer.evaluate((el) => el.clientHeight)
+  const settled = async () => {
+    await expect.poll(async () => await height() - await panel.evaluate((el) => el.clientHeight)).toBe(0)
+  }
+  const initial = await height()
+  await details.click()
+  await settled()
+  expect(await height()).toBeGreaterThan(initial)
+  await explorer.getByRole('tab', { name: 'Open grants' }).click()
+  await panel.getByRole('combobox', { name: 'Outcome' }).selectOption('partial')
+  await expect(panel.getByRole('figure')).toContainText('50,000 ugnot')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const picker = explorer.getByRole('combobox', { name: 'Example' })
+  await expect(picker).toHaveValue('open-grants')
+  await expect(panel.getByRole('combobox', { name: 'Outcome' })).toHaveValue('partial')
+  await settled()
+  const expanded = await height()
+  await details.click()
+  await settled()
+  expect(await height()).toBeLessThan(expanded)
+  await explorer.getByRole('button', { name: 'Previous example' }).click()
+  await expect(picker).toHaveValue('reimbursements')
+  await explorer.getByRole('button', { name: 'Next example' }).click()
+  await expect(picker).toHaveValue('open-grants')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(explorer.getByRole('tab', { name: 'Open grants' })).toHaveAttribute('aria-selected', 'true')
+  await settled()
+})
+
+test('every example and outcome fits a narrow screen with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/docs')
+  await hydrated(page)
+  const explorer = page.getByRole('region', { name: 'Request explorer' })
+  const picker = explorer.getByRole('combobox', { name: 'Example' })
+  const outcomes = explorer.getByRole('combobox', { name: 'Outcome' })
+  const figure = explorer.getByRole('figure')
+  for (const flow of FLOWS) {
+    await picker.selectOption(flow.id)
+    for (const choice of flow.outcomes) {
+      await outcomes.selectOption(choice.id)
+      await expect(explorer.getByRole('heading', { level: 3 })).toHaveText(choice.headline)
+      await expect(figure).toHaveAccessibleName(`${flow.routes[choice.id].from.text}. ${flow.routes[choice.id].to.text}.`)
+      expect(await figure.evaluate((node) => node.scrollWidth - node.clientWidth), `${flow.id}/${choice.id}`).toBeLessThanOrEqual(1)
+      expect(await explorer.evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0)
+    }
+  }
 })
 
 test('the reader searches every section and copies a part as Markdown with working links', async ({ page, context }) => {
@@ -101,7 +176,7 @@ test('on a phone the docs fit the width and the Sections menu jumps to a section
   await page.goto('/docs')
   await hydrated(page)
 
-  // The explorer stacks its rail, and the blueprint scrolls inside its own frame.
+  // The explorer stacks its stages, and the blueprint scrolls inside its own frame.
   const frame = page.locator('.bp-frame')
   await expect(frame).toBeVisible()
   const overflow = await frame.evaluate((node) => node.scrollWidth - node.clientWidth)

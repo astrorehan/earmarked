@@ -12,7 +12,7 @@ type Point = { x: number; y: number }
 type Stream = { id: string; lane: number; side: 'in' | 'out'; path: string; start: Point; end: Point }
 
 const TREASURY_COLOR = '#1fb57b'
-/** One lane's turn: coins in, the balance answers, coins out, a short rest. */
+/** Each lane sends coins in, then out, followed by a short rest. */
 const TURN_MS = 4200
 /** When each coin sets off, in milliseconds into the turn. */
 const COINS = { in: [60, 250, 440], out: [1560, 1750] } as const
@@ -183,7 +183,6 @@ export function TreasuryDiagram() {
       {side('in')}
 
       <div ref={hubRef} className="diagram-hub">
-        {count > 0 && <span key={count} className="diagram-ripple" />}
         <span className="diagram-core">
           <BrandImage brand="earmarked" size={56} />
           <span className="label-mono diagram-hub-caption">Shared Treasury</span>
