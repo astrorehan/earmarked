@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Amount } from '@/components/budget-card'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
+import { LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
 import { ProofDrawer, ProofLink } from '@/components/treasury/proof-drawer'
 import { Icon, type IconName } from '@/components/ui'
 import { DEMO, formatAmount, programURL } from '@/lib/budget'
@@ -109,14 +109,14 @@ export function CheckSnapshots() {
             Explore Fund #{DEMO.program} (v{DEMO.release}) <Icon name="arrow" size={16} />
           </Link>
           <Link href={LIVE_PROGRAM_URL} className="button button-outline button-pill">
-            Inspect live Fund #{LIVE_PROGRAM.id} (v{LIVE_PROGRAM.release}) <Icon name="arrow" size={16} />
+            Inspect live Fund #{LIVE_PROGRAM.id} on {LIVE_PLACE} <Icon name="arrow" size={16} />
           </Link>
-          <ProofLink hash={current.tx} onInspect={setProof} className="quiet-link">
+          <ProofLink release={DEMO.release} hash={current.tx} onInspect={setProof} className="quiet-link">
             {current.txLabel} <Icon name="receipt" size={15} />
           </ProofLink>
         </div>
       </div>
-      {proof && <ProofDrawer hash={proof} onClose={() => setProof(undefined)} />}
+      {proof && <ProofDrawer hash={proof} release={DEMO.release} onClose={() => setProof(undefined)} />}
     </section>
   )
 }

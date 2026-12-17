@@ -2,7 +2,7 @@
 
 import { CopyButton } from '@/components/ai/copy-button'
 import { Icon } from '@/components/ui'
-import { shortenAddress, type Release } from '@/lib/budget'
+import { releasePlace, shortenAddress, type Release } from '@/lib/budget'
 import { addressFeedUrl, fundFeedUrl } from '@/lib/feed-urls'
 import { Dialog } from './dialog'
 
@@ -74,7 +74,7 @@ export function FollowDialog({
             />
           </div>
           <div className="follow-all-row">
-            <span>Cover all release {release} funds for this wallet:</span>
+            <span>Cover all funds on {releasePlace(release)} for this wallet:</span>
             <CopyButton
               value={personalAllUrl}
               label="Copy all-funds URL"
@@ -135,7 +135,7 @@ export function PersonalFeedPanel({
       </div>
       <p className="muted">
         Subscribe to this feed to get notified when a review, payout, grant decision or refund needs{' '}
-        <span className="mono">{shortenAddress(address)}</span> across release {release} funds.
+        <span className="mono">{shortenAddress(address)}</span> across funds on {releasePlace(release)}.
       </p>
       <div className="follow-url-row">
         <code className="follow-url-code mono">{feedUrl}</code>

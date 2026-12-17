@@ -6,6 +6,9 @@ import { CoinAmount } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
+  releaseTag,
+  chainName,
+  type Release,
   findPolicy,
   formatAmount,
   isNonNegativeInt64,
@@ -64,7 +67,7 @@ function downloadHistory(program: Program, transactions: HistoryTransaction[]) {
   )
   const link = document.createElement('a')
   link.href = url
-  link.download = `earmarked-v${program.release}-${program.id}.csv`
+  link.download = `earmarked-${releaseTag(program.release)}-${program.id}.csv`
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
@@ -77,7 +80,7 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
   roles: ProgramRoles
   /** Where a request link goes. Defaults to the program overview with the request open. */
   itemHref?: (item: Pick<Reservation, 'lane' | 'id'>) => string
-  onInspect: (hash: string) => void
+  onInspect: (hash: string, release: Release) => void
 }) {
   const [pages, setPages] = useState<(Cursor | undefined)[]>([undefined])
   const [retry, setRetry] = useState(0)
@@ -96,14 +99,14 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
     if (exporting) return
     setExporting(true)
     setExportError('')
-    setExportNote('Reading full history and block timestamps from Onyx…')
+    setExportNote(`Reading full history and block timestamps from ${chainName(program.release)}…`)
     try {
       const response = await fetch(
         `/api/export?release=${encodeURIComponent(program.release)}&program=${encodeURIComponent(program.id)}`,
         { cache: 'no-store', signal: AbortSignal.timeout(60_000) },
       )
       if (!response.ok) {
-        let message = 'Onyx is temporarily unavailable. Could not export transactions.'
+        let message = `${chainName(program.release)} is temporarily unavailable. Could not export transactions.`
         try {
           const body = (await response.json()) as { error?: string }
           if (body?.error) message = body.error
@@ -121,7 +124,7 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
       const link = document.createElement('a')
       link.href = url
-      link.download = `earmarked-v${program.release}-${program.id}-all.csv`
+      link.download = `earmarked-${releaseTag(program.release)}-${program.id}-all.csv`
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
       setExportNote(
@@ -131,7 +134,7 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
       )
     } catch {
       setExportNote('')
-      setExportError('Onyx is temporarily unavailable. Could not export transactions.')
+      setExportError(`${chainName(program.release)} is temporarily unavailable. Could not export transactions.`)
     } finally {
       setExporting(false)
     }
@@ -183,7 +186,7 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
           </button>
         </p>
       )}
-      {loading && !data && <Skeleton label="Reading Onyx transactions…" />}
+      {loading && !data && <Skeleton label={`Reading ${chainName(program.release)} transactions…`} />}
       {error && (
         <p className="form-error" role="alert">
           {error}{' '}
@@ -211,12 +214,12 @@ export function HistoryPanel({ program, newest, revision, roles, onInspect, item
                   className="button button-small button-outline"
                   type="button"
                   aria-haspopup="dialog"
-                  onClick={() => onInspect(tx.hash)}
-                  {...prepareOnIntent(proofQuery(tx.hash))}
+                  onClick={() => onInspect(tx.hash, program.release)}
+                  {...prepareOnIntent(proofQuery(tx.hash, program.release))}
                 >
                   <Icon name="receipt" size={15} /> Inspect receipt
                 </button>
-                <a className="quiet-link" href={transactionLink(tx.hash)} target="_blank" rel="noreferrer">
+                <a className="quiet-link" href={transactionLink(tx.hash, program.release)} target="_blank" rel="noreferrer">
                   Transaction <Icon name="external" size={15} />
                 </a>
               </div>
@@ -316,7 +319,7 @@ function PeriodStatusNote({ report }: { report: PeriodReport }) {
     empty: `No usage was charged to period ${report.period}.`,
     future: `Period ${report.period} has not started. The fund is in period ${report.currentPeriod}.`,
     pruned: 'The old records for this fund were cleared, so spending for this period is unknown. ' +
-      'Onyx returns zero for cleared periods. The totals and the transaction history still show every payout.',
+      'The chain returns zero for cleared periods. The totals and the transaction history still show every payout.',
   }[report.status]
   return (
     <div className="period-status" data-status={report.status}>

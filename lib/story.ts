@@ -675,7 +675,7 @@ export async function buildStory(): Promise<StoryData> {
     logTitle: 'Treasury run complete',
     logDetail: '0.925 GNOT paid · 2 bad spends stopped · 0.075 GNOT left in the fund.',
     ruleBadge: 'Every rule verified',
-    ruleNote: 'All balances conserve to 1.00 GNOT. Try any rule yourself in Free play or inspect a real fund on Onyx.',
+    ruleNote: 'All balances conserve to 1.00 GNOT. Try any rule yourself in Free play or inspect a real fund on Gno.land mainnet.',
     motion: { type: 'summary' },
   })
 

@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { LIVE_PROGRAM, liveSpendingCheckURL } from '@/components/landing/live-program'
+import { LIVE_PLACE, LIVE_PROGRAM, liveSpendingCheckURL } from '@/components/landing/live-program'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
 import { ProofDrawer, ProofLink } from '@/components/treasury/proof-drawer'
 import { Icon, PolicyTile } from '@/components/ui'
-import { DEMO, formatAmount, isPositiveInt64, LANES, POLICIES, spendingCheckURL, type Lane } from '@/lib/budget'
+import { DEMO, formatAmount, isPositiveInt64, LANES, POLICIES, releasePlace, spendingCheckURL, type Lane } from '@/lib/budget'
 import { EMERGENCY_RESERVE, PLAIN_SPEND_LIMITS, type SpendCheck } from '@/lib/spending'
 import { evaluateRecorded, RECORDED_LANES, type RecordedCheck } from './recorded'
 
@@ -161,7 +161,7 @@ export function CheckWorkbench({ initial }: { initial: RecordedCheck | null }) {
   return (
     <>
       {initial ? <RecordedWorkbench initial={initial} onInspect={setProof} /> : <InvalidLink />}
-      {proof && <ProofDrawer hash={proof} onClose={() => setProof(undefined)} />}
+      {proof && <ProofDrawer hash={proof} release={DEMO.release} onClose={() => setProof(undefined)} />}
     </>
   )
 }
@@ -222,7 +222,7 @@ function RecordedWorkbench({ initial, onInspect }: {
       ? `allowed:${description ? 'note' : 'plain'}`
       : `refused:${check.highlight}:${description ? 'note' : 'plain'}`
 
-  const liveFundLabel = `live Fund #${LIVE_PROGRAM.id} (v${LIVE_PROGRAM.release})`
+  const liveFundLabel = `live Fund #${LIVE_PROGRAM.id} on ${LIVE_PLACE}`
   const sharePath = spendingCheckURL(amount, lane, protect)
   const liveCheckPath = valid ? liveSpendingCheckURL(amount, lane) : undefined
   const trail = TRAILS[lane]
@@ -382,10 +382,10 @@ function RecordedWorkbench({ initial, onInspect }: {
 
       <p className="check-context">
         At block <strong>{formatAmount(DEMO.block)}</strong>, the sponsor had funded{' '}
-        <ProofLink hash={DEMO.fundingTx} onInspect={onInspect}>1,000,000 ugnot</ProofLink>.
+        <ProofLink release={DEMO.release} hash={DEMO.fundingTx} onInspect={onInspect}>1,000,000 ugnot</ProofLink>.
         Maintenance had reserved{' '}
-        <ProofLink hash={DEMO.maintenanceHoldTx} onInspect={onInspect}>600,000</ProofLink> and Reimbursements had reserved{' '}
-        <ProofLink hash={DEMO.reserveTx} onInspect={onInspect}>300,000</ProofLink>, leaving 100,000 ugnot free.
+        <ProofLink release={DEMO.release} hash={DEMO.maintenanceHoldTx} onInspect={onInspect}>600,000</ProofLink> and Reimbursements had reserved{' '}
+        <ProofLink release={DEMO.release} hash={DEMO.reserveTx} onInspect={onInspect}>300,000</ProofLink>, leaving 100,000 ugnot free.
       </p>
 
       <div className="check-lower">
@@ -402,7 +402,7 @@ function RecordedWorkbench({ initial, onInspect }: {
                   <li key={hash} className="check-hop" style={{ '--hop': index } as CSSProperties}>
                     <span className="check-hop-dot" aria-hidden><Icon name="receipt" size={15} /></span>
                     <div className="check-hop-body">
-                      <ProofLink hash={hash} onInspect={onInspect}>
+                      <ProofLink release={DEMO.release} hash={hash} onInspect={onInspect}>
                         {label} <Icon name="arrow" size={14} />
                       </ProofLink>
                       <p>{description}</p>
@@ -443,7 +443,7 @@ function RecordedWorkbench({ initial, onInspect }: {
             </SmoothHeight>
           </div>
           <p className="spend-note">
-            Recorded Fund #{DEMO.program} (v{DEMO.release}) at block {formatAmount(DEMO.block)} → {liveFundLabel} at the
+            Recorded Fund #{DEMO.program} on {releasePlace(DEMO.release)} at block {formatAmount(DEMO.block)} → {liveFundLabel} at the
             latest block. The live check applies its own reserve floor.
           </p>
           <Link className="quiet-link" href="/treasury/playground">

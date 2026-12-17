@@ -1,11 +1,11 @@
 'use client'
 
-// "Built on": the live fund and the Onyx packages behind it as frosted-glass cards on a cover-flow ring. The front card turns slowly to the
+// "Built on": the live fund and the packages behind it as frosted-glass cards on a cover-flow ring. The front card turns slowly to the
 // next one, tilts toward the pointer, and tints the light behind the glass. The ring deals itself in when the section
 // scrolls into view and sinks away when it leaves. Phones get a swipeable row of the same cards.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { BrandImage, Icon } from '@/components/ui'
-import { EXPLORER_URL, explorerPath, realms } from '@/lib/budget'
+import { explorerPath, networkOf, realms, releasePlace, versionOf } from '@/lib/budget'
 import { LIVE_PROGRAM } from './live-program'
 
 type StackCard = {
@@ -20,15 +20,16 @@ type StackCard = {
 
 const ADVANCE_MS = 3600
 const liveRealms = realms(LIVE_PROGRAM.release)
-const v6Realms = realms('6')
-const budgetPackageURL = `${EXPLORER_URL}/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4$source`
+const v6Realms = realms(LIVE_PROGRAM.release)
+const liveVersion = versionOf(LIVE_PROGRAM.release)
+const budgetPackageURL = `${networkOf(LIVE_PROGRAM.release).explorerUrl}/p/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/budget/v4$source`
 
 const CARDS: StackCard[] = [
   {
-    name: `Onyx Fund #${LIVE_PROGRAM.id}`,
+    name: `${networkOf(LIVE_PROGRAM.release).label} Fund #${LIVE_PROGRAM.id}`,
     kind: 'Live fund',
-    role: `Live v${LIVE_PROGRAM.release} ledger for the ${LIVE_PROGRAM.title}.`,
-    href: explorerPath(liveRealms.treasury, LIVE_PROGRAM.id),
+    role: `Live ledger on ${releasePlace(LIVE_PROGRAM.release)} for the ${LIVE_PROGRAM.title}.`,
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.treasury, LIVE_PROGRAM.id),
     tone: 'stack-obsidian',
     tint: '#3c5a4e',
     logo: (
@@ -41,46 +42,46 @@ const CARDS: StackCard[] = [
     ),
   },
   {
-    name: `Treasury v${LIVE_PROGRAM.release}`,
+    name: `Treasury v${liveVersion}`,
     kind: 'Realm',
     role: 'Holds the money, keeps each earmark apart, enforces the reserve floor and refunds donors pro rata.',
-    href: explorerPath(liveRealms.treasury),
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.treasury),
     tone: 'stack-emerald',
     tint: '#14a06c',
     logo: <BrandImage brand="earmarked" size={44} />,
   },
   {
-    name: `Maintenance v${LIVE_PROGRAM.release}`,
+    name: `Maintenance v${liveVersion}`,
     kind: 'Policy realm',
     role: 'A reviewer quorum, such as two of three, decides each milestone.',
-    href: explorerPath(liveRealms.maintenance),
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.maintenance),
     tone: 'stack-violet',
     tint: '#7444cc',
     logo: <span className="stack-icon-glyph stack-glyph-violet"><Icon name="layers" size={28} /></span>,
   },
   {
-    name: `Reimbursements v${LIVE_PROGRAM.release}`,
+    name: `Reimbursements v${liveVersion}`,
     kind: 'Policy realm',
     role: 'A submitter files infrastructure or ops reimbursements and a separate finance approver decides in full or in part.',
-    href: explorerPath(liveRealms.reimbursements),
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.reimbursements),
     tone: 'stack-amber',
     tint: '#ec9a2a',
     logo: <span className="stack-icon-glyph stack-glyph-amber"><Icon name="receipt" size={28} /></span>,
   },
   {
-    name: `Escalation v${LIVE_PROGRAM.release}`,
+    name: `Escalation v${liveVersion}`,
     kind: 'Policy realm',
     role: 'Larger requests need more approvers, and splitting a request to dodge a tier does not work.',
-    href: explorerPath(liveRealms.escalation),
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.escalation),
     tone: 'stack-slate',
     tint: '#5b6b78',
     logo: <span className="stack-icon-glyph stack-glyph-slate"><Icon name="checklist" size={28} /></span>,
   },
   {
-    name: `Optimistic v${LIVE_PROGRAM.release}`,
+    name: `Optimistic v${liveVersion}`,
     kind: 'Policy realm',
     role: 'Emergency and AI agent proposals pay out unless a guardian vetoes them in time.',
-    href: explorerPath(liveRealms.optimistic),
+    href: explorerPath(LIVE_PROGRAM.release, liveRealms.optimistic),
     tone: 'stack-teal',
     tint: '#1f9aa5',
     logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="flash" size={28} /></span>,
@@ -89,7 +90,7 @@ const CARDS: StackCard[] = [
     name: 'Open grants v6',
     kind: 'Policy realm · v6',
     role: 'Anyone on Gno.land applies for a micro-grant; a reviewer committee approves in full or in part, and nobody reviews their own application.',
-    href: explorerPath(v6Realms.openGrants),
+    href: explorerPath(LIVE_PROGRAM.release, v6Realms.openGrants),
     tone: 'stack-emerald',
     tint: '#14a06c',
     logo: <span className="stack-icon-glyph stack-glyph-emerald"><Icon name="globe" size={28} /></span>,
@@ -98,7 +99,7 @@ const CARDS: StackCard[] = [
     name: 'Stipends v6',
     kind: 'Policy realm · v6',
     role: 'Approvers agree to a recurring payment once; each installment then comes due on its own block and anyone can run it under the team’s caps.',
-    href: explorerPath(v6Realms.stipends),
+    href: explorerPath(LIVE_PROGRAM.release, v6Realms.stipends),
     tone: 'stack-violet',
     tint: '#8656dd',
     logo: <span className="stack-icon-glyph stack-glyph-violet"><Icon name="clock" size={28} /></span>,
@@ -107,7 +108,7 @@ const CARDS: StackCard[] = [
     name: 'Deposit addresses v6',
     kind: 'Funding realm · v6',
     role: 'Plain-transfer addresses minted per fund and earmark: send GNOT from any wallet or DAO realm and redeem leftovers pro rata at close.',
-    href: explorerPath(v6Realms.deposit),
+    href: explorerPath(LIVE_PROGRAM.release, v6Realms.deposit),
     tone: 'stack-teal',
     tint: '#1f9aa5',
     logo: <span className="stack-icon-glyph stack-glyph-teal"><Icon name="inbox" size={28} /></span>,
@@ -307,7 +308,7 @@ export function EcosystemFan() {
                     <strong>{card.name}</strong>
                     <small>{card.role}</small>
                     <span className="ecosystem-card-open">
-                      Open on Onyx <Icon name="external" size={15} />
+                      Open on {networkOf(LIVE_PROGRAM.release).short} <Icon name="external" size={15} />
                     </span>
                   </span>
                 </a>
@@ -353,8 +354,8 @@ export function EcosystemFan() {
       </div>
 
       <p className="ecosystem-footnote mono">
-        Built for the treasury rules in the draft Gno.land Constitution · Release {LIVE_PROGRAM.release} live on Onyx,
-        with v6 adding deposit addresses, open grants and stipends.{' '}
+        Built for the treasury rules in the draft Gno.land Constitution · Release {liveVersion} live on Gno.land mainnet,
+        rehearsed on the Onyx testnet, with v6 adding deposit addresses, open grants and stipends.{' '}
         <span>Every reservation, vote, and withdrawal is publicly auditable.</span>
       </p>
     </section>

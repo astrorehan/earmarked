@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
 import { BrandImage, Icon } from '@/components/ui'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
+import { LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL } from './live-program'
 
 const METEORS = [
   { left: '8%', delay: '0.2s', duration: '4.6s' },
@@ -100,7 +100,7 @@ export function FinalCta() {
 
             <h2 className="text-title">Open the live fund.</h2>
             <p>
-              See {LIVE_PROGRAM.teams} teams, their earmarks and the reserve floor on Onyx, no wallet needed.
+              See {LIVE_PROGRAM.teams} teams, their earmarks and the reserve floor on {LIVE_PLACE}, no wallet needed.
               Connect Adena to start a fund with your own teams, or connect an AI agent via MCP.
             </p>
             <Link href={LIVE_PROGRAM_URL} className="button button-large button-pill final-cta-button fx-shine fx-arrow">

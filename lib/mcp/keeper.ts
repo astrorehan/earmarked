@@ -20,7 +20,7 @@ export type KeeperTask = {
   call: PreparedCallData
 }
 
-const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release 6] [--broadcast] [--watch <seconds>]
+const USAGE = `Usage: npm run keeper -- --fund <id> [--fund <id> ...] [--release mainnet|1-6] [--broadcast] [--watch <seconds>]
 
 Without a key it prints sign links. With EARMARKED_AGENT_KEY and
 EARMARKED_AGENT_PASSWORD_FILE set it simulates each duty, and with
@@ -132,6 +132,7 @@ export async function runKeeperRound(
           args: task.call.args,
           ...(task.call.amount !== undefined && { amount: task.call.amount, denom: task.call.denom }),
           confirm: options.broadcast,
+          release: options.release,
         },
         signer,
       )

@@ -5,6 +5,7 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon, Status } from '@/components/ui'
 import {
+  TESTNET_RELEASE,
   formatBlocksDuration,
   formatGnot,
   isNonNegativeInt64,
@@ -47,6 +48,9 @@ import { QuorumStepper } from './quorum'
 import { EmptyState } from './states'
 import './story/story.css'
 
+// The sandbox runs no chain. Its clock keeps the testnet's block pace, as its scenarios were written for it.
+const SANDBOX_PACE = TESTNET_RELEASE
+
 const iconByLane = { maintenance: 'layers', reimbursements: 'receipt', optimistic: 'flash' } as const
 const candyByLane = { maintenance: 'violet', reimbursements: 'amber', optimistic: 'teal' } as const
 const evidenceField = { name: 'digest', label: 'Receipt fingerprint' }
@@ -81,7 +85,7 @@ function periodLabel(period: number) {
 function elapsedLabel(height: number) {
   const delta = height - SANDBOX_START
   if (delta <= 0) return 'Start of period'
-  return `${formatBlocksDuration(String(delta))} elapsed`
+  return `${formatBlocksDuration(String(delta), SANDBOX_PACE)} elapsed`
 }
 
 function ItemBadge({ item }: { item: SandboxItem }) {
@@ -272,7 +276,7 @@ export function Sandbox({ intro = true }: { intro?: boolean }) {
                       ? '2 of 3 approvals · self-approval blocked'
                       : key === 'reimbursements'
                         ? 'Expense requester files · finance approver decides'
-                        : `Guardian block during ${formatBlocksDuration(String(SANDBOX_CHALLENGE_BLOCKS))} review window · can use emergency reserve`}</small>
+                        : `Guardian block during ${formatBlocksDuration(String(SANDBOX_CHALLENGE_BLOCKS), SANDBOX_PACE)} review window · can use emergency reserve`}</small>
                   </span>
                 </div>
                 <div className="policy-usage">
@@ -521,7 +525,7 @@ function nextStep(item: SandboxItem, height: number): { roles: SandboxRole[]; ru
   if (item.challengeEnd !== undefined && height < item.challengeEnd) {
     return {
       roles: ['guardian', 'guardian2'],
-      rule: `A guardian can block this request during the review window (${formatBlocksDuration(String(item.challengeEnd - height))} left). After that anyone can finalize it.`,
+      rule: `A guardian can block this request during the review window (${formatBlocksDuration(String(item.challengeEnd - height), SANDBOX_PACE)} left). After that anyone can finalize it.`,
     }
   }
   return undefined
@@ -593,7 +597,7 @@ function SandboxItemActions({ item, height, busy, actor, onActor, onAction, noti
           <p className="muted">
             Payee: {STORY_CAST[item.recipient].name} ({SANDBOX_ROLES[item.recipient]}) ·{' '}
             {pending && !expired
-              ? `${formatBlocksDuration(String(item.deadline - height))} until deadline`
+              ? `${formatBlocksDuration(String(item.deadline - height), SANDBOX_PACE)} until deadline`
               : pending && expired
                 ? 'Past deadline'
                 : 'Resolved'}
@@ -612,7 +616,7 @@ function SandboxItemActions({ item, height, busy, actor, onActor, onAction, noti
         <p className="sandbox-challenge">
           <Icon name="clock" size={17} />
           {windowOpen
-            ? `Review window open · ${formatBlocksDuration(String(item.challengeEnd - height))} left`
+            ? `Review window open · ${formatBlocksDuration(String(item.challengeEnd - height), SANDBOX_PACE)} left`
             : 'Review window finished · ready to finalize'}
         </p>
       )}

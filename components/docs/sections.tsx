@@ -72,10 +72,10 @@ export function TryIt({ site = '' }: { site?: string }) {
       <div className="docs-try-glow" aria-hidden />
       <div className="docs-try-copy">
         <p className="docs-kicker">/ Try it</p>
-        <h2 className="docs-heading" id="try-title">Open a treasury on Onyx, or rehearse one first.</h2>
+        <h2 className="docs-heading" id="try-title">Open a treasury on Gno.land, or rehearse one first.</h2>
         <p>
-          Reading needs no wallet. Creating a program needs Adena on Onyx and test GNOT from the faucet. The sandbox runs
-          every workflow in your browser.
+          Reading needs no wallet. Creating a program needs Adena: real GNOT on mainnet, or free test GNOT from the faucet
+          on the Onyx testnet. The sandbox runs every workflow in your browser.
         </p>
       </div>
       <div className="docs-try-buttons">

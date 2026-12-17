@@ -1,5 +1,6 @@
 import { formatDecimalAmount, programAssetUnit } from './assets'
 import {
+  networkOf,
   type Cursor,
   type HistoryEvent,
   type HistoryTransaction,
@@ -33,7 +34,15 @@ export const EXPORT_COLUMNS = [
 export type ExportColumn = (typeof EXPORT_COLUMNS)[number]
 export type ExportRow = Record<ExportColumn, string>
 
-const blockTimeCache = new Map<number, string>()
+/** Block times per chain: both chains count blocks from 1, so a height alone does not name a block. */
+const blockTimeCaches = new Map<string, Map<number, string>>()
+
+function blockTimeCache(release: Release) {
+  const id = networkOf(release).id
+  let cache = blockTimeCaches.get(id)
+  if (!cache) blockTimeCaches.set(id, (cache = new Map()))
+  return cache
+}
 
 /**
  * Treasury item lifecycle events only emit `recipient` (not the signing policy actor),
@@ -129,7 +138,8 @@ export function serializeExportCsv(rows: readonly ExportRow[]): string {
 /** Looks up when each block was made, asking the index only for blocks this process has not seen. */
 export async function fetchBlockTimes(
   heights: Iterable<number>,
-  cache: Map<number, string> = blockTimeCache,
+  release: Release,
+  cache: Map<number, string> = blockTimeCache(release),
 ): Promise<Map<number, string>> {
   const wanted = [...new Set(heights)].filter((height) => Number.isInteger(height) && height > 0)
   const resolved = new Map<number, string>()
@@ -141,7 +151,7 @@ export async function fetchBlockTimes(
   const batches = Array.from({ length: Math.ceil(missing.length / BLOCK_TIMES_PER_READ) }, (_, i) =>
     missing.slice(i * BLOCK_TIMES_PER_READ, (i + 1) * BLOCK_TIMES_PER_READ))
   // A block time that cannot be read stays blank rather than failing the whole export.
-  for (const read of await Promise.allSettled(batches.map(readBlockTimes))) {
+  for (const read of await Promise.allSettled(batches.map((batch) => readBlockTimes(batch, release)))) {
     if (read.status === 'rejected') continue
     for (const [height, iso] of read.value) {
       resolved.set(height, iso)
@@ -203,7 +213,7 @@ export async function exportProgramHistory(
     cursor = page.next
   }
 
-  const blockTimes = await fetchBlockTimes(transactions.map((tx) => tx.height), options.cache)
+  const blockTimes = await fetchBlockTimes(transactions.map((tx) => tx.height), release, options.cache)
   const built = buildExportRows(program, transactions, blockTimes, maxRows)
   const isTruncated = truncated || built.truncated
   return {

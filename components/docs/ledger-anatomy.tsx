@@ -3,7 +3,7 @@
 // One ledger, taken apart: the live showcase fund as a single bar with numbered pins, and a key beside it. Pointing at
 // a key row (or tapping it) lights its part of the bar and its pin; pointing at a part of the bar lights its row.
 import { useState, type CSSProperties } from 'react'
-import { LIVE_PROGRAM } from '@/components/landing/live-program'
+import { LIVE_CHAIN, LIVE_LABEL, LIVE_PLACE, LIVE_PROGRAM } from '@/components/landing/live-program'
 import { formatAmount } from '@/lib/budget'
 import { RichText } from './rich-text'
 
@@ -77,7 +77,7 @@ export function LedgerAnatomy() {
         <p className="docs-kicker">/ One ledger</p>
         <h2 className="docs-heading" id="anatomy-title">Every ugnot sits in exactly one place.</h2>
         <p>
-          v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} on Onyx, as it stood at block {formatAmount(LIVE_PROGRAM.snapshotHeight)}. Point at a part to see
+          Fund #{LIVE_PROGRAM.id} on {LIVE_PLACE}, as it stood at block {formatAmount(LIVE_PROGRAM.snapshotHeight)}. Point at a part to see
           what moves money in and out of it.
         </p>
       </div>
@@ -89,7 +89,7 @@ export function LedgerAnatomy() {
               <div className="la-card-top">
                 <span>
                   <span className="la-card-title">{LIVE_PROGRAM.title}</span>
-                  <span className="la-card-sub mono">v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} · Onyx</span>
+                  <span className="la-card-sub mono">{LIVE_LABEL} Fund #{LIVE_PROGRAM.id} · {LIVE_CHAIN}</span>
                 </span>
                 <span className="la-pin" data-on={on('funded')} aria-hidden>1</span>
               </div>

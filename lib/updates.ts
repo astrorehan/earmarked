@@ -1,5 +1,9 @@
 import { explorerPath, realms, REPO_URL, transactionLink } from './budget'
 
+// Every update below the mainnet launch happened on the Onyx testnet.
+const onyxTx = (hash: string) => transactionLink(hash, '6')
+const onyxPath = (realm: string) => explorerPath('6', realm)
+
 export type UpdateLink = {
   label: string
   href: string
@@ -27,6 +31,31 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  * both `/updates` and `/updates/feed.xml` read directly from this list.
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
+  {
+    slug: 'mainnet-launch',
+    version: 'Release 6 · Mainnet',
+    title: 'Earmarked is live on Gno.land mainnet',
+    dateLabel: '17 December 2026',
+    updatedIso: '2026-12-17T03:00:00Z',
+    blocks: 'Gno.land mainnet blocks 2,324,333 to 2,339,034 · gnoland-1',
+    summary:
+      'Release 6 runs on Gno.land mainnet with real GNOT, and the app opens mainnet by default. The Onyx testnet stays one switch away.',
+    bullets: [
+      'The nine release 6 packages went live on mainnet on 16 December, at the same paths as on Onyx. Mainnet refused a parameter named cap in budget/v4, so it is now called limit; nothing else changed.',
+      'Five showcase funds hold real GNOT: the live fund with an AI agent team, open micro-grants, contributor stipends, a settled fund paid back pro rata, and a fund whose unspent share went back to the GovDAO treasury.',
+      'Every page, signature and receipt names its chain. The lobby switches between Mainnet and Testnet, and older links still open their Onyx funds.',
+    ],
+    links: [
+      { label: 'Live Fund #1', href: '/treasury?program=1&release=mainnet' },
+      { label: 'treasury/v6 on mainnet', href: explorerPath('mainnet', realms('mainnet').treasury), external: true },
+      {
+        label: 'GovDAO return tx',
+        href: transactionLink('4ab66347cd0296bf14a909502680eb3afe135ee3775d89ccd72110c3cdd52067', 'mainnet'),
+        external: true,
+      },
+      { label: 'Mainnet record', href: `${REPO_URL}/blob/main/docs/MAINNET.md`, external: true },
+    ],
+  },
   {
     slug: 'earmarked-logo',
     version: 'App update',
@@ -124,12 +153,12 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
       { label: 'Fund #7, set up in one signature', href: '/treasury?program=7&release=6' },
       {
         label: 'GovDAO return tx',
-        href: transactionLink('0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b'),
+        href: onyxTx('0a1ef93ae05a1b96efde574929d090a83d129ed3f850ab997793519ce60da83b'),
         external: true,
       },
       {
         label: 'One-signature setup tx',
-        href: transactionLink('e998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a'),
+        href: onyxTx('e998164ac4959784c3cc17738306c9d8b62216ea5fa986a2ddb106343c156d9a'),
         external: true,
       },
       { label: 'On-chain record', href: `${ONYX_RECORD_URL}#release-6--fund-6--contributor-stipends-stipendsv6`, external: true },
@@ -153,10 +182,10 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     links: [
       { label: 'Live Fund #3', href: '/treasury?program=3&release=6' },
       { label: 'Open micro-grants (Fund #4)', href: '/treasury?program=4&release=6' },
-      { label: 'treasury/v6 in gnoweb', href: explorerPath(realms('6').treasury), external: true },
+      { label: 'treasury/v6 in gnoweb', href: onyxPath(realms('6').treasury), external: true },
       {
         label: 'Deploy tx',
-        href: transactionLink('cdc8777567ef709804685ff906ff116e12ac0cb8dfafbecea7403bc3dc5c4153'),
+        href: onyxTx('cdc8777567ef709804685ff906ff116e12ac0cb8dfafbecea7403bc3dc5c4153'),
         external: true,
       },
       { label: 'On-chain record', href: `${ONYX_RECORD_URL}#release-6-earmarked--live-on-onyx`, external: true },
@@ -180,10 +209,10 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     links: [
       { label: 'Release 5 Fund #3', href: '/treasury?program=3&release=5' },
       { label: 'Connect your AI', href: '/ai' },
-      { label: 'treasury/v5 in gnoweb', href: explorerPath(realms('5').treasury), external: true },
+      { label: 'treasury/v5 in gnoweb', href: onyxPath(realms('5').treasury), external: true },
       {
         label: 'Deploy tx',
-        href: transactionLink('1c60b5a98c629527dc2cdbb3f4a4470bcca1928fa7ae182159b9b5f9ce152f35'),
+        href: onyxTx('1c60b5a98c629527dc2cdbb3f4a4470bcca1928fa7ae182159b9b5f9ce152f35'),
         external: true,
       },
       {
@@ -209,10 +238,10 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     ],
     links: [
       { label: 'Release 4 Fund #1', href: '/treasury?program=1&release=4' },
-      { label: 'treasury/v4 in gnoweb', href: explorerPath(realms('4').treasury), external: true },
+      { label: 'treasury/v4 in gnoweb', href: onyxPath(realms('4').treasury), external: true },
       {
         label: 'Deploy tx',
-        href: transactionLink('9a99f59f937cb7511e85b86f5caf369d7e560230955ff74cf4cd0ad3e8439b96'),
+        href: onyxTx('9a99f59f937cb7511e85b86f5caf369d7e560230955ff74cf4cd0ad3e8439b96'),
         external: true,
       },
       {
@@ -238,10 +267,10 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     ],
     links: [
       { label: 'Release 3 Fund #1', href: '/treasury?program=1&release=3' },
-      { label: 'treasury/v3 in gnoweb', href: explorerPath(realms('3').treasury), external: true },
+      { label: 'treasury/v3 in gnoweb', href: onyxPath(realms('3').treasury), external: true },
       {
         label: 'Deploy tx',
-        href: transactionLink('9615e25f2a31677d58bea2dd81d664a1736e977d362392829878b36f5c1074bf'),
+        href: onyxTx('9615e25f2a31677d58bea2dd81d664a1736e977d362392829878b36f5c1074bf'),
         external: true,
       },
       {
@@ -267,11 +296,11 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     ],
     links: [
       { label: 'Release 2 Fund #1', href: '/treasury?program=1&release=2' },
-      { label: 'treasury/v2 in gnoweb', href: explorerPath(realms('2').treasury), external: true },
-      { label: 'treasury/v1 in gnoweb', href: explorerPath(realms('1').treasury), external: true },
+      { label: 'treasury/v2 in gnoweb', href: onyxPath(realms('2').treasury), external: true },
+      { label: 'treasury/v1 in gnoweb', href: onyxPath(realms('1').treasury), external: true },
       {
         label: 'v1 deploy tx',
-        href: transactionLink('1777c492d426e752bc39d977d1fe3e2b598fc75f17cabe0c316f648545526176'),
+        href: onyxTx('1777c492d426e752bc39d977d1fe3e2b598fc75f17cabe0c316f648545526176'),
         external: true,
       },
       { label: 'On-chain record', href: `${ONYX_RECORD_URL}#v2-archive`, external: true },

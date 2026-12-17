@@ -1,8 +1,25 @@
-import { RPC_URL } from './budget'
+import type { Network } from './network'
 
-/** What the server reads. Set these to use your own node and index, or to run the app without Onyx. */
-export const NODE_URL = process.env.ONYX_RPC_URL || RPC_URL
-export const INDEXER_URL = process.env.ONYX_INDEXER_URL || 'https://indexer.onyx.testnets.gno.land/graphql/query'
+/**
+ * What the server reads on each chain. Set these to use your own node and index, or to run the app without a chain:
+ * ONYX_* for the testnet and MAINNET_* for Gno.land mainnet.
+ */
+const nodeOverrides: Record<Network['id'], string | undefined> = {
+  testnet: process.env.ONYX_RPC_URL,
+  mainnet: process.env.MAINNET_RPC_URL,
+}
+const indexerOverrides: Record<Network['id'], string | undefined> = {
+  testnet: process.env.ONYX_INDEXER_URL,
+  mainnet: process.env.MAINNET_INDEXER_URL,
+}
+
+export function nodeUrl(network: Network) {
+  return nodeOverrides[network.id] || network.rpcUrl
+}
+
+export function indexerUrl(network: Network) {
+  return indexerOverrides[network.id] || network.indexerUrl
+}
 
 export type NodeReply = { ok: boolean; status: number; body: unknown }
 
@@ -17,7 +34,7 @@ const RETRY_PAUSE_MS = 120
 const TOO_MANY_REQUESTS = 429
 
 /**
- * One JSON read from the public Onyx node or its index.
+ * One JSON read from a public Gno.land node or its index.
  *
  * Both sit behind a load balancer, and at times one backend stops answering or returns a 5xx while the others are
  * fine. A slow read is therefore asked again on another connection, a failed one is retried at once, and the first

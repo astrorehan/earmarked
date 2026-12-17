@@ -7,7 +7,7 @@ import './sign.css'
 export const metadata: Metadata = {
   title: 'Sign transaction',
   description:
-    'Inspect an unsigned Earmarked transaction prepared by your AI assistant and sign it with Adena on Onyx.',
+    'Inspect an unsigned Earmarked transaction prepared by your AI assistant and sign it with Adena on Gno.land.',
 }
 
 export const dynamic = 'force-static'

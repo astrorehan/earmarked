@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { CoinAmount, LedgerOverview } from '@/components/budget-card'
 import { Icon } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { explorerPath, hasEarmarks, policyApprovers, programPolicies, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
+import { chainName, explorerPath, hasEarmarks, policyApprovers, programPolicies, realms, type ProgramRoles, type Workspace } from '@/lib/budget'
 import { planTotals } from '@/lib/plan'
 import { programAttention } from '../attention'
 import { DonorReceiptPanel, EarmarksPanel } from '../earmarks'
@@ -159,8 +159,8 @@ export function OverviewPage() {
                   <Link href={href('/treasury/map')} className="quiet-link">
                     <MapIcon size={15} /> Open map
                   </Link>
-                  <a href={explorerPath(realms(workspace.program.release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
-                    View on Onyx <Icon name="external" size={15} />
+                  <a href={explorerPath(workspace.program.release, realms(workspace.program.release).treasury, workspace.program.id)} className="quiet-link" target="_blank" rel="noreferrer">
+                    View on {chainName(workspace.program.release)} <Icon name="external" size={15} />
                   </a>
                 </PanelHeading>
                 <LedgerOverview
@@ -237,7 +237,7 @@ export function OverviewPage() {
                 empty={
                   <EmptyState icon="layers" title={workspace.program.pruned ? 'Old request records were cleared.' : 'No requests yet.'}>
                     <p>{workspace.program.pruned
-                      ? 'The final ledger is kept on Onyx. Transactions still lists every payout.'
+                      ? `The final ledger is kept on ${chainName(workspace.program.release)}. Transactions still lists every payout.`
                       : 'Requests appear here once a team asks for money.'}</p>
                   </EmptyState>
                 }

@@ -7,6 +7,7 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { fundProgram, redeemStake, type Action } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
 import {
+  chainName,
   explorerPath,
   formatAmount,
   hasEarmarks,
@@ -349,11 +350,11 @@ export function DonorReceiptPanel({
           {hasOpenFunding(program.release) && (
             <a
               className="quiet-link"
-              href={explorerPath(realms(program.release).treasury, `${program.id}/donor/${donorAddress}`)}
+              href={explorerPath(program.release, realms(program.release).treasury, `${program.id}/donor/${donorAddress}`)}
               target="_blank"
               rel="noreferrer"
             >
-              Donor page on Onyx <Icon name="external" size={14} />
+              Donor page on {chainName(program.release)} <Icon name="external" size={14} />
             </a>
           )}
         </div>

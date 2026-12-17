@@ -2,12 +2,14 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, PolicyTile, type IconName } from '@/components/ui'
-import { formatAmount, formatGnot, SHOWCASES } from '@/lib/budget'
+import { formatAmount, formatGnot, releaseLabel, SHOWCASES } from '@/lib/budget'
 import { Ambient } from './ambient'
 import {
   AGENT_VETO_TX_URL,
   EARMARK_PROOF_URL,
+  LIVE_CHAIN,
   LIVE_FREE_BALANCE,
+  LIVE_LABEL,
   LIVE_PROGRAM,
   LIVE_SNAPSHOT_LABEL,
   MAINTENANCE_VOTE_TX_URL,
@@ -34,7 +36,7 @@ const POINTS: GuaranteePoint[] = [
     body: `A team spends money earmarked for it first, then the general fund down to the reserve floor. Money earmarked for another team is off-limits, so in live Fund #${LIVE_PROGRAM.id} Maintenance can reserve only ${formatGnot(LIVE_FREE_BALANCE)} of the ${formatGnot(LIVE_PROGRAM.balance.available)} that is free.`,
     visual: (
       <div className="trust-card-surface trust-ledger-card">
-        <p className="label-mono">Onyx Fund #{LIVE_PROGRAM.id} · Maintenance · {LIVE_SNAPSHOT_LABEL}</p>
+        <p className="label-mono">{LIVE_LABEL} Fund #{LIVE_PROGRAM.id} · Maintenance · {LIVE_SNAPSHOT_LABEL}</p>
         <dl className="trust-dl">
           <div>
             <dt>Earmarked for other teams</dt>
@@ -50,7 +52,7 @@ const POINTS: GuaranteePoint[] = [
           </div>
         </dl>
         <a className="trust-match-banner fx-external" href={EARMARK_PROOF_URL}>
-          See Onyx refuse a 0.30 GNOT (300,000 ugnot) request <Icon name="external" size={14} />
+          See {LIVE_CHAIN} refuse a 0.30 GNOT (300,000 ugnot) request <Icon name="external" size={14} />
         </a>
       </div>
     ),
@@ -102,7 +104,7 @@ const POINTS: GuaranteePoint[] = [
           <code>{LIVE_PROGRAM.milestone.commitment}</code>
         </div>
         <a className="trust-match-banner fx-external" href={MILESTONE_PROOF_URL}>
-          View the recorded commitment on Onyx <Icon name="external" size={14} />
+          View the recorded commitment on {LIVE_CHAIN} <Icon name="external" size={14} />
         </a>
       </div>
     ),
@@ -114,7 +116,7 @@ const POINTS: GuaranteePoint[] = [
     body: 'Each bucket keeps its own ledger. When a fund closes, every donor—including plain-transfer deposit addresses—redeems their share of what is left in the bucket they funded, pro rata.',
     visual: (
       <div className="trust-card-surface trust-ledger-card">
-        <p className="label-mono">Onyx Fund #{SHOWCASES.settled.program} · Settled · Redeem</p>
+        <p className="label-mono">{releaseLabel(SHOWCASES.settled.release)} Fund #{SHOWCASES.settled.program} · Settled · Redeem</p>
         <dl className="trust-dl">
           <div>
             <dt>Reimbursements donor</dt>

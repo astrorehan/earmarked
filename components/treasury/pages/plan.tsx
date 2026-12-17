@@ -9,6 +9,7 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { canTeamAcceptRequests, formatPlanInput, parsePlanAmount, planFundFit, submitItem, type Action } from '@/lib/actions'
 import { formatReadableAmount, programAssetUnit, readableUnit } from '@/lib/assets'
 import {
+  chainName,
   findPolicy, percentageOf, shortenAddress,
   type PolicyDetails, type Program, type Reservation, type Workspace,
 } from '@/lib/budget'
@@ -130,7 +131,7 @@ export function PlanPage() {
     <ProgramPage
       eyebrow="Plan"
       title="Spending plan"
-      description="Write down what each team expects to spend, like you would in a spreadsheet. Every line then follows its request on Onyx, from asked to paid."
+      description="Write down what each team expects to spend, like you would in a spreadsheet. Every line then follows its request on chain, from asked to paid."
       meta={<ProgramMeta />}
       loading="Reading the fund…"
       actions={
@@ -233,7 +234,7 @@ export function PlanPage() {
               <section className="dashboard-panel plan-unplanned" aria-labelledby="unplanned-title">
                 <PanelHeading id="unplanned-title" title="Asked for, but not in the plan" />
                 <p className="muted plan-lede">
-                  These requests are on Onyx, but no plan line has the same name as their memo. Add them so the plan tells the whole story.
+                  These requests are on {chainName(release)}, but no plan line has the same name as their memo. Add them so the plan tells the whole story.
                 </p>
                 <ul className="plan-unplanned-list">
                   {unplanned.map((item) => {
@@ -288,7 +289,7 @@ export function PlanPage() {
               </div>
               <div>
                 <Icon name="lock" size={18} />
-                <p><strong>Nothing here goes on chain.</strong> The plan stays in this browser. Share it as a link or a file; Onyx only sees the requests.</p>
+                <p><strong>Nothing here goes on chain.</strong> The plan stays in this browser. Share it as a link or a file; the chain only sees the requests.</p>
               </div>
             </aside>
 
@@ -367,7 +368,7 @@ function PlanSummary({ matches, workspace, unit, scope }: { matches: PlanMatch[]
   const waiting = totals.asked - totals.paid
   const tiles = [
     { key: 'planned', icon: 'table', label: 'Planned', value: totals.planned },
-    { key: 'asked', icon: 'handCoins', label: 'Asked on Onyx', value: totals.asked },
+    { key: 'asked', icon: 'handCoins', label: 'Asked on chain', value: totals.asked },
     { key: 'paid', icon: 'wallet', label: 'Paid out', value: totals.paid },
     { key: 'to-ask', icon: 'clock', label: 'Still to ask', value: totals.toAsk },
   ] as const

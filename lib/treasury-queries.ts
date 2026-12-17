@@ -38,6 +38,6 @@ export function inboxQuery(release: Release, address: string, program?: string) 
   return `view=inbox&release=${release}&address=${address}${program ? `&program=${program}` : ''}`
 }
 
-export function proofQuery(hash: string) {
-  return `view=proof&hash=${hash}`
+export function proofQuery(hash: string, release: Release) {
+  return `view=proof&hash=${hash}&release=${release}`
 }

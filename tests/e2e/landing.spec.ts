@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { FUND_7_URL, LIVE_PROGRAM, LIVE_PROGRAM_URL, liveCheckURL } from '../../components/landing/live-program'
+import { FUND_7_URL, LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL, liveCheckURL } from '../../components/landing/live-program'
 
 test('hero shows the live fund CTA, Connect your AI CTA, and live What-If cases without overflow on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -12,7 +12,8 @@ test('hero shows the live fund CTA, Connect your AI CTA, and live What-If cases 
   await expect(page.getByRole('link', { name: 'Connect your AI' }).first()).toHaveAttribute('href', '/ai')
 
   const whatIf = page.locator('#what-if')
-  await expect(whatIf).toContainText(`Live on Onyx · v${LIVE_PROGRAM.release} Fund #${LIVE_PROGRAM.id}`)
+  await expect(whatIf).toContainText(`Live on ${LIVE_PLACE} · Fund #${LIVE_PROGRAM.id}`)
+  await expect(whatIf).toContainText('Live on Gno.land mainnet')
   await whatIf.getByRole('button', { name: /AI agent asks 0\.08 GNOT/ }).click()
   await expect(whatIf.locator('.wi-scene.is-on .wi-open')).toHaveAttribute('href', liveCheckURL('agent', '80000'))
   await whatIf.getByRole('button', { name: /Reimbursements asks 0\.30 GNOT/ }).click()
@@ -20,7 +21,7 @@ test('hero shows the live fund CTA, Connect your AI CTA, and live What-If cases 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
-test('a side card in the Built on ring comes to the front when clicked, then opens on Onyx', async ({ page }) => {
+test('a side card in the Built on ring comes to the front when clicked, then opens on Gno.land mainnet', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   const section = page.locator('#built-on')
@@ -42,7 +43,7 @@ test('a side card in the Built on ring comes to the front when clicked, then ope
   await expect(front.locator('strong')).toHaveText('Budget v4')
   expect(before).not.toBe('Budget v4')
   await expect(page).toHaveURL(/localhost:\d+\/$/)
-  await expect(front.locator('.ecosystem-card')).toHaveAttribute('href', /^https:\/\/onyx\.testnets\.gno\.land\//)
+  await expect(front.locator('.ecosystem-card')).toHaveAttribute('href', /^https:\/\/gno\.land\/p\/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6\/earmarked\/budget\/v4\$source$/)
 
   // Keyboard focus turns the ring as well.
   await page.keyboard.press('Shift+Tab')
@@ -166,7 +167,7 @@ test('Who it is for section shows four use cases, deep-links into the setup wiza
   await expect(cards).toHaveCount(4)
 
   await expect(cards.nth(0).getByRole('heading', { level: 3, name: 'Running a hackathon?' })).toBeVisible()
-  await expect(cards.nth(0).getByRole('link', { name: /Fund #7 was set up from this template in one signature/ })).toHaveAttribute('href', FUND_7_URL)
+  await expect(cards.nth(0).getByRole('link', { name: /Testnet Fund #7 was set up from this template in one signature/ })).toHaveAttribute('href', FUND_7_URL)
   await expect(cards.nth(0).getByRole('link', { name: 'Start from the hackathon template' })).toHaveAttribute(
     'href',
     '/treasury?setup=hackathon-prize-pool',

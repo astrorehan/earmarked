@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { SpendAmountInput } from '@/components/spending-check'
 import { Icon } from '@/components/ui'
 import { formatReadableAmount, programAssetUnit } from '@/lib/assets'
-import { findPolicy, hasDynamicLanes, type Program, type SpendCheckResult } from '@/lib/budget'
+import { chainName, findPolicy, hasDynamicLanes, type Program, type SpendCheckResult } from '@/lib/budget'
 import { evaluatePolicySpend, parseSpendInput, PLAIN_SPEND_LIMITS } from '@/lib/spending'
 import { useTreasuryRead } from '../read'
 import { useTreasury } from '../workspace'
@@ -29,12 +29,12 @@ export function useMapSpend(program: Program, lane?: string) {
     ? evaluatePolicySpend(program, policy, BigInt(amount))
     : !loading && data?.amount === amount ? data : undefined
   const verdict = result ? (result.allowed ? 'allowed' as const : 'blocked' as const) : undefined
-  return { input, setInput, unit, lane, amount, result, verdict, error, onChain }
+  return { input, setInput, unit, lane, amount, result, verdict, error, onChain, chain: chainName(program.release) }
 }
 
 export function MapSpend({ check }: { check: NonNullable<ReturnType<typeof useMapSpend>> }) {
   const { href } = useTreasury()
-  const { input, setInput, unit, lane, amount, result, verdict, error, onChain } = check
+  const { input, setInput, unit, lane, amount, result, verdict, error, onChain, chain } = check
   return (
     <section className="tmap-spend" aria-label="Simulate a spend">
       <strong>Simulate a spend</strong>
@@ -43,10 +43,10 @@ export function MapSpend({ check }: { check: NonNullable<ReturnType<typeof useMa
         {!input ? 'Check the limits without signing.'
           : !amount ? 'Enter a valid positive amount.'
           : error ? `Check unavailable. ${error}`
-          : !result ? 'Checking on Onyx…'
+          : !result ? `Checking on ${chain}…`
           : (
             <>
-              <strong>{onChain ? 'Onyx' : 'Estimate'} · {result.allowed ? 'Fits' : 'Blocked'}</strong>{' '}
+              <strong>{onChain ? chain : 'Estimate'} · {result.allowed ? 'Fits' : 'Blocked'}</strong>{' '}
               {result.bindingConstraint && PLAIN_SPEND_LIMITS[result.bindingConstraint].error}{' '}
               Maximum: {formatReadableAmount(String(result.maxAllowed), unit)}.
             </>

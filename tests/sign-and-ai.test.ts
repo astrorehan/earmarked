@@ -322,7 +322,7 @@ test('parseSignLink and SignBatchWorkbench handle multi-message create-fund batc
       },
     ],
   }
-  const built = buildSetupCalls(plan, '7')
+  const built = buildSetupCalls(plan, '7', '6')
   const url = buildBatchSignUrl(built.calls)
   assert.ok(url)
   const record = Object.fromEntries(new URL(url).searchParams.entries())

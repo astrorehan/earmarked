@@ -5,7 +5,7 @@ import { type ReactNode } from 'react'
 import { BrandImage, Icon, PolicyTile, Status } from '@/components/ui'
 import { WorkspacePage } from '@/components/workspace/shell'
 import { createProgram } from '@/lib/actions'
-import { CURRENT_RELEASE, hasEarmarks, shortenAddress, STATUS_LABELS } from '@/lib/budget'
+import { TESTNET_RELEASE, releasePlace, hasOpenFunding, chainName, CURRENT_RELEASE, hasEarmarks, shortenAddress, STATUS_LABELS } from '@/lib/budget'
 import type { InboxItem } from '@/lib/inbox'
 import { itemQuery } from '@/lib/treasury-queries'
 import { programAttention, rolesOf } from '../attention'
@@ -102,14 +102,14 @@ export function ForMePage() {
           <div className="dashboard-panel dash-connect">
             <span className="dash-connect-mark"><BrandImage brand="adena" size={30} /></span>
             <div>
-              <h2>{account ? 'Switch your wallet to Onyx' : 'Connect a wallet to see your work'}</h2>
+              <h2>{account ? `Switch your wallet to ${chainName(release)}` : 'Connect a wallet to see your work'}</h2>
               <p className="muted">
-                Earmarked reads your roles from Onyx: treasurer, requester, approver, guardian or payee. Nothing is stored
+                Earmarked reads your roles from {chainName(release)}: treasurer, requester, approver, guardian or payee. Nothing is stored
                 anywhere else.
               </p>
             </div>
             <button type="button" className="button" aria-haspopup="dialog" onClick={openWallet}>
-              <BrandImage brand="adena" size={18} /> {account ? 'Switch to Onyx' : 'Connect Adena'}
+              <BrandImage brand="adena" size={18} /> {account ? `Switch to ${chainName(release)}` : 'Connect Adena'}
             </button>
           </div>
           <div className="dash-overview-grid">
@@ -132,7 +132,7 @@ export function ForMePage() {
                   <span className="candy-tile candy-violet"><Icon name="flash" /></span>
                   <span>
                     <Link className="quiet-link fx-arrow" href="/treasury/playground">Watch the demo, then try every role <Icon name="arrow" size={15} /></Link>
-                    <small>Ask, approve, block and collect in your browser. Nothing is sent to Onyx.</small>
+                    <small>Ask, approve, block and collect in your browser. Nothing is sent to the chain.</small>
                   </span>
                 </li>
                 <li>
@@ -153,13 +153,13 @@ export function ForMePage() {
   const needsYou = inbox.data?.needsYou ?? []
   const anyone = inbox.data?.anyone ?? []
   const walletFunds = inbox.data?.funds ?? []
-  // Onyx names this wallet in no current fund: offer creating one instead of stranger fund actions.
-  const firstFund = release === CURRENT_RELEASE && Boolean(inbox.data?.noFunds)
+  // The chain names this wallet in no current fund: offer creating one instead of stranger fund actions.
+  const firstFund = hasOpenFunding(release) && Boolean(inbox.data?.noFunds)
   return (
     <WorkspacePage
       eyebrow="For me"
       title="Waiting for you"
-      description={<>Signed in as <span className="mono">{shortenAddress(signer)}</span>. Checked across all of your funds on Onyx.</>}
+      description={<>Signed in as <span className="mono">{shortenAddress(signer)}</span>. Checked across all of your funds on {releasePlace(release)}.</>}
       actions={firstFund ? undefined : <ProgramActions />}
     >
       <div className="dash-stack">
@@ -169,7 +169,7 @@ export function ForMePage() {
             <div>
               <h2>You don&apos;t have a fund yet</h2>
               <p className="muted">
-                No fund on Onyx names this wallet. Create one and you become its treasurer, or ask a treasurer to add you
+                No fund on {chainName(release)} names this wallet. Create one and you become its treasurer, or ask a treasurer to add you
                 to a team. Until then you can look around {program?.title || `Fund #${id}`} as a guest.
               </p>
             </div>
@@ -190,7 +190,7 @@ export function ForMePage() {
               </button>
             </EmptyState>
           ) : !inbox.data ? (
-            <Skeleton label="Checking your funds on Onyx…" />
+            <Skeleton label={`Checking your funds on ${chainName(release)}…`} />
           ) : (
             <>
               <InboxItemList
@@ -232,7 +232,7 @@ export function ForMePage() {
           )}
         </section>
         <section className="dashboard-panel" aria-labelledby="programs-title">
-          <PanelHeading id="programs-title" title={release === CURRENT_RELEASE ? 'Your funds' : `Your version ${release} funds`}>
+          <PanelHeading id="programs-title" title={release === CURRENT_RELEASE || release === TESTNET_RELEASE ? 'Your funds' : `Your version ${release} funds`}>
             {walletFunds.length > 0 && <span className="dash-count">{walletFunds.length}</span>}
           </PanelHeading>
           {!inbox.data && !inbox.error ? (
@@ -275,11 +275,11 @@ export function ForMePage() {
                 ))}
               </ul>
               {inbox.data?.hasMoreFunds && (
-                <p className="dash-rule muted">Showing your most recent funds on Onyx.</p>
+                <p className="dash-rule muted">Showing your most recent funds on {chainName(release)}.</p>
               )}
             </>
           ) : (
-            <p className="muted">{release === CURRENT_RELEASE ? 'No fund names this wallet yet.' : `No version ${release} fund names this wallet.`}</p>
+            <p className="muted">{release === CURRENT_RELEASE || release === TESTNET_RELEASE ? 'No fund names this wallet yet.' : `No version ${release} fund names this wallet.`}</p>
           )}
         </section>
         <PersonalFeedPanel address={signer} release={release} onOpenGuide={openFollow} />

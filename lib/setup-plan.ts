@@ -18,13 +18,18 @@ import {
   parseGnotToUgnot,
   policyInfo,
   realms,
+  releasePlace,
   type LanePolicy,
+  type OpenRelease,
   type Program,
 } from './budget'
 import { blocksForDuration, DAY_SECONDS, FUND_PRESETS, type FundPreset } from './fund-presets'
 import { isAddress, type Call } from './wallet'
 
+/** The contract version the wizard builds for. Mainnet runs the same packages, at the same paths. */
 export const SETUP_RELEASE = '6' as const
+/** Where the wizard can open a fund: Gno.land mainnet (real GNOT) or the Onyx testnet (free test GNOT). */
+export type SetupRelease = Extract<OpenRelease, 'mainnet' | typeof SETUP_RELEASE>
 
 export type SetupTeamKind = 'maintenance' | 'reimbursements' | 'escalation' | 'optimistic' | 'open_grants' | 'stipends'
 
@@ -184,6 +189,7 @@ export function parseAddressList(input: string): string[] {
 /** Converts days into Onyx blocks using lib/fund-presets.ts blocksForDuration, preserving 0 when allowed. */
 export function daysToBlocks(
   days: number,
+  release: SetupRelease,
   options: { allowZero?: boolean; min?: string; max?: string } = {},
 ): string | null {
   if (!Number.isFinite(days)) return null
@@ -191,7 +197,7 @@ export function daysToBlocks(
   if (days < 0) return null
   const seconds = days * DAY_SECONDS
   if (!Number.isFinite(seconds) || seconds <= 0) return null
-  return blocksForDuration(seconds, {
+  return blocksForDuration(seconds, release, {
     min: options.min ?? '1',
     max: options.max ?? MAX_SCHEDULE_BLOCKS,
   })
@@ -602,7 +608,7 @@ function cleanReviewers(reviewers: readonly string[]): string[] {
  * batch cannot fail on chain for a predictable validation reason.
  * Returns field-keyed inline errors split into basics vs teams for wizard step gating.
  */
-export function validateSetupPlan(plan: SetupPlan): SetupValidationResult {
+export function validateSetupPlan(plan: SetupPlan, release: SetupRelease): SetupValidationResult {
   const basicsErrors: SetupValidationErrors = {}
   const teamsErrors: SetupValidationErrors = {}
 
@@ -629,22 +635,22 @@ export function validateSetupPlan(plan: SetupPlan): SetupValidationResult {
       : `Enter a non-negative whole number in ${unitLabel}.`
   }
 
-  const periodBlocks = daysToBlocks(plan.periodDays)
+  const periodBlocks = daysToBlocks(plan.periodDays, release)
   if (!periodBlocks) {
     basicsErrors.periodDays = 'Enter a budget period longer than 0 days.'
   }
 
-  const issueBlocks = daysToBlocks(plan.issueDays)
+  const issueBlocks = daysToBlocks(plan.issueDays, release)
   if (!issueBlocks) {
     basicsErrors.issueDays = 'Enter how long the fund takes requests (more than 0 days).'
   }
 
-  const maxHoldBlocks = daysToBlocks(plan.maxHoldDays)
+  const maxHoldBlocks = daysToBlocks(plan.maxHoldDays, release)
   if (!maxHoldBlocks) {
     basicsErrors.maxHoldDays = 'Enter a longest review window greater than 0 days.'
   }
 
-  const govDelayBlocks = daysToBlocks(plan.govDelayDays, { allowZero: true })
+  const govDelayBlocks = daysToBlocks(plan.govDelayDays, release, { allowZero: true })
   if (govDelayBlocks === null) {
     basicsErrors.govDelayDays = 'Enter a safety delay of 0 or more days.'
   }
@@ -803,7 +809,7 @@ export function validateSetupPlan(plan: SetupPlan): SetupValidationResult {
           teamsErrors[`${prefix}.guardian2`] = 'Use a different address for each guardian.'
         }
 
-        const challengeBlocks = daysToBlocks(team.challengeDays, { min: '2' })
+        const challengeBlocks = daysToBlocks(team.challengeDays, release, { min: '2' })
         if (fundMaxHold > 0n && fundMaxHold < 4n) {
           teamsErrors[`${prefix}.challengeDays`] = 'Guardian-checked teams need a fund review window of at least 4 blocks.'
         } else if (!challengeBlocks) {
@@ -829,7 +835,7 @@ export function validateSetupPlan(plan: SetupPlan): SetupValidationResult {
         if (!Number.isInteger(team.maxOpen) || team.maxOpen < 1 || team.maxOpen > 50) {
           teamsErrors[`${prefix}.maxOpen`] = 'Maximum open applications must be between 1 and 50.'
         }
-        const laneMaxHold = daysToBlocks(team.maxHoldDays)
+        const laneMaxHold = daysToBlocks(team.maxHoldDays, release)
         if (!laneMaxHold) {
           teamsErrors[`${prefix}.maxHoldDays`] = 'Enter a review window greater than 0 days.'
         } else if (fundMaxHold > 0n && BigInt(laneMaxHold) > fundMaxHold) {
@@ -919,12 +925,12 @@ export type BuiltSetupPlan = {
  * Delegates every call through lib/actions.ts builders so field validation and argument order
  * stay locked to the app's canonical contract adapters.
  */
-export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): BuiltSetupPlan {
+export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string, release: SetupRelease): BuiltSetupPlan {
   if (!isPositiveInt64(predictedProgramId)) {
     throw new Error('Predicted fund ID must be a positive integer.')
   }
 
-  const validation = validateSetupPlan(plan)
+  const validation = validateSetupPlan(plan, release)
   if (!validation.valid) {
     const firstError = Object.values(validation.errors)[0]
     throw new Error(firstError || 'Fix the highlighted setup fields before continuing.')
@@ -933,15 +939,15 @@ export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): Bu
   const title = plan.title.trim()
   const asset = plan.asset.trim() || 'ugnot'
   const reserveFloor = parseSetupAmount(plan.reserveFloor, asset, true)!
-  const periodBlocks = daysToBlocks(plan.periodDays)!
-  const issueBlocks = daysToBlocks(plan.issueDays)!
-  const maxHoldBlocks = daysToBlocks(plan.maxHoldDays)!
-  const govDelayBlocks = daysToBlocks(plan.govDelayDays, { allowZero: true })!
+  const periodBlocks = daysToBlocks(plan.periodDays, release)!
+  const issueBlocks = daysToBlocks(plan.issueDays, release)!
+  const maxHoldBlocks = daysToBlocks(plan.maxHoldDays, release)!
+  const govDelayBlocks = daysToBlocks(plan.govDelayDays, release, { allowZero: true })!
   const initialDeposit = (plan.initialDeposit ?? '').trim()
     ? parseSetupAmount(plan.initialDeposit!, asset, true)!
     : '0'
 
-  const createCall = runAction(createProgram(SETUP_RELEASE), {
+  const createCall = runAction(createProgram(release), {
     title,
     asset,
     reserveFloor,
@@ -955,7 +961,7 @@ export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): Bu
   const policiesList: LanePolicy[] = []
   const makeDraftProgram = (policies: LanePolicy[]): Program => ({
     id: predictedProgramId,
-    release: SETUP_RELEASE,
+    release,
     title,
     sponsor: '',
     status: 'draft',
@@ -977,7 +983,7 @@ export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): Bu
   const addPolicyCalls: Call[] = []
   const configureCalls: Call[] = []
   const summaryLines: string[] = [
-    `Create “${title}” (Fund #${predictedProgramId}) with ${formatReadableAmount(reserveFloor, asset)} reserve floor, ${plan.periodDays}-day budget periods, taking requests for ${plan.issueDays} days.`,
+    `Create “${title}” (Fund #${predictedProgramId}) on ${releasePlace(release)} with ${formatReadableAmount(reserveFloor, asset)} reserve floor, ${plan.periodDays}-day budget periods, taking requests for ${plan.issueDays} days.`,
   ]
 
   for (const team of plan.teams) {
@@ -1053,7 +1059,7 @@ export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): Bu
         break
       }
       case 'optimistic': {
-        const challengeBlocks = daysToBlocks(team.challengeDays, { min: '2', max: (BigInt(maxHoldBlocks) - 2n).toString() })!
+        const challengeBlocks = daysToBlocks(team.challengeDays, release, { min: '2', max: (BigInt(maxHoldBlocks) - 2n).toString() })!
         configCall = runAction(configurePolicy(lane, draftWithPolicy, 'optimistic'), {
           proposer: team.proposer.trim(),
           guardian1: team.guardian1.trim(),
@@ -1067,7 +1073,7 @@ export function buildSetupCalls(plan: SetupPlan, predictedProgramId: string): Bu
       }
       case 'open_grants': {
         const reviewers = cleanReviewers(team.reviewers)
-        const laneMaxHold = daysToBlocks(team.maxHoldDays, { min: '1', max: maxHoldBlocks })!
+        const laneMaxHold = daysToBlocks(team.maxHoldDays, release, { min: '1', max: maxHoldBlocks })!
         configCall = runAction(configurePolicy(lane, draftWithPolicy, 'open_grants'), {
           reviewers: reviewers.join(','),
           quorum: String(team.quorum),

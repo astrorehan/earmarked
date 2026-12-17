@@ -1,6 +1,6 @@
 'use client'
 
-// "What if a request doesn't fit?": five requests against the live Onyx showcase fund on one stage. Pick a case:
+// "What if a request doesn't fit?": five requests against the live showcase fund on one stage. Pick a case:
 // the request lands on the water as a notice, Earmarked answers with the rule the treasury enforces, and the card
 // shows the on-chain limits it was checked against. Every case shares one grid cell, so the stage keeps its height.
 import Link from 'next/link'
@@ -10,7 +10,7 @@ import { Icon, PolicyTile } from '@/components/ui'
 import { formatAmount, formatGnot, policyInfo, type SpendConstraint } from '@/lib/budget'
 import { SPEND_LIMITS } from '@/lib/spending'
 import { Ambient } from './ambient'
-import { LIVE_FREE_BALANCE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SPENDING_CHECK_URL, liveCheckURL } from './live-program'
+import { LIVE_CHAIN, LIVE_FREE_BALANCE, LIVE_PLACE, LIVE_PROGRAM, LIVE_PROGRAM_URL, LIVE_SPENDING_CHECK_URL, liveCheckURL } from './live-program'
 
 const ADVANCE_MS = 5600
 
@@ -190,12 +190,12 @@ export function WhatIfSection() {
       <Ambient place="what-if" />
       <div className="wi-head">
         <p className="label-mono">
-          / Live on Onyx · v{LIVE_PROGRAM.release} Fund #{LIVE_PROGRAM.id} · snapshot block {formatAmount(LIVE_PROGRAM.snapshotHeight)}
+          / Live on {LIVE_PLACE} · Fund #{LIVE_PROGRAM.id} · snapshot block {formatAmount(LIVE_PROGRAM.snapshotHeight)}
         </p>
         <h2 id="what-if-title" className="text-title">What if a request doesn’t fit?</h2>
         <p className="wi-sub">
           Every hold is checked on-chain against earmarks, the reserve floor, the team’s item cap and its period
-          budget. Pick a request from {LIVE_PROGRAM.title} to see what Onyx enforces before anything moves.
+          budget. Pick a request from {LIVE_PROGRAM.title} to see what {LIVE_CHAIN} enforces before anything moves.
         </p>
       </div>
 
@@ -302,7 +302,7 @@ export function WhatIfSection() {
                       rel="noreferrer"
                       tabIndex={on ? undefined : -1}
                     >
-                      Verify on Onyx <Icon name="external" size={14} />
+                      Verify on {LIVE_CHAIN} <Icon name="external" size={14} />
                     </a>
                   </div>
                 </div>

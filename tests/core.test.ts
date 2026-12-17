@@ -11,15 +11,19 @@ import {
   updateReserveFloor, vetoProposal, V3_POLICY_PRESETS, type Action,
 } from '../lib/actions'
 import {
-  blocksForSeconds, CHAIN_ID, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
-  MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, RPC_URL, STATUS_LABELS, transactionLink,
+  blocksForSeconds, CURRENT_RELEASE, DEMO, formatBlocksDuration, isPolicyLane, isPolicyRealmPath, isRealmPath,
+  MAX_POLICIES, parseGnotToUgnot, programURL, realms, RELEASES, STATUS_LABELS, transactionLink,
   V3_DEMO, type Program, type Reservation, type SpendCheckResult,
 } from '../lib/budget'
+import { NETWORKS } from '../lib/network'
 import { evidenceCommitment, generateNonce, proofDigest } from '../lib/evidence'
 import { needsConfirmation, reconcileReceipt, restoreReceipts } from '../lib/receipts'
 import { historyActor } from '../lib/onyx-indexer'
 import { onChainSpendView } from '../lib/spending'
 import { gnokeyCommand, signBatch, signCall, type Call, type Receipt } from '../lib/wallet'
+
+/** The fixtures below are Onyx releases 1-5, so the wallet and commands answer on the Onyx testnet. */
+const { chainId: CHAIN_ID, rpcUrl: RPC_URL } = NETWORKS.testnet
 
 test('proof digest uses nonce bytes and commitment binds the original program, lane and item', async () => {
   const nonce = generateNonce()
@@ -152,11 +156,12 @@ function prepare(action: Action, values: Record<string, string> = {}) {
 }
 
 test('treasury releases keep explicit archive links and the settled showcase uses v2', () => {
-  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6'])
+  assert.deepEqual(RELEASES, ['1', '2', '3', '4', '5', '6', 'mainnet'])
   const configured = process.env.NEXT_PUBLIC_SHARED_BUDGET_RELEASE
-  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? '6')
+  assert.equal(CURRENT_RELEASE, RELEASES.find((release) => release === configured) ?? 'mainnet')
   assert.equal(DEMO.release, '2')
   assert.equal(DEMO.program, '1')
+  assert.equal(programURL('mainnet', '1'), '/treasury?program=1&release=mainnet')
   assert.equal(programURL('1', '1'), '/treasury?program=1&release=1')
   assert.equal(programURL('2', '1'), '/treasury?program=1&release=2')
   assert.equal(programURL('3', '1'), '/treasury?program=1&release=3')
@@ -192,21 +197,30 @@ test('v3 demo links point to the verified Program 1 and Program 2 receipts', () 
   ]
   for (const [index, hash] of Object.values(receipts).entries()) {
     assert.match(hash, /^[a-f0-9]{64}$/)
-    assert.ok(docs.includes(`[${blocks[index]}](${transactionLink(hash)})`))
+    assert.ok(docs.includes(`[${blocks[index]}](${transactionLink(hash, DEMO.release)})`))
   }
   assert.equal(new Set(Object.values(receipts)).size, 10)
 })
 
 test('block durations use the Onyx estimate and switch to readable units', () => {
-  assert.equal(formatBlocksDuration('0'), '~0 sec')
-  assert.equal(formatBlocksDuration('10'), '~37 sec')
-  assert.equal(formatBlocksDuration('24'), '~1 min')
-  assert.equal(formatBlocksDuration('300'), '~19 min')
-  assert.equal(formatBlocksDuration('3000'), '~3.1 hours')
-  assert.equal(formatBlocksDuration('300000'), '~12.8 days')
-  assert.equal(formatBlocksDuration(''), '')
-  assert.equal(blocksForSeconds(86_400), '23352')
-  assert.equal(blocksForSeconds(1), '1')
+  assert.equal(formatBlocksDuration('0', '6'), '~0 sec')
+  assert.equal(formatBlocksDuration('10', '6'), '~37 sec')
+  assert.equal(formatBlocksDuration('24', '6'), '~1 min')
+  assert.equal(formatBlocksDuration('300', '6'), '~19 min')
+  assert.equal(formatBlocksDuration('3000', '6'), '~3.1 hours')
+  assert.equal(formatBlocksDuration('300000', '6'), '~12.8 days')
+  assert.equal(formatBlocksDuration('', '6'), '')
+  assert.equal(blocksForSeconds(86_400, '6'), '23352')
+  assert.equal(blocksForSeconds(1, '6'), '1')
+})
+
+test('block durations on mainnet use the slower Gno.land pace', () => {
+  assert.equal(formatBlocksDuration('10', 'mainnet'), '~39 sec')
+  assert.equal(formatBlocksDuration('300', 'mainnet'), '~20 min')
+  assert.equal(formatBlocksDuration('300000', 'mainnet'), '~13.6 days')
+  assert.equal(blocksForSeconds(86_400, 'mainnet'), '22041')
+  assert.equal(blocksForSeconds(1, 'mainnet'), '1')
+  assert.notEqual(blocksForSeconds(86_400, 'mainnet'), blocksForSeconds(86_400, '6'))
 })
 
 test('GNOT inputs convert to ugnot exactly and reject malformed decimal amounts', () => {
@@ -439,12 +453,13 @@ test('the expense storage estimate is available before signing on the measured O
   const markup = renderToStaticMarkup(createElement(ActionDialog, {
     action: expense,
     account: { address: clerk, chainId: CHAIN_ID },
+    release: measuredProgram.release,
     onComplete: () => {},
     onClose: () => {},
   }))
   assert.match(markup, /0\.6–0\.8 GNOT/)
   assert.match(markup, /0\.5758 GNOT/)
-  assert.ok(markup.includes(transactionLink(estimate.sampleTx)))
+  assert.ok(markup.includes(transactionLink(estimate.sampleTx, measuredProgram.release)))
   assert.ok(markup.indexOf('0.5758 GNOT') < markup.indexOf('Review in Adena'))
 })
 

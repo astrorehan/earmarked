@@ -4,9 +4,12 @@ import {
   formatAmount,
   hasEarmarks,
   knownPolicyKind,
+  networkOf,
   policyInfo,
   programURL,
-  SECONDS_PER_BLOCK,
+  releaseLabel,
+  releasePlace,
+  secondsPerBlock,
   shortenAddress,
   SITE_URL,
   type Cursor,
@@ -25,7 +28,7 @@ import {
   type FundNextActionsResult,
   type NextActionEntry,
 } from './mcp/authority'
-import { NODE_URL, readNode } from './node-read'
+import { nodeUrl, readNode } from './node-read'
 import { getWorkspace, OnyxError } from './onyx'
 import { getHistory, getWalletPrograms } from './onyx-indexer'
 import { PROJECT_UPDATES } from './updates'
@@ -132,10 +135,10 @@ export function badRequestResponse(message: string): Response {
   })
 }
 
-/** Reads the latest Onyx block height and block timestamp from RPC /status. */
-export async function fetchChainClock(): Promise<ChainClock | null> {
+/** Reads the latest block height and block timestamp of the release's chain from RPC /status. */
+export async function fetchChainClock(release: Release): Promise<ChainClock | null> {
   try {
-    const response = await readNode(new URL('/status', NODE_URL), {}, { timeoutMs: 5_000 })
+    const response = await readNode(new URL('/status', nodeUrl(networkOf(release))), {}, { timeoutMs: 5_000 })
     if (!response.ok) return null
     const body = response.body as { result?: { sync_info?: { latest_block_height?: string; latest_block_time?: string } } }
     const sync = body?.result?.sync_info
@@ -148,9 +151,10 @@ export async function fetchChainClock(): Promise<ChainClock | null> {
   }
 }
 
-/** Converts a chain block height to an ISO 8601 timestamp anchored to Onyx block time. */
+/** Converts a block height to an ISO 8601 timestamp, anchored to the clock of the release's chain at its pace. */
 export function blockHeightToIso(
   blockHeight: number,
+  release: Release,
   clock: ChainClock | null,
   fallbackHeight?: number,
   fallbackNowMs = Date.now(),
@@ -158,7 +162,7 @@ export function blockHeightToIso(
   const anchorHeight = clock ? clock.height : (fallbackHeight && fallbackHeight > 0 ? fallbackHeight : blockHeight)
   const anchorTimeMs = clock ? clock.timeMs : fallbackNowMs
   const deltaBlocks = anchorHeight - blockHeight
-  const estimatedMs = anchorTimeMs - Math.round(deltaBlocks * SECONDS_PER_BLOCK * 1000)
+  const estimatedMs = anchorTimeMs - Math.round(deltaBlocks * secondsPerBlock(release) * 1000)
   return new Date(estimatedMs).toISOString()
 }
 
@@ -345,7 +349,7 @@ export function buildFundFeedEntries(
 ): AtomEntry[] {
   const entries: AtomEntry[] = []
   for (const tx of transactions) {
-    const updated = blockHeightToIso(tx.height, clock, fallbackHeight, nowMs)
+    const updated = blockHeightToIso(tx.height, program.release, clock, fallbackHeight, nowMs)
     for (let eventIndex = 0; eventIndex < tx.events.length; eventIndex++) {
       if (entries.length >= limit) return entries
       const event = tx.events[eventIndex]
@@ -368,10 +372,11 @@ function degradedEntry(
   link: string,
   updated: string,
   detail: string,
+  release: Release,
 ): AtomEntry {
   return {
     id,
-    title: 'Onyx or the transaction index is temporarily unavailable',
+    title: `${networkOf(release).short} or the transaction index is temporarily unavailable`,
     link,
     updated,
     summary: detail,
@@ -379,7 +384,7 @@ function degradedEntry(
   }
 }
 
-/** Loads fund activity from Onyx and returns an Atom 1.0 feed, degrading cleanly on outages. */
+/** Loads fund activity from the fund's chain and returns an Atom 1.0 feed, degrading cleanly on outages. */
 export async function buildFundFeed(
   programId: string,
   release: Release,
@@ -400,7 +405,7 @@ export async function buildFundFeed(
   try {
     const [workspace, fetchedClock] = await Promise.all([
       getWorkspace(release, programId),
-      fetchChainClock(),
+      fetchChainClock(release),
     ])
     program = workspace.program
     workspaceHeight = Number(workspace.height || '0')
@@ -414,11 +419,11 @@ export async function buildFundFeed(
     const reason =
       error instanceof OnyxError
         ? error.message
-        : 'Could not reach Onyx right now.'
+        : `Could not reach ${networkOf(release).short} right now.`
     return {
       id: feedId,
-      title: `Earmarked · Fund #${programId} (v${release})`,
-      subtitle: 'On-chain treasury activity on Gno.land Onyx testnet.',
+      title: `Earmarked · Fund #${programId} (${releaseLabel(release)})`,
+      subtitle: `On-chain treasury activity on ${releasePlace(release)}.`,
       selfUrl,
       alternateUrl,
       updated: nowIso,
@@ -427,7 +432,8 @@ export async function buildFundFeed(
           `tag:earmarked.space,2026:status:fund:${release}:${programId}:unavailable`,
           alternateUrl,
           nowIso,
-          `${reason} Feed readers will pick up Fund #${programId} events again automatically once Onyx responds.`,
+          `${reason} Feed readers will pick up Fund #${programId} events again automatically once ${networkOf(release).short} responds.`,
+          release,
         ),
       ],
     }
@@ -469,7 +475,7 @@ export async function buildFundFeed(
     return {
       id: feedId,
       title: `${fundName} · Activity · Earmarked`,
-      subtitle: `Recent on-chain activity for Fund #${program.id} (release ${release}) on Onyx.`,
+      subtitle: `Recent on-chain activity for Fund #${program.id} on ${releasePlace(release)}.`,
       selfUrl,
       alternateUrl,
       updated,
@@ -479,12 +485,12 @@ export async function buildFundFeed(
     const reason =
       error instanceof OnyxError
         ? error.message
-        : 'The Onyx transaction index is temporarily unavailable.'
+        : `The ${networkOf(release).short} transaction index is temporarily unavailable.`
     const updated = clock ? new Date(clock.timeMs).toISOString() : nowIso
     return {
       id: feedId,
       title: `${fundName} · Activity · Earmarked`,
-      subtitle: `Recent on-chain activity for Fund #${program.id} (release ${release}) on Onyx.`,
+      subtitle: `Recent on-chain activity for Fund #${program.id} on ${releasePlace(release)}.`,
       selfUrl,
       alternateUrl,
       updated,
@@ -494,6 +500,7 @@ export async function buildFundFeed(
           alternateUrl,
           updated,
           `${reason} Fund #${program.id} is live on chain, and events will appear here automatically once the transaction index recovers.`,
+          release,
         ),
       ],
     }
@@ -606,7 +613,7 @@ export function buildAddressFeedEntriesForFund(
     const dueBlock = action.timing.dueAtBlock ? Number(action.timing.dueAtBlock) : 0
     const updated =
       dueBlock > 0 && currentHeight > 0
-        ? blockHeightToIso(dueBlock, clock, currentHeight, nowMs)
+        ? blockHeightToIso(dueBlock, release, clock, currentHeight, nowMs)
         : defaultUpdated
 
     const item =
@@ -678,8 +685,8 @@ export async function buildAddressFeed(
     ? `Needs ${shortAddr} · Fund #${programId} · Earmarked`
     : `Needs ${shortAddr} · Earmarked`
   const subtitle = programId
-    ? `Reviews, claims, grant decisions, refunds and due duties for ${address} in Fund #${programId} (release ${release}).`
-    : `Reviews, claims, grant decisions, refunds and due duties for ${address} across release ${release} funds.`
+    ? `Reviews, claims, grant decisions, refunds and due duties for ${address} in Fund #${programId} (${releasePlace(release)}).`
+    : `Reviews, claims, grant decisions, refunds and due duties for ${address} across ${releasePlace(release)} funds.`
 
   let fundIds: string[]
   let clock: ChainClock | null = null
@@ -687,11 +694,11 @@ export async function buildAddressFeed(
   try {
     if (programId) {
       fundIds = [programId]
-      clock = await fetchChainClock()
+      clock = await fetchChainClock(release)
     } else {
       const [walletPrograms, fetchedClock] = await Promise.all([
         getWalletPrograms(release, address),
-        fetchChainClock(),
+        fetchChainClock(release),
       ])
       fundIds = walletPrograms.ids.slice(0, MAX_ADDRESS_FEED_FUNDS)
       clock = fetchedClock
@@ -700,7 +707,7 @@ export async function buildAddressFeed(
     const reason =
       error instanceof OnyxError
         ? error.message
-        : 'Could not reach Onyx or the transaction index right now.'
+        : `Could not reach ${networkOf(release).short} or the transaction index right now.`
     return {
       id: feedId,
       title,
@@ -713,7 +720,8 @@ export async function buildAddressFeed(
           `tag:earmarked.space,2026:status:address:${release}:${programId ?? 'all'}:${address}:unavailable`,
           alternateUrl,
           nowIso,
-          `${reason} Your feed will resume automatically once Onyx responds.`,
+          `${reason} Your feed will resume automatically once ${networkOf(release).short} responds.`,
+          release,
         ),
       ],
     }
@@ -761,7 +769,7 @@ export async function buildAddressFeed(
     const reason =
       firstError instanceof OnyxError
         ? firstError.message
-        : 'Onyx is temporarily unavailable.'
+        : `${networkOf(release).short} is temporarily unavailable.`
     const updated = clock ? new Date(clock.timeMs).toISOString() : nowIso
     return {
       id: feedId,
@@ -775,7 +783,8 @@ export async function buildAddressFeed(
           `tag:earmarked.space,2026:status:address:${release}:${programId ?? 'all'}:${address}:unavailable`,
           alternateUrl,
           updated,
-          `${reason} Your feed will resume automatically once Onyx responds.`,
+          `${reason} Your feed will resume automatically once ${networkOf(release).short} responds.`,
+          release,
         ),
       ],
     }
@@ -803,7 +812,7 @@ export function buildUpdatesFeed(baseUrl = SITE_URL): AtomFeed {
   return {
     id: 'tag:earmarked.space,2026:feed:updates',
     title: 'Earmarked · Project updates',
-    subtitle: 'Release notes and on-chain milestones for Earmarked on Gno.land Onyx testnet.',
+    subtitle: 'Release notes and on-chain milestones for Earmarked on Gno.land mainnet and the Onyx testnet.',
     selfUrl: updatesFeedUrl(root),
     alternateUrl: `${root}/updates`,
     updated: PROJECT_UPDATES[0]?.updatedIso ?? '2026-12-07T18:00:00Z',

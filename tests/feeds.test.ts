@@ -9,7 +9,7 @@ import { GET as getUpdatesFeed } from '../app/updates/feed.xml/route'
 import { FollowDialog, PersonalFeedPanel } from '../components/treasury/follow-dialog'
 import {
   realms,
-  SECONDS_PER_BLOCK,
+  secondsPerBlock,
   SITE_URL,
   type Bucket,
   type HistoryTransaction,
@@ -284,9 +284,12 @@ test('buildFundFeedEntries produces plain-English titles, stable tx+event ids, a
   assert.equal(entries[1].link, `${SITE_URL}/treasury/members?program=3&release=6&by=donors`)
   assert.equal(
     entries[0].updated,
-    new Date(anchorTimeMs - Math.round(10 * SECONDS_PER_BLOCK * 1000)).toISOString(),
+    new Date(anchorTimeMs - Math.round(10 * secondsPerBlock('6') * 1000)).toISOString(),
   )
-  assert.equal(blockHeightToIso(1693183, clock), '2026-12-07T12:00:00.000Z')
+  assert.equal(blockHeightToIso(1693183, '6', clock), '2026-12-07T12:00:00.000Z')
+  // Mainnet blocks come slower, so the same distance in blocks is further back in time.
+  assert.equal(blockHeightToIso(1693173, '6', clock), new Date(anchorTimeMs - 37_000).toISOString())
+  assert.equal(blockHeightToIso(1693173, 'mainnet', clock), new Date(anchorTimeMs - 39_200).toISOString())
 
   assert.equal(
     formatFundEventTitle(

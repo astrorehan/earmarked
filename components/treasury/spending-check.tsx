@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useHydrated, usePageQuery } from '@/components/page-query'
 import { CopyCheck, SpendAmountInput, SpendMeters, SpendResult } from '@/components/spending-check'
-import { formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, knownPolicyKind, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
+import { chainName, formatAmount, formatGnot, hasDynamicLanes, isPositiveInt64, knownPolicyKind, MAX_INT64, parseGnotToUgnot, policyInfo, programPolicies, type Program, type SpendCheckResult } from '@/lib/budget'
 import { formatAssetAmount, programAssetUnit } from '@/lib/assets'
 import { estimatedSpendView, evaluatePolicySpend, formatGnotInput, initialSpendInput, onChainSpendView, parseSpendInput, PLAIN_SPEND_LIMITS, spendLimitSentence, type SpendCheck } from '@/lib/spending'
 import { readTreasury } from './read'
@@ -111,7 +111,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           context,
           request,
           result: previous?.result,
-          error: error instanceof Error ? error.message : 'Spending limits could not be checked on Onyx.',
+          error: error instanceof Error ? error.message : `Spending limits could not be checked on ${chainName(program.release)}.`,
         }))
       }
     }, pause)
@@ -228,7 +228,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
               <CopyCheck key={sharePath} sharePath={sharePath} />
               {onChain && (
                 <p className="spend-share-note muted">
-                  The link keeps the amount and team. Opening it runs a new Onyx check at the latest block.
+                  The link keeps the amount and team. Opening it runs a new {chainName(program.release)} check at the latest block.
                 </p>
               )}
             </div>
@@ -253,7 +253,7 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
           {error && <p role="alert" className="form-error">{error}</p>}
           {result && !estimate && (result.lane !== lane || error) && (
             <p className="spend-previous muted">
-              Last Onyx check · {policyInfo(result.lane).title} · {observation(result)}
+              Last {chainName(program.release)} check · {policyInfo(result.lane).title} · {observation(result)}
             </p>
           )}
           {check && (
@@ -266,11 +266,11 @@ export function LiveSpendingCheck({ program, height, revision, initialAmount, in
                   Worked out on this page{height !== '0' && <> from block {formatAmount(height)}</>}
                 </p>
               ) : result && result.lane === lane && !error && (
-                <p className="spend-observed label-mono">Checked on Onyx · {observation(result)}</p>
+                <p className="spend-observed label-mono">Checked on {chainName(program.release)} · {observation(result)}</p>
               )}
               {!estimate && result?.period && result.period !== program.period && (
                 <p className="spend-previous muted">
-                  Onyx moved to period {formatAmount(result.period)} after this page loaded. The verdict uses that period.
+                  {chainName(program.release)} moved to period {formatAmount(result.period)} after this page loaded. The verdict uses that period.
                 </p>
               )}
             </>

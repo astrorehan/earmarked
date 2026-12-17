@@ -1,12 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID,
   realms,
   transactionLink,
   type Bucket,
   type LanePolicy,
   type Workspace,
 } from '../../lib/budget'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const signerA = 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6'
@@ -169,7 +172,7 @@ test('valid Withdraw link shows summary and signs with exact DoContract message'
 
   await expect(page.getByRole('heading', { name: 'Transaction confirmed' })).toBeVisible()
   const hashLink = page.getByRole('link', { name: receiptHash })
-  await expect(hashLink).toHaveAttribute('href', transactionLink(receiptHash))
+  await expect(hashLink).toHaveAttribute('href', transactionLink(receiptHash, '5'))
   await expect(page.getByRole('link', { name: /Back to Gno Open-Source Fund/ })).toHaveAttribute(
     'href',
     '/treasury?program=1&release=5',

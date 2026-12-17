@@ -71,7 +71,7 @@ export const AI_CLIENTS: readonly AiClientSetup[] = [
     badge: 'CLI',
     steps: [
       'Run the command below in your terminal to register Earmarked over HTTP.',
-      'Start a Claude Code session and ask about any Onyx fund.',
+      'Start a Claude Code session and ask about any Earmarked fund.',
     ],
     snippetLabel: 'Terminal command',
     snippet: `claude mcp add --transport http earmarked ${MCP_SERVER_URL}`,
@@ -232,7 +232,7 @@ export const AI_CAPABILITY_GROUPS: readonly AiCapabilityGroup[] = [
   {
     id: 'read',
     title: 'Read',
-    summary: 'Inspect funds, spending limits, requests, receipts, and roles on Onyx.',
+    summary: 'Inspect funds, spending limits, requests, receipts, and roles on Gno.land mainnet or the Onyx testnet.',
     items: [
       { name: 'list_funds', description: 'List funds with status, asset, and current balances.' },
       { name: 'get_fund', description: 'Read a fund’s balances, teams, caps, roles, earmarks, and pending changes.' },

@@ -1,5 +1,10 @@
 # Earmarked on Onyx
 
+> **Mainnet.** Release 6 also runs on Gno.land mainnet (`gnoland-1`), under the same deployer and paths: the packages
+> since 16 December 2026 and five showcase funds with real GNOT since 17 December. Its record is
+> [`MAINNET.md`](MAINNET.md). This page records the Onyx testnet (`onyx-1`), where every release was built and tested
+> first and where all of them stay live.
+
 Release 6 (`earmarked/.../v6` + `budget/v4`) is live under deployer `g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6` on chain `onyx-1`, deployed on **7 December 2026** between blocks **1,690,052** and **1,693,399**. Release 5 (`.../v5`, blocks 1,670,512 to 1,670,597) stays live beside it with its own funds. Earlier releases (`v1`–`v4`, `shared_budget/...`) remain live under deployer `g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct` and were verified **2 December 2026 WIB** (`v4`), **1 December 2026 WIB** (`v3`), and 28 November 2026 WIB (`v1`/`v2`). [Onyx RPC](https://rpc.onyx.testnets.gno.land/status) · [GPAS](https://gpas.onyx.testnets.gno.land/)
 
 On 7 December 2026, `vm/qfile` matched all 15 release 6 source files in the current checkout against the Onyx deployment after LF normalization (`gnomod.toml` differs only because the chain rewrites it). The release 5 files are pinned to commit [`10b6968`](https://github.com/astrorehan/earmarked/tree/10b6968f163b8ab71c4b3b2bb07610c9202da6fe); on 3 December 2026, `vm/qfile` matched 8 v3 files and 12 v4 files to the Git snapshots below. Run `node scripts/verify-release-hashes.mjs` to check the checkout against every recorded manifest offline, or add `--onyx` to read each file back from the chain with `vm/qfile` and compare it too. [v3 snapshot](https://github.com/astrorehan/earmarked/tree/689b283921a6b97e5ecd91707ed7fa0cb568e794) · [v4 snapshot](https://github.com/astrorehan/earmarked/tree/7e8e96a4e430602140463dcac8311dc4d2efa899) · [Public smoke results](release-verification.md)

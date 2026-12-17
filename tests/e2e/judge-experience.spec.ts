@@ -1,10 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '../../components/landing/live-program'
 import {
-  CHAIN_ID, CURRENT_RELEASE, DEMO, PAGE_SIZE, realms, RPC_URL, shortenAddress, spendingCheckURL, transactionLink,
+  DEMO, PAGE_SIZE, realms, shortenAddress, spendingCheckURL, transactionLink,
   type Program, type ProofDetails, type Reservation, type Workspace,
 } from '../../lib/budget'
+import { NETWORKS } from '../../lib/network'
 import { SANDBOX_SCENARIO_STEPS } from '../../lib/sandbox-scenarios'
+
+/** The recorded demo and these funds are on the Onyx testnet, so the mocked wallet and commands answer on it. */
+const { chainId: CHAIN_ID, rpcUrl: RPC_URL } = NETWORKS.testnet
 
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const coordinator = 'g1zmjt6e8yxu6fnte5kwakj8v8twuc54eqmt94ln'
@@ -54,14 +58,14 @@ const expenseProofs: Record<string, Pick<ProofDetails, 'height' | 'events' | 'tr
 
 function proof(hash: string): ProofDetails {
   const expense = expenseProofs[hash]
-  if (expense) return { hash, status: 'success', rawRpcUrl: transactionLink(hash), ...expense }
+  if (expense) return { hash, status: 'success', rawRpcUrl: transactionLink(hash, DEMO.release), ...expense }
   const payout = hash === DEMO.payoutTx
   const amount = payout ? '600000' : '1000000'
   return {
     hash,
     height: payout ? '1468696' : '1468589',
     status: 'success',
-    rawRpcUrl: transactionLink(hash),
+    rawRpcUrl: transactionLink(hash, DEMO.release),
     events: [{
       type: payout ? 'Withdrawn' : 'ProgramOpened',
       pkg_path: paths.treasury,
@@ -321,7 +325,7 @@ test('a program Onyx does not have offers another program instead of a retry', a
   })
   await page.goto('/treasury?program=999&release=4')
   const problem = page.getByRole('main').getByRole('alert')
-  await expect(problem).toContainText(CURRENT_RELEASE === '4' ? 'There is no Fund #999.' : 'There is no Fund #999 among the older funds.')
+  await expect(problem).toContainText('There is no Fund #999 among the older funds.')
   await expect(problem).not.toContainText('Treasury v')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fund not found')
   await expect(problem.getByRole('button', { name: 'Retry' })).toHaveCount(0)
@@ -405,7 +409,7 @@ test('the landing CTA traces one recorded reimbursement from reservation to bank
   for (const receipt of receipts) {
     const link = trail.getByRole('link', { name: receipt.link })
     await link.click()
-    await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(receipt.hash))
+    await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(receipt.hash, DEMO.release))
     const event = decoded.getByRole('listitem').filter({ has: page.getByText(receipt.event, { exact: true }) })
     await expect(event.getByText('reimbursements', { exact: true })).toBeVisible()
     const item = event.locator('dl > div').filter({ has: page.getByText('item', { exact: true }) })
@@ -450,14 +454,14 @@ test('historical spending check accepts custom amounts and opens the Maintenance
   await expect(check.getByText(/Emergency reserve is protected for ordinary teams/)).toBeVisible()
 
   const payout = check.getByRole('link', { name: 'Inspect the 600,000 ugnot Maintenance payout' })
-  await expect(payout).toHaveAttribute('href', transactionLink(DEMO.payoutTx))
+  await expect(payout).toHaveAttribute('href', transactionLink(DEMO.payoutTx, DEMO.release))
   await payout.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'On-chain transaction receipt' })
   await expect(dialog.getByText('Block 1,468,696')).toBeVisible()
   await expect(dialog.getByText('600,000 ugnot (0.60 GNOT)')).toBeVisible()
   await expect(dialog.getByText('Withdrawn', { exact: true })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.payoutTx))
+  await expect(dialog.getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.payoutTx, DEMO.release))
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
@@ -525,7 +529,7 @@ test('permissions, history receipts and live sharing work without a wallet', asy
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Transactions' }).click()
   await expect(page.getByText(`Requester · ${shortenAddress(coordinator)}`)).toBeVisible()
   await page.getByRole('button', { name: 'Inspect receipt' }).click()
-  await expect(page.getByRole('dialog').getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.maintenanceHoldTx))
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Open raw Onyx RPC JSON' })).toHaveAttribute('href', transactionLink(DEMO.maintenanceHoldTx, DEMO.release))
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

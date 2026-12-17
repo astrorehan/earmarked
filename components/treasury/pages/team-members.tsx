@@ -2,7 +2,7 @@
 
 import { Avatar } from '@/components/avatar'
 import { Icon } from '@/components/ui'
-import { formatBlocksDuration, policyApprovers, type PolicyDetails } from '@/lib/budget'
+import { CURRENT_RELEASE, type Release, formatBlocksDuration, policyApprovers, type PolicyDetails } from '@/lib/budget'
 import { Address } from '../dialog'
 import { People } from '../flow'
 import { EmptyState, Skeleton } from '../states'
@@ -49,7 +49,7 @@ function memberRows(team: Team, details: PolicyDetails) {
 }
 
 /** Who moves a request through this team: the requester, the people who approve or may block it, then the payee. */
-function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails }) {
+function ApprovalPath({ team, details, release }: { team: Team; details: PolicyDetails; release: Release }) {
   const approvers = policyApprovers(details)
   const decide = team.kind === 'maintenance'
     ? { title: `${details.quorum ?? 2} of ${details.reviewers.length} approve`, note: 'Nobody approves their own' }
@@ -62,7 +62,7 @@ function ApprovalPath({ team, details }: { team: Team; details: PolicyDetails })
           : team.kind === 'stipends'
             ? { title: `${details.quorum ?? 1} of ${details.reviewers.length} agree once`, note: 'Per schedule; nobody votes on their own pay' }
             : team.kind === 'optimistic'
-            ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks)}` : 'During the review window' }
+            ? { title: 'Guardians may block', note: details.challengeBlocks ? `Within ${formatBlocksDuration(details.challengeBlocks, release)}` : 'During the review window' }
             : { title: 'The rule decides', note: team.rule }
   return (
     <ol className="team-path" aria-label="How a request moves through this team">
@@ -116,7 +116,7 @@ export function TeamMembers({ team }: { team: Team }) {
   }
   return (
     <>
-      <ApprovalPath team={team} details={details} />
+      <ApprovalPath team={team} details={details} release={program?.release ?? CURRENT_RELEASE} />
       <dl className="dash-members">
         {memberRows(team, details).map(({ role, address, note }) => (
           <div key={`${role}:${address}`} className="dash-member" data-you={address === signer || undefined}>
@@ -140,9 +140,9 @@ export function TeamMembers({ team }: { team: Team }) {
             : team.kind === 'escalation' && details.limits
               ? `Who approves depends on the payee's total this period: the petty approver for small amounts, the finance approver above that, and finance plus ${details.quorum ?? 2} of ${details.reviewers.length} reviewers for the largest. Nobody can approve a request that pays them.`
               : team.kind === 'open_grants'
-                ? `Anyone on Gno.land can apply (at most ${details.maxOpen ?? 10} open applications at once${details.openApplications ? `, ${details.openApplications.length} open now` : ''}${details.maxHoldBlocks ? `, review window up to ${formatBlocksDuration(details.maxHoldBlocks)}` : ''}). ${details.quorum ?? 1} of ${details.reviewers.length} reviewers decide; nobody can review their own application.`
+                ? `Anyone on Gno.land can apply (at most ${details.maxOpen ?? 10} open applications at once${details.openApplications ? `, ${details.openApplications.length} open now` : ''}${details.maxHoldBlocks ? `, review window up to ${formatBlocksDuration(details.maxHoldBlocks, program?.release ?? CURRENT_RELEASE)}` : ''}). ${details.quorum ?? 1} of ${details.reviewers.length} reviewers decide; nobody can review their own application.`
                 : team.kind === 'optimistic' && details.challengeBlocks
-                  ? `Guardians have ${formatBlocksDuration(details.challengeBlocks)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
+                  ? `Guardians have ${formatBlocksDuration(details.challengeBlocks, program?.release ?? CURRENT_RELEASE)} to block a proposal. If nobody does, anyone can finalize it and the payee can collect. The requester cannot pay themselves.`
                   : team.kind === 'stipends'
                     ? `An approver proposes a recurring payment and ${details.quorum ?? 1} of ${details.reviewers.length} approvers agree to it once; nobody votes on a schedule that pays them. Each payment then comes due on its own, anyone can run it, and it still has to fit this team's limits. An approver or the treasurer can stop a schedule.`
                     : team.rule}

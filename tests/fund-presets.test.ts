@@ -4,7 +4,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ActionDialog } from '../components/treasury/dialogs'
 import { createProgram, readFields, type Field } from '../lib/actions'
-import { blocksForSeconds, CHAIN_ID, formatBlocksDuration, SECONDS_PER_BLOCK } from '../lib/budget'
+import { blocksForSeconds, formatBlocksDuration, secondsPerBlock } from '../lib/budget'
+import { NETWORKS } from '../lib/network'
 import {
   blocksForDuration,
   DAY_SECONDS,
@@ -45,16 +46,16 @@ test('fundPresetValues populates only fields present in the release and passes v
   const v5FieldNames = new Set(v5.fields!.map((field) => field.name))
 
   for (const preset of FUND_PRESETS) {
-    const values = fundPresetValues(preset, v5.fields!)
+    const values = fundPresetValues(preset, v5.fields!, '5')
     for (const key of Object.keys(values)) {
       assert.ok(v5FieldNames.has(key), `unexpected key ${key}`)
     }
     const keys = Object.keys(values)
     assert.ok(keys.indexOf('asset') < keys.indexOf('reserveFloor'))
-    assert.equal(values.periodBlocks, blocksForSeconds(preset.periodDays * DAY_SECONDS))
-    assert.equal(values.issueBlocks, blocksForSeconds(preset.issueDays * DAY_SECONDS))
-    assert.equal(values.holdBlocks, blocksForSeconds(preset.maxHoldDays * DAY_SECONDS))
-    assert.equal(values.govDelay, blocksForSeconds(preset.govDelayDays * DAY_SECONDS))
+    assert.equal(values.periodBlocks, blocksForSeconds(preset.periodDays * DAY_SECONDS, '5'))
+    assert.equal(values.issueBlocks, blocksForSeconds(preset.issueDays * DAY_SECONDS, '5'))
+    assert.equal(values.holdBlocks, blocksForSeconds(preset.maxHoldDays * DAY_SECONDS, '5'))
+    assert.equal(values.govDelay, blocksForSeconds(preset.govDelayDays * DAY_SECONDS, '5'))
 
     const form = new FormData()
     for (const field of v5.fields!) {
@@ -66,15 +67,15 @@ test('fundPresetValues populates only fields present in the release and passes v
 
   // Release 3 has no asset or govDelay fields; presets must omit them.
   const v3 = createProgram('3')
-  const v3Values = fundPresetValues(FUND_PRESETS[0], v3.fields!)
+  const v3Values = fundPresetValues(FUND_PRESETS[0], v3.fields!, '3')
   assert.equal('asset' in v3Values, false)
   assert.equal('govDelay' in v3Values, false)
   assert.equal(v3Values.reserveFloor, '100000')
-  assert.equal(v3Values.holdBlocks, blocksForSeconds(14 * DAY_SECONDS))
+  assert.equal(v3Values.holdBlocks, blocksForSeconds(14 * DAY_SECONDS, '3'))
 
   // Release 2 has no title, asset, reserveFloor, or govDelay fields.
   const v2 = createProgram('2')
-  const v2Values = fundPresetValues(FUND_PRESETS[1], v2.fields!)
+  const v2Values = fundPresetValues(FUND_PRESETS[1], v2.fields!, '2')
   assert.deepEqual(Object.keys(v2Values).sort(), ['holdBlocks', 'issueBlocks', 'periodBlocks'])
 
   // Also supports actions that name the hold field `maxHold`.
@@ -83,9 +84,22 @@ test('fundPresetValues populates only fields present in the release and passes v
     { name: 'issueBlocks', label: 'Intake', kind: 'blocks', max: '5000000' },
     { name: 'maxHold', label: 'Max hold', kind: 'blocks', max: '500000' },
   ]
-  const maxHoldValues = fundPresetValues(FUND_PRESETS[0], maxHoldFields)
-  assert.equal(maxHoldValues.maxHold, blocksForSeconds(14 * DAY_SECONDS))
+  const maxHoldValues = fundPresetValues(FUND_PRESETS[0], maxHoldFields, '6')
+  assert.equal(maxHoldValues.maxHold, blocksForSeconds(14 * DAY_SECONDS, '6'))
   assert.equal('holdBlocks' in maxHoldValues, false)
+})
+
+test('fund presets on mainnet keep the same days in fewer, slower Gno.land blocks', () => {
+  const mainnet = createProgram('mainnet')
+  const testnet = createProgram('6')
+  for (const preset of FUND_PRESETS) {
+    const onMainnet = fundPresetValues(preset, mainnet.fields!, 'mainnet')
+    const onTestnet = fundPresetValues(preset, testnet.fields!, '6')
+    assert.equal(onMainnet.periodBlocks, blocksForSeconds(preset.periodDays * DAY_SECONDS, 'mainnet'))
+    assert.equal(onMainnet.holdBlocks, blocksForSeconds(preset.maxHoldDays * DAY_SECONDS, 'mainnet'))
+    assert.ok(BigInt(onMainnet.periodBlocks) < BigInt(onTestnet.periodBlocks))
+    assert.ok(BigInt(onMainnet.issueBlocks) < BigInt(onTestnet.issueBlocks))
+  }
 })
 
 test('blocksForDuration and durationChipOptions compute Onyx blocks and clamp to field max', () => {
@@ -94,18 +108,18 @@ test('blocksForDuration and durationChipOptions compute Onyx blocks and clamp to
     ['1 day', '7 days', '30 days'],
   )
 
-  const unclamped = durationChipOptions({ max: '2147483647' })
+  const unclamped = durationChipOptions('5', { max: '2147483647' })
   assert.deepEqual(
     unclamped.map((option) => ({ label: option.label, blocks: option.blocks, clamped: option.clamped })),
     [
-      { label: '1 day', blocks: blocksForSeconds(1 * DAY_SECONDS), clamped: false },
-      { label: '7 days', blocks: blocksForSeconds(7 * DAY_SECONDS), clamped: false },
-      { label: '30 days', blocks: blocksForSeconds(30 * DAY_SECONDS), clamped: false },
+      { label: '1 day', blocks: blocksForSeconds(1 * DAY_SECONDS, '5'), clamped: false },
+      { label: '7 days', blocks: blocksForSeconds(7 * DAY_SECONDS, '5'), clamped: false },
+      { label: '30 days', blocks: blocksForSeconds(30 * DAY_SECONDS, '5'), clamped: false },
     ],
   )
 
   // Tight max clamps every chip so it never exceeds field.max.
-  const tight = durationChipOptions({ max: '300' })
+  const tight = durationChipOptions('5', { max: '300' })
   for (const option of tight) {
     assert.equal(option.blocks, '300')
     assert.equal(option.clamped, true)
@@ -113,34 +127,42 @@ test('blocksForDuration and durationChipOptions compute Onyx blocks and clamp to
   }
 
   // Mid-range max leaves 1 day unclamped and clamps 7 days and 30 days.
-  const mid = durationChipOptions({ max: '50000' })
+  const mid = durationChipOptions('5', { max: '50000' })
   assert.equal(mid[0].clamped, false)
-  assert.equal(mid[0].blocks, blocksForSeconds(1 * DAY_SECONDS))
+  assert.equal(mid[0].blocks, blocksForSeconds(1 * DAY_SECONDS, '5'))
   assert.equal(mid[1].clamped, true)
   assert.equal(mid[1].blocks, '50000')
   assert.equal(mid[2].clamped, true)
   assert.equal(mid[2].blocks, '50000')
 
   // Respects min while still never exceeding max.
-  assert.equal(blocksForDuration(60, { min: '100', max: '500' }), '100')
-  assert.equal(blocksForDuration(60, { min: '600', max: '500' }), '500')
+  assert.equal(blocksForDuration(60, '5', { min: '100', max: '500' }), '100')
+  assert.equal(blocksForDuration(60, '5', { min: '600', max: '500' }), '500')
+
+  // A mainnet day is fewer blocks, so its chip clamps later.
+  assert.equal(durationChipOptions('mainnet', { max: '2147483647' })[0].blocks, '22041')
+  assert.equal(durationChipOptions('mainnet', { max: '22041' })[0].clamped, false)
+  assert.equal(durationChipOptions('5', { max: '22041' })[0].clamped, true)
 })
 
 test('formatBlocksPreview reports Onyx duration and zero-delay copy cleanly', () => {
-  const oneDay = blocksForSeconds(DAY_SECONDS)
+  const oneDay = blocksForSeconds(DAY_SECONDS, '6')
   assert.equal(
-    formatBlocksPreview(oneDay),
-    `${formatBlocksDuration(oneDay)} at ~${SECONDS_PER_BLOCK}s/block`,
+    formatBlocksPreview(oneDay, '6'),
+    `${formatBlocksDuration(oneDay, '6')} at ~${secondsPerBlock('6')}s/block`,
   )
-  assert.equal(formatBlocksPreview('0', false), undefined)
-  assert.equal(formatBlocksPreview('0', true), 'No delay (0 blocks)')
-  assert.equal(formatBlocksPreview(''), undefined)
+  assert.equal(formatBlocksPreview(oneDay, '6'), '~1.0 days at ~3.7s/block')
+  assert.equal(formatBlocksPreview(blocksForSeconds(DAY_SECONDS, 'mainnet'), 'mainnet'), '~1.0 days at ~3.92s/block')
+  assert.equal(formatBlocksPreview('0', '6', false), undefined)
+  assert.equal(formatBlocksPreview('0', '6', true), 'No delay (0 blocks)')
+  assert.equal(formatBlocksPreview('', '6'), undefined)
 })
 
 test('ActionDialog renders fund presets and duration chips for CreateProgram', () => {
   const markup = renderToStaticMarkup(createElement(ActionDialog, {
     action: createProgram('5'),
-    account: { address: sponsor, chainId: CHAIN_ID },
+    account: { address: sponsor, chainId: NETWORKS.testnet.chainId },
+    release: '5',
     onComplete: () => {},
     onClose: () => {},
   }))

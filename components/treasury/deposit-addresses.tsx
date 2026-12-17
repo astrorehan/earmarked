@@ -6,6 +6,7 @@ import { Icon, PolicyTile, Status } from '@/components/ui'
 import { rescueDeposit, returnDeposit, sweepDeposit, type Action } from '@/lib/actions'
 import { isTokenAsset, programAssetUnit, programDenom } from '@/lib/assets'
 import {
+  chainName,
   findPolicy,
   hasOpenFunding,
   policyInfo,
@@ -60,6 +61,7 @@ function DepositBucketRow({
   const gnowebUrl = depositExplorerPath(program.id, earmark, refundTo, program.release)
   const sendCmd = gnokeyDepositSendCommand({
     to: derived,
+    release: program.release,
     amount: denom === 'ugnot' ? '1000000' : '1000',
     denom,
     from: signer || '<your-key>',
@@ -110,7 +112,7 @@ function DepositBucketRow({
       <div className="earmark-donor-head">
         <Address address={derived} copyLabel={`Copy ${title} deposit address`} />
         <a className="quiet-link" href={gnowebUrl} target="_blank" rel="noreferrer">
-          Deposit page on Onyx <Icon name="external" size={14} />
+          Deposit page on {chainName(program.release)} <Icon name="external" size={14} />
         </a>
       </div>
 

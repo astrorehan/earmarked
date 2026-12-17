@@ -1,9 +1,14 @@
 // Recorded facts the docs cite: deployed packages, Onyx transactions and measured results. Every figure and hash here
 // comes from docs/ONYX.md, docs/release-verification.md or docs/local-qa.md; tests/docs.test.ts checks the hashes.
 import {
-  CHAIN_ID, EXPLORER_URL, REPO_URL, RPC_URL, V3_DEMO,
+  REPO_URL, TESTNET_RELEASE, V3_DEMO,
   explorerPath, hasEarmarks, realms, transactionLink, type Release,
 } from '@/lib/budget'
+import { NETWORKS } from '@/lib/network'
+
+// Everything recorded in this file happened on the Onyx testnet, so its links always point there. The mainnet records
+// live in components/docs/mainnet.ts.
+const onyxPath = (realm: string, suffix?: string) => explorerPath(TESTNET_RELEASE, realm, suffix)
 
 export const LEGACY_DEPLOYER = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 export const RELEASE5_DEPLOYER = 'g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6'
@@ -53,13 +58,13 @@ export const SNAPSHOTS = {
 } as const
 
 export const snapshotURL = (commit: string) => `${REPO_URL}/tree/${commit}`
-export const sourceURL = (path: string) => `${EXPLORER_URL}${path.slice('gno.land'.length)}$source`
+export const sourceURL = (path: string) => `${NETWORKS.testnet.explorerUrl}${path.slice('gno.land'.length)}$source`
 export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`
 
 export type RecordedTx = { block: string; hash: string }
 
 /** A link to the raw Onyx receipt, labelled with its block. */
-export const txLink = (tx: RecordedTx) => `[${tx.block}](${transactionLink(tx.hash)})`
+export const txLink = (tx: RecordedTx) => `[${tx.block}](${transactionLink(tx.hash, TESTNET_RELEASE)})`
 
 /** The release 6 contract suite as deployed on Onyx on 7 December 2026 (blocks 1,690,052 to 1,693,399, reusing Budget v4). */
 export const V6_PACKAGES: { name: string; path: string; kind: string; deploy: RecordedTx }[] = [
@@ -365,60 +370,60 @@ export const RECORDED = {
 
 /** Read-only spending checks rendered by the v4 Treasury realm itself, at `:program/check/<lane>/<amount>`. */
 export const LIVE_CHECKS = {
-  reimbursements: explorerPath(V4.treasury, '1/check/reimbursements/150000'),
-  emergency: explorerPath(V4.treasury, '1/check/emergency/150000'),
+  reimbursements: onyxPath(V4.treasury, '1/check/reimbursements/150000'),
+  emergency: onyxPath(V4.treasury, '1/check/emergency/150000'),
 }
 
 /** Read-only spending checks rendered by the fallback v5 Treasury realm on Program C (Fund #3). */
 export const LIVE_CHECKS_V5 = {
-  earmarkedElsewhere: explorerPath(V5.treasury, '3/check/maintenance/300000'),
-  reserveFloor: explorerPath(V5.treasury, '3/check/maintenance/150000'),
-  reimbursementsPass: explorerPath(V5.treasury, '3/check/reimbursements/300000'),
-  emergencyPass: explorerPath(V5.treasury, '3/check/emergency/150000'),
-  agentItemCap: explorerPath(V5.treasury, '3/check/agent/80000'),
+  earmarkedElsewhere: onyxPath(V5.treasury, '3/check/maintenance/300000'),
+  reserveFloor: onyxPath(V5.treasury, '3/check/maintenance/150000'),
+  reimbursementsPass: onyxPath(V5.treasury, '3/check/reimbursements/300000'),
+  emergencyPass: onyxPath(V5.treasury, '3/check/emergency/150000'),
+  agentItemCap: onyxPath(V5.treasury, '3/check/agent/80000'),
 }
 
 /** Read-only spending checks rendered by the live v6 Treasury realm on Fund #3. */
 export const LIVE_CHECKS_V6 = {
-  earmarkedElsewhere: explorerPath(V6.treasury, '3/check/maintenance/300000'),
-  reserveFloor: explorerPath(V6.treasury, '3/check/maintenance/150000'),
-  reimbursementsPass: explorerPath(V6.treasury, '3/check/reimbursements/300000'),
-  emergencyPass: explorerPath(V6.treasury, '3/check/emergency/150000'),
-  agentItemCap: explorerPath(V6.treasury, '3/check/agent/80000'),
+  earmarkedElsewhere: onyxPath(V6.treasury, '3/check/maintenance/300000'),
+  reserveFloor: onyxPath(V6.treasury, '3/check/maintenance/150000'),
+  reimbursementsPass: onyxPath(V6.treasury, '3/check/reimbursements/300000'),
+  emergencyPass: onyxPath(V6.treasury, '3/check/emergency/150000'),
+  agentItemCap: onyxPath(V6.treasury, '3/check/agent/80000'),
 }
 
 export const LEDGERS = {
-  v3Program1: explorerPath(V3.treasury, '1'),
-  v3Program2: explorerPath(V3.treasury, '2'),
-  v4Program1: explorerPath(V4.treasury, '1'),
-  v4Program2: explorerPath(V4.treasury, '2'),
-  v4Program3: explorerPath(V4.treasury, '3'),
-  v5Directory: explorerPath(V5.treasury),
-  v5Program1: explorerPath(V5.treasury, '1'),
-  v5Program2: explorerPath(V5.treasury, '2'),
-  v5Program2Agent: explorerPath(V5.optimistic, '2/agent'),
-  v5Program3: explorerPath(V5.treasury, '3'),
-  v5Program3Agent: explorerPath(V5.optimistic, '3/agent'),
-  v6Directory: explorerPath(V6.treasury),
-  v6Program1: explorerPath(V6.treasury, '1'),
-  v6Program1Deposit: explorerPath(V6.deposit, '1/emergency/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
-  v6Program2: explorerPath(V6.treasury, '2'),
-  v6Program3: explorerPath(V6.treasury, '3'),
-  v6Program3Agent: explorerPath(V6.optimistic, '3/agent'),
-  v6Program3Donor: explorerPath(V6.treasury, '3/donor/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
-  v6Program4: explorerPath(V6.treasury, '4'),
-  v6Program4Docs: explorerPath(V6.openGrants, '4/docs'),
-  v6Program4Tooling: explorerPath(V6.openGrants, '4/tooling'),
-  v6Program4Deposit: explorerPath(V6.deposit, '4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
-  v6Program5: explorerPath(V6.treasury, '5'),
-  v6Program5Deposit: explorerPath(V6.deposit, '5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t'),
-  govdaoTreasury: `${EXPLORER_URL}/r/gov/dao/treasury/v0`,
-  v6Program6: explorerPath(V6.treasury, '6'),
-  v6Program6Stipends: explorerPath(V6.stipends, '6/stipends'),
-  v6Program6Schedule: explorerPath(V6.stipends, '6/stipends/1'),
-  v6Program6Schedule2: explorerPath(V6.stipends, '6/stipends/2'),
-  v6Program7: explorerPath(V6.treasury, '7'),
-  v6Program7Applications: explorerPath(V6.openGrants, '7/applications'),
+  v3Program1: onyxPath(V3.treasury, '1'),
+  v3Program2: onyxPath(V3.treasury, '2'),
+  v4Program1: onyxPath(V4.treasury, '1'),
+  v4Program2: onyxPath(V4.treasury, '2'),
+  v4Program3: onyxPath(V4.treasury, '3'),
+  v5Directory: onyxPath(V5.treasury),
+  v5Program1: onyxPath(V5.treasury, '1'),
+  v5Program2: onyxPath(V5.treasury, '2'),
+  v5Program2Agent: onyxPath(V5.optimistic, '2/agent'),
+  v5Program3: onyxPath(V5.treasury, '3'),
+  v5Program3Agent: onyxPath(V5.optimistic, '3/agent'),
+  v6Directory: onyxPath(V6.treasury),
+  v6Program1: onyxPath(V6.treasury, '1'),
+  v6Program1Deposit: onyxPath(V6.deposit, '1/emergency/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program2: onyxPath(V6.treasury, '2'),
+  v6Program3: onyxPath(V6.treasury, '3'),
+  v6Program3Agent: onyxPath(V6.optimistic, '3/agent'),
+  v6Program3Donor: onyxPath(V6.treasury, '3/donor/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program4: onyxPath(V6.treasury, '4'),
+  v6Program4Docs: onyxPath(V6.openGrants, '4/docs'),
+  v6Program4Tooling: onyxPath(V6.openGrants, '4/tooling'),
+  v6Program4Deposit: onyxPath(V6.deposit, '4/docs/g15yj279rungs8866wc2l2urjw6tedejywdpq8jq'),
+  v6Program5: onyxPath(V6.treasury, '5'),
+  v6Program5Deposit: onyxPath(V6.deposit, '5/ops/g19fggfr4r6ajvd6ctlx9gd5j5fanerxfmyf737t'),
+  govdaoTreasury: `${NETWORKS.testnet.explorerUrl}/r/gov/dao/treasury/v0`,
+  v6Program6: onyxPath(V6.treasury, '6'),
+  v6Program6Stipends: onyxPath(V6.stipends, '6/stipends'),
+  v6Program6Schedule: onyxPath(V6.stipends, '6/stipends/1'),
+  v6Program6Schedule2: onyxPath(V6.stipends, '6/stipends/2'),
+  v6Program7: onyxPath(V6.treasury, '7'),
+  v6Program7Applications: onyxPath(V6.openGrants, '7/applications'),
 }
 
-export const NETWORK = { chain: CHAIN_ID, rpc: `${RPC_URL}:443`, explorer: EXPLORER_URL }
+export const NETWORK = { chain: NETWORKS.testnet.chainId, rpc: `${NETWORKS.testnet.rpcUrl}:443`, explorer: NETWORKS.testnet.explorerUrl }

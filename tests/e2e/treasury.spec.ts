@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import {
-  CHAIN_ID,
   realms,
   shortenAddress,
   type Claim,
@@ -10,6 +9,10 @@ import {
   type Reservation,
 } from '../../lib/budget'
 import { TREASURY_READ_TIMEOUT_MS } from '../../components/treasury/read'
+import { NETWORKS } from '../../lib/network'
+
+/** These funds live on the Onyx testnet, so the mocked wallet answers on it. */
+const { chainId: CHAIN_ID } = NETWORKS.testnet
 
 const wallet = {
   sponsor: 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct',

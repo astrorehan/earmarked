@@ -25,6 +25,7 @@ import {
   type EscalationLimits,
   type ItemDetails,
   type MultiAssetRelease,
+  type OpenRelease,
   type Policy,
   type PolicyDetails,
   type PolicyKind,
@@ -35,7 +36,7 @@ import {
   type StipendSchedule,
   blocksForSeconds,
   formatBlocksDuration,
-  SECONDS_PER_BLOCK,
+  secondsPerBlock,
 } from './budget'
 import { formatReadableAmount, isBankDenom, isProgramAsset, isTokenAsset, programAssetUnit, programDenom } from './assets'
 import { packageAddress, validateRefundAddress } from './deposit'
@@ -125,8 +126,8 @@ export type Action = {
   description: string
   fields?: Field[]
   presets?: ReturnType<typeof standardPolicyPresets>
-  /** When set, ActionDialog hands off to the multi-step atomic setup wizard instead of the single-call form. */
-  setupWizard?: '6'
+  /** When set, ActionDialog hands off to the multi-step atomic setup wizard, starting on this release's network. */
+  setupWizard?: OpenRelease
   tokenFunding?: { asset: string; program: string; release: MultiAssetRelease }
   fundContext?: { program: Program; unit: string }
   /** The treasurer of a community fund this action sends money to. Official funds leave it unset. */
@@ -357,7 +358,7 @@ export function createProgram(release: Release): Action {
     return {
       title: 'Create a fund',
       description: 'Name the fund and set its emergency reserve and timing. Add teams before you open it.',
-      ...(hasOpenFunding(release) && { setupWizard: '6' as const }),
+      ...(hasOpenFunding(release) && { setupWizard: release }),
       fields: [
         { name: 'title', label: 'Fund name', kind: 'text', optional: true, example: 'Community budget' },
         ...(multiAsset ? [{ name: 'asset', label: 'Currency (bank denom or grc20:key)', kind: 'asset', defaultValue: 'ugnot' } as const] : []),
@@ -851,7 +852,7 @@ export function pruneClosed(program: Program): Action {
   return treasuryAction(
     program,
     'Clear old request records',
-    'Permanently clear request and period records once everything is paid. Every transaction stays in Onyx history.',
+    'Permanently clear request and period records once everything is paid. Every transaction stays in the chain\'s history.',
     'PruneClosed',
     [program.id],
   )
@@ -877,7 +878,7 @@ function actionPolicy(program: Program, lane: PolicyLane, override?: PolicyKind)
   const policy = findPolicy(program, lane)
   if (!policy) throw new Error('This team does not exist.')
   const kind = override ?? knownPolicyKind(program.release, lane, policy.path)
-  if (kind === 'custom') throw new Error('Manage this team in its own rules realm on Onyx.')
+  if (kind === 'custom') throw new Error('Manage this team in its own rules realm on chain.')
   return { policy, kind }
 }
 
@@ -1204,7 +1205,7 @@ export function decideItem(
           ],
       prepare: (values) => {
         const [value, reason = ''] = values
-        if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
+        if (value !== evidence) throw new Error('The fingerprint must match the one on chain.')
         return approve
           ? policyCall(program, policy.path, 'Approve', item.lane, [item.id, value])
           : policyCall(program, policy.path, 'Reject', item.lane, [item.id, value, reason])
@@ -1230,7 +1231,7 @@ export function decideItem(
     evidence: { program: id, lane: item.lane, item: item.id, commitment: evidence, memo: item.memo },
     fields: [{ name: 'evidence', label: 'Receipt fingerprint', kind: 'digest' }],
     prepare: ([value]) => {
-      if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
+      if (value !== evidence) throw new Error('The fingerprint must match the one on chain.')
       const method = vote ? 'Vote' : escalate ? 'Review' : 'Decide'
       return policyCall(program, policy.path, method, item.lane, [item.id, value, String(approve)])
     },
@@ -1265,7 +1266,7 @@ export function decidePartialItem(
       { name: 'reason', label: 'Reason for partial amount (public)', kind: 'text', optional: true, hint: 'Required when approving less than requested' },
     ],
     prepare: ([value, amount, reason]) => {
-      if (value !== evidence) throw new Error('The fingerprint must match the one on Onyx.')
+      if (value !== evidence) throw new Error('The fingerprint must match the one on chain.')
       if (BigInt(amount) > BigInt(item.amount)) throw new Error('Approved amount cannot exceed what was requested.')
       if (BigInt(amount) < BigInt(item.amount) && !reason.trim()) {
         throw new Error('Explain why the approved amount is smaller than requested.')
@@ -1338,7 +1339,7 @@ export function proposeSchedule(program: Program, lane: PolicyLane, details?: Po
       { name: 'amount', label: `Amount per payment (${unit})`, kind: 'amount', unit, max: policy.itemCap },
       {
         name: 'every', label: 'Pay every (blocks)', kind: 'blocks', max: MAX_SCHEDULE_BLOCKS, example: '23400',
-        hint: `About ${blocksForSeconds(86_400)} blocks a day and ${blocksForSeconds(30 * 86_400)} a month at ~${SECONDS_PER_BLOCK}s per block.`,
+        hint: `About ${blocksForSeconds(86_400, program.release)} blocks a day and ${blocksForSeconds(30 * 86_400, program.release)} a month at ~${secondsPerBlock(program.release)}s per block.`,
       },
       { name: 'payments', label: 'Number of payments', kind: 'id', min: '1', max: String(MAX_STIPEND_PAYMENTS), defaultValue: '3' },
       { name: 'memo', label: 'What it is for (public memo)', kind: 'text', optional: true },
@@ -1359,7 +1360,7 @@ export function voteSchedule(program: Program, lane: PolicyLane, schedule: Stipe
   return {
     title: `${approve ? 'Approve' : 'Reject'} schedule #${schedule.id}`,
     description: approve
-      ? `Agree to pay ${total} to ${schedule.recipient} every ${schedule.everyBlocks} blocks (${formatBlocksDuration(schedule.everyBlocks)}), ${schedule.totalPayments} times. The first payment comes due one interval after the schedule is approved.`
+      ? `Agree to pay ${total} to ${schedule.recipient} every ${schedule.everyBlocks} blocks (${formatBlocksDuration(schedule.everyBlocks, program.release)}), ${schedule.totalPayments} times. The first payment comes due one interval after the schedule is approved.`
       : `Vote against schedule #${schedule.id}. It closes once enough approvers reject it or approval can no longer be reached.`,
     prepare: () => policyCall(program, policy.path, approve ? 'ApproveSchedule' : 'RejectSchedule', lane, [schedule.id]),
   }

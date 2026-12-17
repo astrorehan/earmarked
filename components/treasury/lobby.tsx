@@ -3,17 +3,19 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { EarmarkedMark } from '@/components/brand-mark'
-import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '@/components/landing/live-program'
+import { LIVE_PROGRAM } from '@/components/landing/live-program'
 import { toggleTheme, useDarkTheme } from '@/components/theme'
 import { BrandImage, Icon, Status } from '@/components/ui'
 import {
-  CURRENT_RELEASE,
   explorerPath,
+  networkOf,
   programURL,
   realms,
   shortenAddress,
-  SHOWCASES,
+  showcasesFor,
   STATUS_LABELS,
+  TESTNET_RELEASE,
+  type Release,
 } from '@/lib/budget'
 import type { WalletInbox } from '@/lib/inbox'
 import { inboxQuery } from '@/lib/treasury-queries'
@@ -45,7 +47,7 @@ const RESTING_SLIDES: readonly GuaranteeSlide[] = [
   {
     key: 'wallet',
     title: 'Your keys never leave Adena.',
-    copy: 'Earmarked reads your roles straight from Onyx and only asks Adena to sign when you take an action.',
+    copy: 'Earmarked reads your roles straight from the chain and only asks Adena to sign when you take an action.',
   },
 ]
 
@@ -56,22 +58,22 @@ const HOVER_NOTES: Record<GuaranteeKey, GuaranteeSlide> = {
   create: {
     key: 'create',
     title: 'Whole fund in one signature.',
-    copy: 'Pick a template, set every team rule and cap, and open on Onyx in a single atomic transaction.',
+    copy: 'Pick a template, set every team rule and cap, and open it in a single atomic transaction.',
   },
   browse: {
     key: 'browse',
     title: 'Every fund is publicly verifiable.',
-    copy: `Compare live Fund #${SHOWCASES.live.program}, open micro-grants (#${SHOWCASES.grants.program}), recurring stipends (#${SHOWCASES.stipends.program}), and settled Fund #${SHOWCASES.settled.program}.`,
+    copy: 'Compare the live showcase, open micro-grants, recurring stipends and a settled fund, on mainnet or the testnet.',
   },
   waiting: {
     key: 'waiting',
     title: 'Only what needs your signature.',
-    copy: 'Pending approvals, claimable payouts, and ready proposals gathered across all your Onyx funds.',
+    copy: 'Pending approvals, claimable payouts, and ready proposals gathered across all your funds.',
   },
   keeper: {
     key: 'keeper',
     title: 'Permissionless keeper duties.',
-    copy: 'Anyone on Onyx can settle finished challenge windows, sweep deposits, or run due stipends.',
+    copy: 'Anyone can settle finished challenge windows, sweep deposits, or run due stipends.',
   },
 }
 
@@ -88,6 +90,29 @@ function trackSpotlight(event: ReactPointerEvent<HTMLElement>) {
   const rect = event.currentTarget.getBoundingClientRect()
   event.currentTarget.style.setProperty('--mx', `${event.clientX - rect.left}px`)
   event.currentTarget.style.setProperty('--my', `${event.clientY - rect.top}px`)
+}
+
+const LOBBY_NETWORKS: readonly Release[] = ['mainnet', TESTNET_RELEASE]
+
+/** Mainnet or the testnet: every card, link and signature in the lobby follows this choice. */
+function NetworkSwitch({ release, onChoose }: { release: Release; onChoose: (release: Release) => void }) {
+  return (
+    <div className="lobby-network" role="radiogroup" aria-label="Network">
+      {LOBBY_NETWORKS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={release === option}
+          className="lobby-network-option"
+          title={networkOf(option).testnet ? 'Onyx testnet: free test GNOT' : 'Gno.land mainnet: real GNOT'}
+          onClick={() => onChoose(option)}
+        >
+          {networkOf(option).testnet ? 'Testnet' : 'Mainnet'}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 function AnimatedHeading({ text }: { text: string }) {
@@ -117,7 +142,12 @@ export function TreasuryLobby() {
     openWallet: onOpenWallet,
     openProgramPicker: onBrowseFunds,
     openSetup: onCreateFund,
+    release,
+    chooseNetwork,
   } = useTreasury()
+  const chain = networkOf(release)
+  const showcases = showcasesFor(release)
+  const liveHref = programURL(showcases.live.release, showcases.live.program)
   const dark = useDarkTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const [inboxRetry, setInboxRetry] = useState(0)
@@ -125,7 +155,7 @@ export function TreasuryLobby() {
   const [hoveredNote, setHoveredNote] = useState<GuaranteeKey | null>(null)
   const [artHovered, setArtHovered] = useState(false)
   const inbox = useTreasuryRead<WalletInbox>(
-    signer ? inboxQuery(CURRENT_RELEASE, signer) : null,
+    signer ? inboxQuery(release, signer) : null,
     revision + inboxRetry,
     { keepStale: true, remember: true },
   )
@@ -134,11 +164,11 @@ export function TreasuryLobby() {
   const anyone = inbox.data?.anyone ?? []
   const walletFunds = inbox.data?.funds ?? []
   const hasMoreFunds = Boolean(inbox.data?.hasMoreFunds)
-  const firstFundId = walletFunds[0]?.id ?? LIVE_PROGRAM.id
-  const firstFundRelease = walletFunds[0]?.release ?? CURRENT_RELEASE
+  const firstFundId = walletFunds[0]?.id ?? showcases.live.program
+  const firstFundRelease = walletFunds[0]?.release ?? release
   const forMeHref = `/treasury/for-me?program=${firstFundId}&release=${firstFundRelease}`
-  const grantsHref = programURL(SHOWCASES.grants.release, SHOWCASES.grants.program)
-  const stipendsHref = `/treasury/teams/stipends?program=${SHOWCASES.stipends.program}&release=${SHOWCASES.stipends.release}`
+  const grantsHref = programURL(showcases.grants.release, showcases.grants.program)
+  const stipendsHref = `/treasury/teams/stipends?program=${showcases.stipends.program}&release=${showcases.stipends.release}`
   let stagger = 2
   const nextStagger = (): CSSProperties => ({ '--i': stagger++ } as CSSProperties)
 
@@ -250,6 +280,7 @@ export function TreasuryLobby() {
           </Link>
 
           <nav className="lobby-top-nav" aria-label="Lobby navigation">
+            <NetworkSwitch release={release} onChoose={chooseNetwork} />
             <Link href="/#how" className="lobby-top-link">
               What is Earmarked?
             </Link>
@@ -281,7 +312,7 @@ export function TreasuryLobby() {
                     <span className="lobby-wallet-dot" aria-hidden />
                     <span className="mono">{shortenAddress(signer)}</span>
                     <span className="lobby-wallet-sep" aria-hidden>·</span>
-                    <span>Onyx</span>
+                    <span>{chain.short}</span>
                   </button>
                   <AnimatedHeading text="Your treasury hub." />
                   <p className="lobby-lead lobby-stagger" style={{ '--i': 1 } as CSSProperties}>
@@ -295,7 +326,7 @@ export function TreasuryLobby() {
                   {inbox.error && (
                     <div className="lobby-error lobby-stagger" style={nextStagger()} role="alert">
                       <Icon name="alert" size={16} />
-                      <span>Couldn&apos;t read your funds from Onyx.</span>
+                      <span>Couldn&apos;t read your funds from {chain.short}.</span>
                       <button
                         type="button"
                         className="lobby-text-action"
@@ -342,7 +373,7 @@ export function TreasuryLobby() {
                         <strong>
                           {anyone.length === 1 ? '1 task anyone can run' : `${anyone.length} tasks anyone can run`}
                         </strong>
-                        <small>Keeper duties ready to settle, sweep, or pay out on Onyx.</small>
+                        <small>Keeper duties ready to settle, sweep, or pay out on {chain.short}.</small>
                       </span>
                       <Icon name="arrow" size={16} className="lobby-card-arrow" />
                     </Link>
@@ -350,7 +381,7 @@ export function TreasuryLobby() {
 
                   {!inbox.data && !inbox.error ? (
                     <div className="lobby-loading">
-                      <Skeleton label="Finding your funds on Onyx…" />
+                      <Skeleton label={`Finding your funds on ${chain.short}…`} />
                     </div>
                   ) : inbox.data && walletFunds.length > 0 ? (
                     <>
@@ -424,7 +455,7 @@ export function TreasuryLobby() {
                   ) : inbox.data ? (
                     <>
                       <Link
-                        href={LIVE_PROGRAM_URL}
+                        href={liveHref}
                         className="lobby-card lobby-card-featured lobby-stagger"
                         style={nextStagger()}
                         {...cardFx('limits')}
@@ -433,7 +464,7 @@ export function TreasuryLobby() {
                           <Icon name="bank" size={19} />
                         </span>
                         <span className="lobby-card-copy">
-                          <strong>Explore live Fund #{LIVE_PROGRAM.id}</strong>
+                          <strong>Explore live Fund #{showcases.live.program}</strong>
                           <small>{LIVE_PROGRAM.teams} teams, donor earmarks &amp; a bounded AI agent.</small>
                         </span>
                         <Icon name="arrow" size={17} className="lobby-card-arrow" />
@@ -451,9 +482,9 @@ export function TreasuryLobby() {
                         <span className="lobby-card-copy">
                           <span className="lobby-card-heading">
                             <strong>Apply for a micro-grant</strong>
-                            <span className="lobby-fund-id mono">#{SHOWCASES.grants.program}</span>
+                            <span className="lobby-fund-id mono">#{showcases.grants.program}</span>
                           </span>
-                          <small>Open grants pool anyone on Onyx can apply to.</small>
+                          <small>Open grants pool anyone on {chain.short} can apply to.</small>
                         </span>
                         <Icon name="arrow" size={16} className="lobby-card-arrow" />
                       </Link>
@@ -470,7 +501,7 @@ export function TreasuryLobby() {
                         <span className="lobby-card-copy">
                           <span className="lobby-card-heading">
                             <strong>Run a due stipend payment</strong>
-                            <span className="lobby-fund-id mono">#{SHOWCASES.stipends.program}</span>
+                            <span className="lobby-fund-id mono">#{showcases.stipends.program}</span>
                           </span>
                           <small>Trigger an installment on the recurring stipends fund.</small>
                         </span>
@@ -516,7 +547,7 @@ export function TreasuryLobby() {
                     </span>
                     <span className="lobby-card-copy">
                       <strong>Browse live funds</strong>
-                      <small>Fund #{LIVE_PROGRAM.id} showcase, open grants, stipends &amp; settled funds.</small>
+                      <small>Fund #{showcases.live.program} showcase, open grants, stipends &amp; settled funds.</small>
                     </span>
                     <Icon name="arrow" size={17} className="lobby-card-arrow" />
                   </button>
@@ -525,8 +556,8 @@ export function TreasuryLobby() {
                 <div className="lobby-links lobby-stagger" style={nextStagger()} aria-label="More options">
                   {(walletFunds.length > 0 || Boolean(inbox.error)) && (
                     <>
-                      <Link href={LIVE_PROGRAM_URL} className="lobby-text-action" {...cardFx('limits')}>
-                        Explore live Fund #{LIVE_PROGRAM.id}
+                      <Link href={liveHref} className="lobby-text-action" {...cardFx('limits')}>
+                        Explore live Fund #{showcases.live.program}
                       </Link>
                       <span className="lobby-link-sep" aria-hidden>·</span>
                     </>
@@ -547,7 +578,7 @@ export function TreasuryLobby() {
 
                 <div className="lobby-stack">
                   <Link
-                    href={LIVE_PROGRAM_URL}
+                    href={liveHref}
                     className="lobby-card lobby-card-featured lobby-stagger"
                     style={{ '--i': 2 } as CSSProperties}
                     {...cardFx('limits')}
@@ -556,7 +587,7 @@ export function TreasuryLobby() {
                       <Icon name="bank" size={19} />
                     </span>
                     <span className="lobby-card-copy">
-                      <strong>Explore live Fund #{LIVE_PROGRAM.id}</strong>
+                      <strong>Explore live Fund #{showcases.live.program}</strong>
                       <small>{LIVE_PROGRAM.teams} teams, donor earmarks &amp; a bounded AI agent.</small>
                     </span>
                     <Icon name="arrow" size={17} className="lobby-card-arrow" />
@@ -596,7 +627,7 @@ export function TreasuryLobby() {
                       <BrandImage brand="adena" size={22} />
                     </span>
                     <span className="lobby-card-copy">
-                      <strong>{account ? 'Switch Adena to Onyx' : 'Connect Adena wallet'}</strong>
+                      <strong>{account ? `Switch Adena to ${chain.short}` : 'Connect Adena wallet'}</strong>
                       <small>
                         {account
                           ? `Connected as ${shortenAddress(account.address)}. Switch network to sign.`
@@ -638,7 +669,11 @@ export function TreasuryLobby() {
               </li>
               <li>
                 <Icon name="globe" size={14} />
-                <span>Running on Gno.land Onyx testnet. No real money.</span>
+                <span>
+                  {chain.testnet
+                    ? 'Running on the Gno.land Onyx testnet. No real money.'
+                    : 'Running on Gno.land mainnet. Funds hold real GNOT.'}
+                </span>
               </li>
             </ul>
           </div>
@@ -648,7 +683,7 @@ export function TreasuryLobby() {
           <span>Open-source Gno realms</span>
           <span aria-hidden>·</span>
           <a
-            href={explorerPath(realms(CURRENT_RELEASE).treasury)}
+            href={explorerPath(release, realms(release).treasury)}
             target="_blank"
             rel="noreferrer"
           >

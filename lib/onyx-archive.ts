@@ -1,5 +1,5 @@
-import { realms, type Cursor, type Release } from './budget'
-import { INDEXER_URL, readNode } from './node-read'
+import { networkOf, realms, type Cursor, type Release } from './budget'
+import { indexerUrl, readNode } from './node-read'
 import { OnyxError } from './onyx'
 
 /** No release has events at or before this block. */
@@ -10,6 +10,8 @@ export const deploymentBlock: Record<Release, number> = {
   '4': 1562614,
   '5': 1670512,
   '6': 1690052,
+  // Gno.land mainnet: treasury/v6 was submitted at this height and enabled after GPAS review.
+  mainnet: 2324333,
 }
 
 export type ChainEvent = {
@@ -39,7 +41,7 @@ export type Remember = <T>(key: string, load: () => Promise<T>) => Promise<T>
 const PIECE_SIZES = [50_000, 5_000]
 /** The index runs on more than one machine, and one can be this far behind another. */
 const SETTLED_BLOCKS = 50
-/** A block takes about 4.5 seconds, so asking more often than this cannot find anything new. */
+/** A block takes about 4 seconds, so asking more often than this cannot find anything new. */
 const FRESH_MS = 1_500
 /** The only calls whose arguments say who takes part in a fund. */
 const ROLE_CALLS = ['Configure', 'RotateRoles']
@@ -63,24 +65,25 @@ export function forgetArchive() {
 }
 
 /** The index scans every block it is asked about, so a slow answer is normal and only a very slow one is asked again. */
-export async function queryIndexer(query: string, variables: Record<string, unknown> = {}) {
+export async function queryIndexer(release: Release, query: string, variables: Record<string, unknown> = {}) {
+  const network = networkOf(release)
   const response = await readNode(
-    INDEXER_URL,
+    indexerUrl(network),
     { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) },
     { timeoutMs: 12_000, hedgeMs: [5_000] },
   )
-  if (!response.ok) throw new OnyxError('The Onyx transaction index is temporarily unavailable.')
+  if (!response.ok) throw new OnyxError(`The ${network.short} transaction index is temporarily unavailable.`)
   return (response.body ?? {}) as IndexerReply
 }
 
-export function readableTransactions({ data, errors }: IndexerReply) {
+export function readableTransactions({ data, errors }: IndexerReply, release: Release) {
   if (
     errors?.length ||
     !data ||
     !Number.isInteger(data.latestBlockHeight) ||
     (data.getTransactions !== null && !Array.isArray(data.getTransactions))
   )
-    throw new OnyxError('The Onyx index could not load these transactions. Try again.')
+    throw new OnyxError(`The ${networkOf(release).short} index could not load these transactions. Try again.`)
   return { transactions: data.getTransactions ?? [], indexedHeight: Number(data.latestBlockHeight) }
 }
 
@@ -108,6 +111,7 @@ export function archivePieces(deployed: number, latest: number) {
 async function readBlocks(release: Release, from: number, to?: number): Promise<Archive> {
   const paths = archivedRealms(release)
   const reply = await queryIndexer(
+    release,
     `query($where: FilterTransaction!) {
       latestBlockHeight
       getTransactions(where: $where, order: {heightAndIndex: DESC}) {
@@ -124,7 +128,7 @@ async function readBlocks(release: Release, from: number, to?: number): Promise<
       },
     },
   )
-  const { transactions, indexedHeight } = readableTransactions(reply)
+  const { transactions, indexedHeight } = readableTransactions(reply, release)
   return {
     indexedHeight,
     transactions: transactions.map(({ hash, block_height, index, response, messages }) => {
@@ -142,14 +146,16 @@ async function readBlocks(release: Release, from: number, to?: number): Promise<
 
 async function readPiece(release: Release, from: number, to: number) {
   const { transactions, indexedHeight } = await readBlocks(release, from, to)
-  if (indexedHeight < to + SETTLED_BLOCKS) throw new OnyxError('The Onyx transaction index is still catching up.')
+  if (indexedHeight < to + SETTLED_BLOCKS) {
+    throw new OnyxError(`The ${networkOf(release).short} transaction index is still catching up.`)
+  }
   return transactions
 }
 
 async function readClosedPieces(release: Release, keep: Remember) {
-  const { data } = await queryIndexer('{ latestBlockHeight }')
+  const { data } = await queryIndexer(release, '{ latestBlockHeight }')
   if (!Number.isInteger(data?.latestBlockHeight)) {
-    throw new OnyxError('The Onyx transaction index is temporarily unavailable.')
+    throw new OnyxError(`The ${networkOf(release).short} transaction index is temporarily unavailable.`)
   }
   const { pieces, open } = archivePieces(deploymentBlock[release], Number(data!.latestBlockHeight))
   const loaded = await Promise.all(
@@ -201,10 +207,11 @@ export function isBefore({ block_height, index }: IndexedTransaction, cursor: Cu
 }
 
 /** The exact time of each block, from one request. Blocks the index does not know are left out. */
-export async function readBlockTimes(heights: readonly number[]): Promise<Map<number, string>> {
+export async function readBlockTimes(heights: readonly number[], release: Release): Promise<Map<number, string>> {
   const times = new Map<number, string>()
   if (!heights.length) return times
   const reply = await queryIndexer(
+    release,
     `{ ${heights.map((height, i) => `b${i}: getBlocks(where: {height: {eq: ${height}}}) { height time }`).join(' ')} }`,
   )
   for (const blocks of Object.values((reply.data ?? {}) as Record<string, unknown>)) {

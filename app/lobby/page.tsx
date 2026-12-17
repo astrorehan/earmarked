@@ -6,7 +6,7 @@ import '@/components/treasury/lobby.css'
 
 export const metadata: Metadata = {
   title: 'Treasury',
-  description: 'Run Earmarked funds on Onyx testnet: team budgets, approvals, requests and payouts from one shared fund.',
+  description: 'Run Earmarked funds on Gno.land mainnet or the Onyx testnet: team budgets, approvals, requests and payouts from one shared fund.',
 }
 
 export const dynamic = 'force-static'

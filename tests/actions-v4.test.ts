@@ -6,9 +6,12 @@ import {
   readFields, rotateReviewer, settleProposal, standardPoliciesBatch, submitItem, treasuryAction, vetoProposal,
   type Action,
 } from '../lib/actions'
-import { CHAIN_ID, realms, type Program, type Reservation } from '../lib/budget'
+import { realms, type Program, type Reservation } from '../lib/budget'
+import { NETWORKS } from '../lib/network'
 import { gnokeyCommand, signBatch, tokenFundingCalls, verifiedSponsorRealm } from '../lib/wallet'
 
+/** Release 4 runs on the Onyx testnet. */
+const CHAIN_ID = NETWORKS.testnet.chainId
 const sponsor = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const clerk = 'g1x4rfqjlk06y3vl0yyr57zzaur905639q39mss6'
 const officer = 'g1r6h0wttvk86skc70gmm0arnnxzsphxz2w5yh9p'

@@ -1,12 +1,11 @@
 import { bech32 } from 'bech32'
 import { isBankDenom } from './assets'
 import {
-  CHAIN_ID,
   explorerPath,
   isPolicyLane,
   isPositiveInt64,
+  networkOf,
   realms,
-  RPC_URL,
   type OpenRelease,
 } from './budget'
 import { isAddress } from './wallet'
@@ -159,29 +158,32 @@ export function depositAddress(
   return derivePkgSubAddr(realms(release).deposit, depositSubpath(programID, earmark, refundTo))
 }
 
-/** Link to the deposit address page in gnoweb (`:<id>/<lane or general>/<refundTo>`). */
+/** Link to the deposit address page on the gnoweb of the fund's chain (`:<id>/<lane or general>/<refundTo>`). */
 export function depositExplorerPath(
   programID: string,
   earmark: string,
   refundTo: string,
-  release: OpenRelease = '6',
+  release: OpenRelease,
 ): string {
-  return explorerPath(realms(release).deposit, `${programID}/${earmark || 'general'}/${refundTo}`)
+  return explorerPath(release, realms(release).deposit, `${programID}/${earmark || 'general'}/${refundTo}`)
 }
 
-/** Link to the fund's deposit buckets overview page in gnoweb (`:<id>`). */
-export function depositFundExplorerPath(programID: string, release: OpenRelease = '6'): string {
-  return explorerPath(realms(release).deposit, programID)
+/** Link to the fund's deposit buckets overview page on the gnoweb of its chain (`:<id>`). */
+export function depositFundExplorerPath(programID: string, release: OpenRelease): string {
+  return explorerPath(release, realms(release).deposit, programID)
 }
 
 /** Ready-to-copy `gnokey maketx send` command for funding a plain-transfer deposit address. */
 export function gnokeyDepositSendCommand({
   to,
+  release,
   amount = '1000000',
   denom = 'ugnot',
   from = '<your-key>',
 }: {
   to: string
+  /** The fund's release, which names the chain the coins are sent on. */
+  release: OpenRelease
   amount?: string
   denom?: string
   from?: string
@@ -196,8 +198,8 @@ export function gnokeyDepositSendCommand({
     : `'${value.replaceAll("'", `'"'"'`)}'`)
   return [
     'gnokey maketx send',
-    `-remote ${RPC_URL}`,
-    `-chainid ${CHAIN_ID}`,
+    `-remote ${networkOf(release).rpcUrl}`,
+    `-chainid ${networkOf(release).chainId}`,
     `-to ${quote(to)}`,
     `-send ${quote(`${amount}${denom}`)}`,
     '-gas-fee 1000000ugnot',

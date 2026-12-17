@@ -527,6 +527,56 @@
   overflow-wrap: anywhere;
 }
 
+/* ---------- Network ---------- */
+
+.wizard-network {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border-radius: 1.125rem;
+  background: light-dark(rgb(20 34 28 / 0.045), rgb(255 248 236 / 0.05));
+  box-shadow: var(--wizard-sunk);
+}
+
+.wizard-network-option {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.875rem;
+  background: transparent;
+  color: var(--muted-foreground);
+  text-align: left;
+  transition:
+    background-color 220ms var(--ease),
+    color 220ms var(--ease),
+    box-shadow 220ms var(--ease),
+    transform 240ms var(--wizard-spring);
+}
+
+.wizard-network-option strong {
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+
+.wizard-network-option small {
+  font-size: 0.8125rem;
+}
+
+.wizard-network-option:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.wizard-network-option:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.wizard-network-option[aria-checked='true'] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--wizard-raised);
+}
+
 .wizard-costs {
   display: grid;
   gap: 0.45rem;

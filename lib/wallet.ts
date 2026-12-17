@@ -1,5 +1,5 @@
 import { bech32 } from 'bech32'
-import { CHAIN_ID, hasEarmarks, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, normalizeHash, realms, RPC_URL, type Program, type Release } from './budget'
+import { hasEarmarks, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, networkOf, normalizeHash, realms, type Program, type Release } from './budget'
 import { isBankDenom } from './assets'
 
 export type Call = {
@@ -64,6 +64,7 @@ function attachedCoins(call: Call) {
 
 export function gnokeyCommand(call: Call, address: string) {
   const { gasFee, gasWanted, maxDeposit } = gasForCall(call)
+  const network = networkOf(call.release)
   const send = attachedCoins(call)
   // Free-form text must reach gnokey as one literal argument in a POSIX shell.
   const quote = (value: string) => /^[a-zA-Z0-9_./-]+$/.test(value)
@@ -71,8 +72,8 @@ export function gnokeyCommand(call: Call, address: string) {
     : `'${value.replaceAll("'", `'"'"'`)}'`
   return [
     'gnokey maketx call',
-    `-remote ${RPC_URL}`,
-    `-chainid ${CHAIN_ID}`,
+    `-remote ${network.rpcUrl}`,
+    `-chainid ${network.chainId}`,
     `-pkgpath ${quote(call.realm)}`,
     `-func ${quote(call.method)}`,
     ...call.args.map((arg) => `-args ${quote(arg)}`),
@@ -249,18 +250,25 @@ export async function connectWallet() {
   return readWallet()
 }
 
-export async function switchToOnyx() {
+/** Switches Adena to the chain the release runs on, adding it first if Adena does not know it yet. */
+export async function switchNetwork(release: Release) {
+  const network = networkOf(release)
   const wallet = requireWallet()
-  let result = await wallet.SwitchNetwork(CHAIN_ID)
+  let result = await wallet.SwitchNetwork(network.chainId)
   if (result.type === 'UNADDED_NETWORK') {
     check(
-      await wallet.AddNetwork({ chainId: CHAIN_ID, chainName: 'Onyx Testnet', rpcUrl: RPC_URL }),
-      'Onyx could not be added.',
+      await wallet.AddNetwork({ chainId: network.chainId, chainName: network.name, rpcUrl: network.rpcUrl }),
+      `${network.short} could not be added.`,
     )
-    result = await wallet.SwitchNetwork(CHAIN_ID)
+    result = await wallet.SwitchNetwork(network.chainId)
   }
-  if (result.type !== 'REDUNDANT_CHANGE_REQUEST') check(result, 'Switch to Onyx in Adena.')
+  if (result.type !== 'REDUNDANT_CHANGE_REQUEST') check(result, `Switch to ${network.short} in Adena.`)
   return readWallet()
+}
+
+/** True when the wallet is on the chain the release runs on. */
+export function isOnChainOf(account: Pick<WalletAccount, 'chainId'> | null | undefined, release: Release) {
+  return Boolean(account && account.chainId === networkOf(release).chainId)
 }
 
 export async function signCall(call: Call, expectedAddress: string): Promise<Receipt> {
@@ -270,6 +278,10 @@ export async function signCall(call: Call, expectedAddress: string): Promise<Rec
 export async function signBatch(calls: Call[], expectedAddress: string): Promise<Receipt> {
   const receiptCall = calls.find(({ method }) => ['CreateProgram', 'OpenToken', 'FundToken'].includes(method)) ?? calls[0]
   if (!receiptCall) throw new Error('Choose at least one action to sign.')
+  const chain = networkOf(receiptCall.release)
+  if (calls.some((call) => networkOf(call.release) !== chain)) {
+    throw new Error('One signature covers one chain. Sign the mainnet and testnet actions separately.')
+  }
 
   let gasFee = 0
   let gasWanted = 0
@@ -294,10 +306,10 @@ export async function signBatch(calls: Call[], expectedAddress: string): Promise
   }
 
   const wallet = requireWallet()
-  const network = check(await wallet.GetNetwork(), 'Select Onyx in Adena.')
-  if (network?.chainId !== CHAIN_ID) throw new Error('Switch Adena to Onyx before signing.')
+  const network = check(await wallet.GetNetwork(), `Select ${chain.short} in Adena.`)
+  if (network?.chainId !== chain.chainId) throw new Error(`Switch Adena to ${chain.short} before signing.`)
   const account = await readWallet()
-  if (account.address !== expectedAddress || account.chainId !== CHAIN_ID) {
+  if (account.address !== expectedAddress || account.chainId !== chain.chainId) {
     throw new Error('The wallet account changed. Reopen this action with the active account.')
   }
 
@@ -307,7 +319,7 @@ export async function signBatch(calls: Call[], expectedAddress: string): Promise
       gasFee,
       gasWanted,
       commit: true,
-      networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+      networkInfo: { chainId: chain.chainId, rpcUrl: chain.rpcUrl },
     },
     { isVisibleResult: false },
   )
@@ -334,7 +346,7 @@ export async function signBatch(calls: Call[], expectedAddress: string): Promise
     const reason =
       typeof error === 'object' && 'value' in error && typeof error.value === 'string'
         ? error.value
-        : 'Onyx rejected the transaction. Refresh the fund and review its current state.'
+        : `${chain.short} rejected the transaction. Refresh the fund and review its current state.`
     return { ...receipt, status: 'rejected', error: reason }
   }
   const receivedEvents = deliver?.Events ?? result?.deliver_tx?.events ?? result?.deliverTx?.events

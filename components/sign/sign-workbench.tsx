@@ -9,17 +9,18 @@ import { BrandImage, Icon, PolicyTile, Status } from '@/components/ui'
 import { formatAssetAmount } from '@/lib/assets'
 import {
   ADENA_URL,
-  CHAIN_ID,
-  FAUCET_URL,
   findPolicy,
   formatAmount,
   formatGnot,
   knownPolicyKind,
   policyInfo,
+  networkOf,
   programURL,
+  releasePlace,
   STATUS_LABELS,
   transactionLink,
   type PolicyDetails,
+  type Release,
   type SpendCheckResult,
   type StipendSchedule,
   type Workspace,
@@ -41,7 +42,7 @@ import {
   setWalletRemembered,
   signBatch,
   signCall,
-  switchToOnyx,
+  switchNetwork,
   WALLET_SESSION_KEY,
   type Receipt,
   type WalletAccount,
@@ -68,6 +69,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const { call, realm, method, values, signer: expectedSigner } = request
   const programID = values.programID
   const release = call.release
+  const chain = networkOf(release)
   const lane = values.lane
   const needsSpendCheck = requiresSpendCheck(request)
 
@@ -176,17 +178,17 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
     setWalletError('')
     setWalletBusy(true)
     try {
-      const next = await switchToOnyx()
+      const next = await switchNetwork(release)
       updateAccount(next)
     } catch (error) {
-      setWalletError(error instanceof Error ? error.message : 'Could not switch Adena to Onyx.')
+      setWalletError(error instanceof Error ? error.message : `Could not switch Adena to ${chain.short}.`)
     } finally {
       setWalletBusy(false)
     }
   }
 
   async function handleSign() {
-    if (!account || account.chainId !== CHAIN_ID || signing || spendBlocked || depositBlocked || scheduleBlocked) return
+    if (!account || account.chainId !== chain.chainId || signing || spendBlocked || depositBlocked || scheduleBlocked) return
     setWalletError('')
     setReceipt(undefined)
     setSigning(true)
@@ -275,7 +277,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
     ? scheduleRead.data.schedulesPruned
       ? 'This fund has closed and its schedule records were cleared.'
       : `Schedule #${scheduleID} does not exist in this team.`
-    : stipendScheduleRefusal(call.method, schedule, workspaceRead.data?.height)
+    : stipendScheduleRefusal(call.method, schedule, workspaceRead.data?.height, release)
   const scheduleBlocked = Boolean(scheduleRefused)
   const earmarkLane = call.method === 'Fund' ? (values.earmark ?? '') : ''
   const earmarkPolicy = program && earmarkLane ? findPolicy(program, earmarkLane) : undefined
@@ -292,7 +294,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const leftoverNote = leftoverPreview
     ? formatLeftoverPreviewNote(leftoverPreview, unit ?? 'ugnot', earmarkLane)
     : undefined
-  const onOnyx = account?.chainId === CHAIN_ID
+  const onOnyx = account?.chainId === chain.chainId
   const confirmed = receipt && (receipt.status === 'confirmed' || receipt.status === 'submitted')
 
   return (
@@ -303,7 +305,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
             <Icon name="shield" size={14} />
             {signGroupLabel(method.group)}
           </span>
-          <span className="label-mono">Onyx testnet · Release {release}</span>
+          <span className="label-mono">{releasePlace(release)}</span>
         </div>
         <h1 className="sign-headline">{headline}</h1>
         <p className="sign-sub">
@@ -332,7 +334,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         <div className="sign-note" data-tone="error" role="alert">
           <Icon name="alert" size={18} className="sign-note-icon" />
           <div className="sign-note-body">
-            <strong>This deposit will be refused on Onyx</strong>
+            <strong>This deposit will be refused on {chain.short}</strong>
             <p>{depositRefused}</p>
           </div>
         </div>
@@ -342,7 +344,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         <div className="sign-note" data-tone="error" role="alert">
           <Icon name="alert" size={18} className="sign-note-icon" />
           <div className="sign-note-body">
-            <strong>Onyx would refuse this right now</strong>
+            <strong>{chain.short} would refuse this right now</strong>
             <p>{scheduleRefused}</p>
             <button type="button" className="sign-inline-link" onClick={() => setRevision((value) => value + 1)}>
               <Icon name="refresh" size={15} /> Check again
@@ -370,7 +372,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
               </Status>
             )}
           </div>
-          {spendLoading && <Skeleton label="Checking spending limits on Onyx…" />}
+          {spendLoading && <Skeleton label={`Checking spending limits on ${chain.short}…`} />}
           {spendRead.error && (
             <div className="sign-spend-section">
               <p role="alert" className="form-error">
@@ -412,7 +414,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         <div className="sign-panel-head">
           <h2 id="sign-details-title">Transaction details</h2>
           {workspaceRead.loading && !program && (
-            <span className="label-mono">Reading fund on Onyx…</span>
+            <span className="label-mono">Reading fund on {chain.short}…</span>
           )}
           {program && (
             <Status tone={program.status === 'active' ? 'green' : program.status === 'draft' ? 'violet' : 'muted'}>
@@ -424,7 +426,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
         {workspaceRead.error && (
           <div className="sign-spend-section">
             <p className="sign-sub" role="status">
-              Could not load this fund from Onyx: {workspaceRead.error.replace(/\.$/, '')}. The details below are the
+              Could not load this fund from {chain.short}: {workspaceRead.error.replace(/\.$/, '')}. The details below are the
               checked values from the link.
             </p>
             <button
@@ -464,7 +466,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
 
           {method.params.filter((name) => !SUMMARY_PARAMS.has(name)).map((name) => {
             const rawValue = values[name]
-            const formatted = formatSignArgumentValue(name, rawValue, unit)
+            const formatted = formatSignArgumentValue(name, rawValue, unit, release)
             const isRequestLink = name === 'itemID' && Boolean(lane) && Boolean(programID)
             return (
               <div className="sign-detail-row" key={name}>
@@ -487,7 +489,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
           })}
 
           {schedule && (
-            <ScheduleRows schedule={schedule} quorum={scheduleRead.data?.quorum} unit={unit} />
+            <ScheduleRows schedule={schedule} quorum={scheduleRead.data?.quorum} unit={unit} release={release} />
           )}
 
           <div className="sign-detail-row">
@@ -518,7 +520,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
             <div className="sign-account-box">
               <a
                 className="sign-hash-link mono"
-                href={transactionLink(receipt.hash)}
+                href={transactionLink(receipt.hash, release)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -565,12 +567,12 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
               <BrandImage brand="adena" size={28} />
               <div>
                 <h2 id="sign-wallet-title">Sign with Adena</h2>
-                <small>Onyx testnet ({CHAIN_ID})</small>
+                <small>{chain.name} ({chain.chainId})</small>
               </div>
             </div>
             {account ? (
               <Status tone={onOnyx ? 'green' : 'amber'}>
-                {onOnyx ? 'Connected on Onyx' : 'Switch to Onyx'}
+                {onOnyx ? `Connected on ${chain.short}` : `Switch to ${chain.short}`}
               </Status>
             ) : (
               <Status tone="muted">{installed ? 'Not connected' : 'Adena not detected'}</Status>
@@ -615,12 +617,12 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
             <div className="sign-note" data-tone="error" role="alert">
               <Icon name="alert" size={18} className="sign-note-icon" />
               <div className="sign-note-body">
-                <strong>Onyx rejected the transaction</strong>
+                <strong>{chain.short} rejected the transaction</strong>
                 <p>{receipt.error ?? 'Check the fund state and try again.'}</p>
                 {receipt.hash && (
                   <a
                     className="sign-inline-link mono"
-                    href={transactionLink(receipt.hash)}
+                    href={transactionLink(receipt.hash, release)}
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -641,10 +643,10 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
           {(spendFailedOnChain || depositRefused || depositUnchecked) && (
             <p className="sign-sub" role="status">
               {depositRefused
-                ? 'Signing is disabled because Onyx would refuse this deposit.'
+                ? `Signing is disabled because ${chain.short} would refuse this deposit.`
                 : depositUnchecked
-                  ? 'Signing is disabled until the fund loads from Onyx.'
-                  : 'Signing is disabled because Onyx would refuse this request.'}
+                  ? `Signing is disabled until the fund loads from ${chain.short}.`
+                  : `Signing is disabled because ${chain.short} would refuse this request.`}
             </p>
           )}
 
@@ -683,7 +685,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
                 disabled={walletBusy}
               >
                 <Icon name="refresh" size={18} />
-                {walletBusy ? 'Switching network…' : 'Switch to Onyx'}
+                {walletBusy ? 'Switching network…' : `Switch to ${chain.short}`}
               </button>
             </div>
           ) : (
@@ -700,16 +702,18 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
                   : spendLoading
                     ? 'Checking spending limits…'
                     : depositChecking
-                      ? 'Checking the fund on Onyx…'
+                      ? `Checking the fund on ${chain.short}…`
                       : 'Review and sign in Adena'}
               </button>
             </div>
           )}
 
           <div className="sign-actions">
-            <a className="quiet-link" href={FAUCET_URL} target="_blank" rel="noreferrer">
-              Get test GNOT <Icon name="external" size={14} />
-            </a>
+            {chain.faucetUrl && (
+              <a className="quiet-link" href={chain.faucetUrl} target="_blank" rel="noreferrer">
+                Get test GNOT <Icon name="external" size={14} />
+              </a>
+            )}
             <Link className="quiet-link" href="/ai">
               Connect your AI <Icon name="arrow" size={14} />
             </Link>
@@ -727,7 +731,7 @@ const SCHEDULE_STATUS: Record<Exclude<StipendSchedule['status'], 'active' | 'pen
 }
 
 /** The live schedule behind a stipends call: who is paid, how much, and when the next payment can run. */
-function ScheduleRows({ schedule, quorum, unit }: { schedule: StipendSchedule; quorum?: number; unit?: string }) {
+function ScheduleRows({ schedule, quorum, unit, release }: { schedule: StipendSchedule; quorum?: number; unit?: string; release: Release }) {
   const approvals = schedule.votes.filter((vote) => vote === 'approved').length
   const next = schedule.status === 'pending'
     ? `Waiting for approval${quorum ? ` (${approvals} of ${quorum})` : ''}`
@@ -744,12 +748,12 @@ function ScheduleRows({ schedule, quorum, unit }: { schedule: StipendSchedule; q
       </div>
       <div className="sign-detail-row">
         <dt>Each payment</dt>
-        <dd>{formatSignArgumentValue('amount', schedule.amount, unit)}</dd>
+        <dd>{formatSignArgumentValue('amount', schedule.amount, unit, release)}</dd>
       </div>
       <div className="sign-detail-row">
         <dt>Progress</dt>
         <dd>
-          {schedule.paidCount} of {schedule.totalPayments} paid, every {formatSignArgumentValue('everyBlocks', schedule.everyBlocks)}
+          {schedule.paidCount} of {schedule.totalPayments} paid, every {formatSignArgumentValue('everyBlocks', schedule.everyBlocks, undefined, release)}
         </dd>
       </div>
       <div className="sign-detail-row">
@@ -768,6 +772,7 @@ function ScheduleRows({ schedule, quorum, unit }: { schedule: StipendSchedule; q
 
 export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
   const { release, requests, calls, signer: expectedSigner } = batch
+  const chain = networkOf(release)
   const unit = batchAmountUnit(batch)
   const formatAmountForBatch = (raw: string) => formatSignAmount(raw, unit)
   const headline = describeSignBatch(batch, formatAmountForBatch)
@@ -864,10 +869,10 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
     setWalletError('')
     setWalletBusy(true)
     try {
-      const next = await switchToOnyx()
+      const next = await switchNetwork(release)
       updateAccount(next)
     } catch (error) {
-      setWalletError(error instanceof Error ? error.message : 'Could not switch Adena to Onyx.')
+      setWalletError(error instanceof Error ? error.message : `Could not switch Adena to ${chain.short}.`)
     } finally {
       setWalletBusy(false)
     }
@@ -884,7 +889,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
   const idMismatch = Boolean(createRequest && predictedProgramId && chainNextId && chainNextId !== predictedProgramId)
 
   async function handleSignBatch() {
-    if (!account || account.chainId !== CHAIN_ID || signing || idMismatch) return
+    if (!account || account.chainId !== chain.chainId || signing || idMismatch) return
     setWalletError('')
     setReceipt(undefined)
     setSigning(true)
@@ -905,7 +910,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
   }
 
   const signerMismatch = Boolean(expectedSigner && account && account.address !== expectedSigner)
-  const onOnyx = account?.chainId === CHAIN_ID
+  const onOnyx = account?.chainId === chain.chainId
   const confirmed = receipt && (receipt.status === 'confirmed' || receipt.status === 'submitted')
   const createdProgramId = receipt?.program ?? predictedProgramId
   const fundHref = createdProgramId ? programURL(release, createdProgramId) : '/treasury'
@@ -918,11 +923,11 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
             <Icon name="layers" size={14} />
             Atomic batch · {calls.length} messages
           </span>
-          <span className="label-mono">Onyx testnet · Release {release}</span>
+          <span className="label-mono">{releasePlace(release)}</span>
         </div>
         <h1 className="sign-headline">{headline}</h1>
         <p className="sign-sub">
-          All {calls.length} messages run in one atomic transaction. If any step fails on Onyx, nothing applies.
+          All {calls.length} messages run in one atomic transaction. If any step fails on {chain.short}, nothing applies.
         </p>
       </header>
 
@@ -932,7 +937,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
           <div className="sign-note-body">
             <strong>This link is out of date</strong>
             <p>
-              Another fund was created on Onyx since this link was prepared. This link targets Fund #{predictedProgramId},
+              Another fund was created on {chain.short} since this link was prepared. This link targets Fund #{predictedProgramId},
               but the next available fund number is now Fund #{chainNextId}. Ask your AI assistant to prepare a fresh
               link, or use the setup wizard in Earmarked.
             </p>
@@ -945,7 +950,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
           <Icon name="check" size={18} className="sign-note-icon" />
           <div className="sign-note-body">
             <p>
-              Checked against Onyx: Fund #{predictedProgramId} is the next fund number. Signing once creates
+              Checked against {chain.short}: Fund #{predictedProgramId} is the next fund number. Signing once creates
               {openRequest ? ', configures, and opens' : ' and configures'} it atomically.
             </p>
           </div>
@@ -1007,7 +1012,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
                       <div className="sign-detail-row" key={name}>
                         <dt>{signArgumentLabel(name)}</dt>
                         <dd className={isMonospaceArgument(name) ? 'mono sign-mono-value' : undefined}>
-                          {formatSignArgumentValue(name, entry.values[name], unit)}
+                          {formatSignArgumentValue(name, entry.values[name], unit, release)}
                         </dd>
                       </div>
                     ))}
@@ -1043,7 +1048,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
             <div className="sign-account-box">
               <a
                 className="sign-hash-link mono"
-                href={transactionLink(receipt.hash)}
+                href={transactionLink(receipt.hash, release)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -1091,12 +1096,12 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
               <BrandImage brand="adena" size={28} />
               <div>
                 <h2 id="sign-batch-wallet-title">Sign once with Adena</h2>
-                <small>Onyx testnet ({CHAIN_ID})</small>
+                <small>{chain.name} ({chain.chainId})</small>
               </div>
             </div>
             {account ? (
               <Status tone={onOnyx ? 'green' : 'amber'}>
-                {onOnyx ? 'Connected on Onyx' : 'Switch to Onyx'}
+                {onOnyx ? `Connected on ${chain.short}` : `Switch to ${chain.short}`}
               </Status>
             ) : (
               <Status tone="muted">{installed ? 'Not connected' : 'Adena not detected'}</Status>
@@ -1140,7 +1145,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
             <div className="sign-note" data-tone="error" role="alert">
               <Icon name="alert" size={18} className="sign-note-icon" />
               <div className="sign-note-body">
-                <strong>Onyx rejected the transaction</strong>
+                <strong>{chain.short} rejected the transaction</strong>
                 <p>{receipt.error ?? 'Nothing was created. Check the details and try again.'}</p>
               </div>
             </div>
@@ -1186,7 +1191,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
                 disabled={walletBusy}
               >
                 <Icon name="refresh" size={18} />
-                {walletBusy ? 'Switching network…' : 'Switch to Onyx'}
+                {walletBusy ? 'Switching network…' : `Switch to ${chain.short}`}
               </button>
             </div>
           ) : (
@@ -1208,9 +1213,11 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
           )}
 
           <div className="sign-actions">
-            <a className="quiet-link" href={FAUCET_URL} target="_blank" rel="noreferrer">
-              Get test GNOT <Icon name="external" size={14} />
-            </a>
+            {chain.faucetUrl && (
+              <a className="quiet-link" href={chain.faucetUrl} target="_blank" rel="noreferrer">
+                Get test GNOT <Icon name="external" size={14} />
+              </a>
+            )}
             <Link className="quiet-link" href="/ai">
               Connect your AI <Icon name="arrow" size={14} />
             </Link>

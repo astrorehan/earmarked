@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { LIVE_PROGRAM, LIVE_PROGRAM_URL } from '../../components/landing/live-program'
-import { CHAIN_ID, CURRENT_RELEASE, programURL, realms, SHOWCASES } from '../../lib/budget'
+import { CURRENT_RELEASE, networkOf, programURL, realms, SHOWCASES, TESTNET_RELEASE, TESTNET_SHOWCASES } from '../../lib/budget'
 
 const walletAddress = 'g1aj9pzthj36aav0kff2zcmx9llapa7ng7xzcfct'
 const TREASURY_V6 = realms('6').treasury
+/** The lobby opens on the default network, and a wallet that signs there. */
+const CHAIN_ID = networkOf(CURRENT_RELEASE).chainId
 
-function mockAdenaForWizard(page: Page, remembered: boolean) {
+function mockAdenaForWizard(page: Page, remembered: boolean, chainId = CHAIN_ID) {
   return page.addInitScript(({ address, chainId, treasury, remembered: isRemembered }) => {
     if (isRemembered) window.localStorage.setItem('earmarked-wallet', 'connected')
     ;(window as unknown as { adena?: unknown }).adena = {
@@ -34,7 +36,7 @@ function mockAdenaForWizard(page: Page, remembered: boolean) {
         },
       }),
     }
-  }, { address: walletAddress, chainId: CHAIN_ID, treasury: TREASURY_V6, remembered })
+  }, { address: walletAddress, chainId, treasury: TREASURY_V6, remembered })
 }
 
 async function fillWizardToReview(page: Page) {
@@ -151,7 +153,7 @@ test('bare /treasury opens the Smart App Lobby without preloading Onyx and navig
 
   // Clicking the flagship showcase bypasses the lobby and opens the full workspace.
   await page.getByRole('link', { name: /Explore live Fund #/ }).click()
-  await expect(page).toHaveURL(/\/treasury\?program=3&release=6/)
+  await expect(page).toHaveURL(new RegExp(`/treasury\\?program=${LIVE_PROGRAM.id}&release=${LIVE_PROGRAM.release}`))
   await expect(page.getByRole('heading', { level: 1, name: LIVE_PROGRAM.title })).toBeVisible()
   expect(defaultProgramReads).toBeGreaterThan(0)
 
@@ -297,7 +299,7 @@ test('connected hub with no funds shows live fund, micro-grants, stipends, and p
   const wizard = await fillWizardToReview(page)
   await wizard.getByRole('button', { name: 'Sign and open the fund' }).click()
 
-  await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
+  await expect(page).toHaveURL(new RegExp(`/treasury\\?program=8&release=${CURRENT_RELEASE}`))
   const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })
   await expect(doneDialog).toBeVisible()
   await expect(doneDialog.getByText('Share these links with your approvers')).toBeVisible()
@@ -340,12 +342,12 @@ test('guest connecting inside the lobby wizard lands on the new fund with a conn
   await wizard.getByRole('button', { name: /Connect Adena to create/ }).click()
   await wizard.getByRole('button', { name: 'Sign and open the fund' }).click()
 
-  await expect(page).toHaveURL(/\/treasury\?program=8&release=6/)
+  await expect(page).toHaveURL(new RegExp(`/treasury\\?program=8&release=${CURRENT_RELEASE}`))
   const doneDialog = page.getByRole('dialog', { name: 'Your fund is live' })
   await expect(doneDialog).toBeVisible()
   await doneDialog.getByRole('button', { name: /Open Fund #8/ }).click()
 
-  await expect(page.locator('.ws-topbar .nav-wallet')).toHaveAccessibleDescription('Connected · Onyx testnet')
+  await expect(page.locator('.ws-topbar .nav-wallet')).toHaveAccessibleDescription(`Connected · ${networkOf(CURRENT_RELEASE).name}`)
   await expect(page.getByRole('button', { name: 'Connect Adena wallet' })).toHaveCount(0)
   await expect(page.getByText('Transaction confirmed.')).toBeVisible()
 })
@@ -441,4 +443,64 @@ test('connected hub with more than 2 funds shows All your funds, keeper duties, 
 
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('the lobby network switch shows the Onyx testnet funds, keeps the choice in the address, and creates the fund there', async ({ page }) => {
+  await mockAdenaForWizard(page, false, networkOf(TESTNET_RELEASE).chainId)
+  const asked = new Set<string>()
+  await page.route('**/api/treasury?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const view = query.get('view')
+    asked.add(`${view ?? 'fund'}:${query.get('release')}`)
+    if (view === 'inbox') {
+      return route.fulfill({
+        json: { address: walletAddress, release: query.get('release'), noFunds: true, hasMoreFunds: false, funds: [], needsYou: [], anyone: [] },
+      })
+    }
+    if (view === 'latest') return route.fulfill({ json: { id: '7' } })
+    if (view === 'policy') return route.fulfill({ json: { submitter: walletAddress, reviewers: [] } })
+    if (!view) return route.fulfill({ json: mockLiveWorkspace(query.get('program') ?? '8', TESTNET_RELEASE) })
+    return route.fulfill({ json: {} })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/treasury')
+  const network = page.getByRole('radiogroup', { name: 'Network' })
+  const live = page.getByRole('link', { name: /Explore live Fund #/ })
+  await expect(network.getByRole('radio', { name: 'Mainnet' })).toHaveAttribute('aria-checked', 'true')
+  await expect(live).toHaveAttribute('href', programURL(SHOWCASES.live.release, SHOWCASES.live.program))
+
+  await network.getByRole('radio', { name: 'Testnet' }).click()
+  await expect(page).toHaveURL(/\/treasury\?network=testnet$/)
+  await expect(network.getByRole('radio', { name: 'Testnet' })).toHaveAttribute('aria-checked', 'true')
+  await expect(live).toHaveAttribute('href', programURL(TESTNET_SHOWCASES.live.release, TESTNET_SHOWCASES.live.program))
+
+  // The choice is in the address, so a reload or a shared link opens the testnet too.
+  await page.reload()
+  await expect(network.getByRole('radio', { name: 'Testnet' })).toHaveAttribute('aria-checked', 'true')
+  await expect(live).toHaveAttribute('href', programURL(TESTNET_SHOWCASES.live.release, TESTNET_SHOWCASES.live.program))
+
+  // A fund created from the testnet lobby starts on the testnet, and is signed there.
+  await page.getByRole('button', { name: 'Create a fund', exact: true }).click()
+  const wizard = await fillWizardToReview(page)
+  await expect(wizard.getByRole('radiogroup', { name: 'Network' }).getByRole('radio', { name: /^Testnet/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(wizard.getByText(/Onyx testnet: the same contracts with free GNOT/)).toBeVisible()
+  await wizard.getByRole('button', { name: /Connect Adena to create/ }).click()
+  await wizard.getByRole('button', { name: 'Sign and open the fund' }).click()
+  await expect(page).toHaveURL(new RegExp(`/treasury\\?program=8&release=${TESTNET_RELEASE}`))
+  expect(asked.has(`latest:${TESTNET_RELEASE}`)).toBe(true)
+  expect(asked.has('latest:mainnet')).toBe(false)
+})
+
+test('switching back to mainnet clears the testnet choice from the address', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/treasury?network=testnet')
+  const network = page.getByRole('radiogroup', { name: 'Network' })
+  await expect(network.getByRole('radio', { name: 'Testnet' })).toHaveAttribute('aria-checked', 'true')
+  await network.getByRole('radio', { name: 'Mainnet' }).click()
+  await expect(page).toHaveURL(/\/treasury$/)
+  await expect(page.getByRole('link', { name: /Explore live Fund #/ })).toHaveAttribute(
+    'href',
+    programURL(SHOWCASES.live.release, SHOWCASES.live.program),
+  )
 })

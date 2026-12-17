@@ -1,5 +1,5 @@
 import type { Action, Field } from './actions'
-import { blocksForSeconds, formatBlocksDuration, isNonNegativeInt64, isPositiveInt64, SECONDS_PER_BLOCK } from './budget'
+import { blocksForSeconds, formatBlocksDuration, isNonNegativeInt64, isPositiveInt64, secondsPerBlock, type Release } from './budget'
 
 export const DAY_SECONDS = 86_400
 
@@ -22,14 +22,15 @@ export type DurationChipOption = DurationChip & {
 }
 
 /**
- * Converts a duration in seconds into whole Onyx blocks, respecting optional min/max bounds.
+ * Converts a duration in seconds into whole blocks of the release's chain, respecting optional min/max bounds.
  * The result never exceeds `bounds.max` when a valid positive `max` is set.
  */
 export function blocksForDuration(
   seconds: number,
+  release: Release,
   bounds?: Pick<Field, 'min' | 'max'>,
 ): string {
-  let blocks = BigInt(blocksForSeconds(seconds))
+  let blocks = BigInt(blocksForSeconds(seconds, release))
   if (bounds?.min && isNonNegativeInt64(bounds.min)) {
     const min = BigInt(bounds.min)
     if (blocks < min) blocks = min
@@ -42,18 +43,18 @@ export function blocksForDuration(
 }
 
 /** Resolves the duration chips for a specific blocks field, clamping each option to the field's bounds. */
-export function durationChipOptions(bounds?: Pick<Field, 'min' | 'max'>): DurationChipOption[] {
+export function durationChipOptions(release: Release, bounds?: Pick<Field, 'min' | 'max'>): DurationChipOption[] {
   return DURATION_CHIPS.map((chip) => {
-    const raw = blocksForSeconds(chip.seconds)
-    const blocks = blocksForDuration(chip.seconds, bounds)
+    const raw = blocksForSeconds(chip.seconds, release)
+    const blocks = blocksForDuration(chip.seconds, release, bounds)
     return { ...chip, blocks, clamped: blocks !== raw }
   })
 }
 
-/** Human-readable preview for a block count at Onyx's measured block cadence. */
-export function formatBlocksPreview(blocks: string, allowZero = false): string | undefined {
+/** Human-readable preview for a block count at the measured cadence of the release's chain. */
+export function formatBlocksPreview(blocks: string, release: Release, allowZero = false): string | undefined {
   const trimmed = blocks.trim()
-  if (isPositiveInt64(trimmed)) return `${formatBlocksDuration(trimmed)} at ~${SECONDS_PER_BLOCK}s/block`
+  if (isPositiveInt64(trimmed)) return `${formatBlocksDuration(trimmed, release)} at ~${secondsPerBlock(release)}s/block`
   if (allowZero && trimmed === '0') return 'No delay (0 blocks)'
   return undefined
 }
@@ -122,7 +123,7 @@ export function isCreateFundAction(action: Pick<Action, 'title' | 'fields'>): bo
  * Maps a fund preset to values for only the fields present in the action.
  * Keys keep `asset` ahead of `reserveFloor` so ugnot-to-GNOT formatting sees the preset asset first.
  */
-export function fundPresetValues(preset: FundPreset, fields: readonly Field[]): Record<string, string> {
+export function fundPresetValues(preset: FundPreset, fields: readonly Field[], release: Release): Record<string, string> {
   const byName = new Map(fields.map((field) => [field.name, field]))
   const values: Record<string, string> = {}
 
@@ -131,16 +132,16 @@ export function fundPresetValues(preset: FundPreset, fields: readonly Field[]): 
   if (byName.has('reserveFloor')) values.reserveFloor = preset.reserveFloor
 
   const periodField = byName.get('periodBlocks')
-  if (periodField) values.periodBlocks = blocksForDuration(preset.periodDays * DAY_SECONDS, periodField)
+  if (periodField) values.periodBlocks = blocksForDuration(preset.periodDays * DAY_SECONDS, release, periodField)
 
   const issueField = byName.get('issueBlocks')
-  if (issueField) values.issueBlocks = blocksForDuration(preset.issueDays * DAY_SECONDS, issueField)
+  if (issueField) values.issueBlocks = blocksForDuration(preset.issueDays * DAY_SECONDS, release, issueField)
 
   const holdField = byName.get('holdBlocks') ?? byName.get('maxHold')
-  if (holdField) values[holdField.name] = blocksForDuration(preset.maxHoldDays * DAY_SECONDS, holdField)
+  if (holdField) values[holdField.name] = blocksForDuration(preset.maxHoldDays * DAY_SECONDS, release, holdField)
 
   const govDelayField = byName.get('govDelay')
-  if (govDelayField) values.govDelay = blocksForDuration(preset.govDelayDays * DAY_SECONDS, govDelayField)
+  if (govDelayField) values.govDelay = blocksForDuration(preset.govDelayDays * DAY_SECONDS, release, govDelayField)
 
   return values
 }

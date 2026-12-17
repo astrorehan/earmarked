@@ -5,7 +5,9 @@ import { hasMultiAsset, isPositiveInt64, realms, RELEASES, type ProofEvent, type
 import { isAddress, isOnyxRealmPath } from './wallet'
 
 const grc20Path = 'gno.land/p/nt/grc20/v0'
-const treasuryReleases = new Map(RELEASES.map((release) => [realms(release).treasury, release]))
+// Mainnet runs release 6's treasury at the same path, so one entry per contract version covers both chains: the
+// caller reads the events of one chain's transaction, and the version alone decides how they are read.
+const treasuryReleases = new Map(RELEASES.filter((release) => release !== 'mainnet').map((release) => [realms(release).treasury, release]))
 
 export function realmAddress(path: string) {
   const bytes = createHash('sha256').update(`pkgPath:${path}`).digest().subarray(0, 20)

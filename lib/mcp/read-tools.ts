@@ -9,12 +9,16 @@ import {
   isOfficialFund,
   isSettleReady,
   knownPolicyKind,
+  networkOf,
   normalizeHash,
   programPolicies,
   realms,
   SHOWCASES,
+  showcasesFor,
+  TESTNET_RELEASE,
   type HistoryEvent,
   type ItemFilter,
+  type ProofDetails,
   type Release,
   type Reservation,
   type SpendConstraint,
@@ -39,6 +43,7 @@ import {
   getProgramAtHeight,
   getProof,
   getSpendCheck,
+  OnyxError,
 } from '../onyx'
 import { getHistory } from '../onyx-indexer'
 import { evaluatePolicySpend } from '../spending'
@@ -158,12 +163,14 @@ const SHOWCASE_LABELS: Record<keyof typeof SHOWCASES, string> = {
   settled: 'settled showcase',
   grants: 'open grants showcase',
   stipends: 'stipends showcase',
+  govdao: 'GovDAO return showcase',
 }
 
 /** Names the project's showcase funds and flags funds someone else created, so an assistant knows which to show. */
 export function fundTag(release: Release, id: string) {
-  const showcase = (Object.keys(SHOWCASES) as (keyof typeof SHOWCASES)[])
-    .find((key) => SHOWCASES[key].release === release && SHOWCASES[key].program === id)
+  const showcases = showcasesFor(release)
+  const showcase = (Object.keys(showcases) as (keyof typeof SHOWCASES)[])
+    .find((key) => showcases[key].release === release && showcases[key].program === id)
   if (showcase) return SHOWCASE_LABELS[showcase]
   return isOfficialFund(release, id) ? undefined : 'community fund'
 }
@@ -529,13 +536,30 @@ export async function handleGetActivity(args: {
   }
 }
 
-export async function handleVerifyPayout(args: { hash: string }): Promise<ToolResult> {
+/**
+ * A hash alone does not say which chain it is on. Without a release, mainnet is asked first and the Onyx testnet only
+ * when mainnet has no such transaction.
+ */
+async function findProof(hash: string, release?: string): Promise<{ release: Release; proof: ProofDetails }> {
+  const first = resolveRelease(release)
+  try {
+    return { release: first, proof: await getProof(hash, first) }
+  } catch (error) {
+    const fallback: Release = TESTNET_RELEASE
+    const notFound = error instanceof OnyxError && error.status === 404
+    if (release?.trim() || !notFound || networkOf(first) === networkOf(fallback)) throw error
+    return { release: fallback, proof: await getProof(hash, fallback) }
+  }
+}
+
+export async function handleVerifyPayout(args: { hash: string; release?: string }): Promise<ToolResult> {
   try {
     const normalized = normalizeHash(args.hash.trim())
     if (!normalized) {
       return toolError('Enter a valid 64-character hex transaction hash.')
     }
-    const proof = await getProof(normalized)
+    const { release, proof } = await findProof(normalized, args.release)
+    const chain = networkOf(release)
     const withdrawals = proof.events
       .filter((event) => event.type === 'Withdrawn' || event.type === 'Redeemed')
       .map((event) => ({
@@ -549,10 +573,12 @@ export async function handleVerifyPayout(args: { hash: string }): Promise<ToolRe
           .join('; ')
       : 'no decoded transfers'
     const summary = proof.status === 'success'
-      ? `Verified transaction ${proof.hash} at block ${proof.height}: ${proof.transfers.length} transfer(s) (${transferLine}), ${withdrawals.length} withdrawal/redemption event(s).`
-      : `Transaction ${proof.hash} failed at block ${proof.height}: ${proof.error ?? 'unknown error'}.`
+      ? `Verified transaction ${proof.hash} on ${chain.name} at block ${proof.height}: ${proof.transfers.length} transfer(s) (${transferLine}), ${withdrawals.length} withdrawal/redemption event(s).`
+      : `Transaction ${proof.hash} failed on ${chain.name} at block ${proof.height}: ${proof.error ?? 'unknown error'}.`
     return toolSuccess(summary, {
       hash: proof.hash,
+      network: chain.name,
+      chainId: chain.chainId,
       height: proof.height,
       status: proof.status,
       ...(proof.error && { error: proof.error }),
@@ -769,7 +795,7 @@ export async function handleGetDepositAddress(args: {
     const address = deposit?.address || depositAddress(id, earmark, refundTo, release)
     const subpath = depositSubpath(id, earmark, refundTo)
     const explorerUrl = depositExplorerPath(id, earmark, refundTo, release)
-    const gnokeySendCommand = gnokeyDepositSendCommand({ to: address, amount: '1000000', denom: asset })
+    const gnokeySendCommand = gnokeyDepositSendCommand({ to: address, release, amount: '1000000', denom: asset })
     const bucketLabel = earmark ? `earmark "${earmark}"` : 'the general fund'
     const unit = program ? programUnit(program) : asset
     const shown = (value: string) => readableAmount(value, unit)

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import {
+  isRelease,
+  networkOf,
   programPolicies,
   type Fund,
   type PolicyDetails,
@@ -12,7 +14,11 @@ import {
 
 export const TREASURY_READ_TIMEOUT_MS = 12_000
 
-const onyxUnavailableMessage = 'Onyx is temporarily unavailable. Try again.'
+/** The read names the release, and so the chain that did not answer. Without one the server reads the Onyx testnet. */
+function unavailableMessage(query: string) {
+  const release = new URLSearchParams(query).get('release') ?? '1'
+  return `${isRelease(release) ? networkOf(release).short : 'The chain'} is temporarily unavailable. Try again.`
+}
 
 /** A failed treasury read. `status` is the HTTP status when the route answered, so callers can tell a program
  * Onyx does not have (404) or a malformed link (400) from Onyx not answering at all. */
@@ -52,6 +58,7 @@ export async function readTreasury<T>(query: string, signal?: AbortSignal): Prom
     else signal.addEventListener('abort', abort, { once: true })
   }
 
+  const onyxUnavailableMessage = unavailableMessage(query)
   try {
     const live = performance.now() < liveUntil ? `&live=${Date.now()}` : ''
     const response = await fetch(`/api/treasury?${query}${live}`, { signal: controller.signal, cache: 'no-store' })

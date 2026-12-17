@@ -70,12 +70,12 @@ test('predictNextProgramId increments non-negative int64 ids and rejects invalid
 })
 
 test('daysToBlocks converts days via blocksForDuration and preserves 0 when allowZero is true', () => {
-  assert.equal(daysToBlocks(1), blocksForDuration(DAY_SECONDS, { min: '1', max: '2147483647' }))
-  assert.equal(daysToBlocks(30), blocksForDuration(30 * DAY_SECONDS, { min: '1', max: '2147483647' }))
-  assert.equal(daysToBlocks(0), null)
-  assert.equal(daysToBlocks(0, { allowZero: true }), '0')
-  assert.equal(daysToBlocks(-5, { allowZero: true }), null)
-  assert.equal(daysToBlocks(Number.NaN), null)
+  assert.equal(daysToBlocks(1, '6'), blocksForDuration(DAY_SECONDS, '6', { min: '1', max: '2147483647' }))
+  assert.equal(daysToBlocks(30, '6'), blocksForDuration(30 * DAY_SECONDS, '6', { min: '1', max: '2147483647' }))
+  assert.equal(daysToBlocks(0, '6'), null)
+  assert.equal(daysToBlocks(0, '6', { allowZero: true }), '0')
+  assert.equal(daysToBlocks(-5, '6', { allowZero: true }), null)
+  assert.equal(daysToBlocks(Number.NaN, '6'), null)
 })
 
 test('parseAddressList handles commas, newlines, spaces, and semicolons', () => {
@@ -119,10 +119,10 @@ test('SETUP_TEMPLATES includes all 6 templates in wizard order and builds exact 
 
   for (const template of SETUP_TEMPLATES) {
     const plan = populateTemplate(template.id)
-    const validation = validateSetupPlan(plan)
+    const validation = validateSetupPlan(plan, '6')
     assert.equal(validation.valid, true, `${template.id} failed validation: ${JSON.stringify(validation.errors)}`)
 
-    const built = buildSetupCalls(plan, '6')
+    const built = buildSetupCalls(plan, '6', '6')
     const teamCount = plan.teams.length
     assert.equal(built.calls.length, expectedCounts[template.id], `${template.id} call count`)
     assert.equal(built.calls.length, 1 + teamCount * 2 + 1)
@@ -173,24 +173,24 @@ test('SETUP_TEMPLATES includes all 6 templates in wizard order and builds exact 
 
 test('exact call arguments for hackathon-prize-pool, sub-dao-ai-agent, and draft mode', () => {
   const hackathon = populateTemplate('hackathon-prize-pool')
-  const built = buildSetupCalls(hackathon, '9')
+  const built = buildSetupCalls(hackathon, '9', '6')
 
   // CreateProgram(title, asset, reserveFloor, periodBlocks, issueBlocks, maxHold, govDelay)
   assert.deepEqual(built.calls[0].args, [
     'Hackathon prize pool',
     'ugnot',
     '0',
-    daysToBlocks(90),
-    daysToBlocks(210),
-    daysToBlocks(14),
-    daysToBlocks(1, { allowZero: true }),
+    daysToBlocks(90, '6'),
+    daysToBlocks(210, '6'),
+    daysToBlocks(14, '6'),
+    daysToBlocks(1, '6', { allowZero: true }),
   ])
   // AddPolicy: applications (open_grants) + milestones (maintenance)
   assert.deepEqual(built.calls[1].args, ['9', 'applications', v6.openGrants, '5000000', '1000000', 'false'])
   assert.deepEqual(built.calls[2].args, ['9', 'milestones', v6.maintenance, '10000000', '5000000', 'false'])
   // Configure: open_grants + maintenance
   assert.equal(built.calls[3].realm, v6.openGrants)
-  assert.deepEqual(built.calls[3].args, ['9', 'applications', `${A2},${A3},${A4}`, '2', '25', daysToBlocks(14)])
+  assert.deepEqual(built.calls[3].args, ['9', 'applications', `${A2},${A3},${A4}`, '2', '25', daysToBlocks(14, '6')])
   assert.equal(built.calls[4].realm, v6.maintenance)
   assert.deepEqual(built.calls[4].args, ['9', 'milestones', A1, `${A2},${A3},${A4}`, '2'])
   // Open
@@ -206,7 +206,7 @@ test('exact call arguments for hackathon-prize-pool, sub-dao-ai-agent, and draft
 
   // Sub-DAO + AI Agent exact Configure calls (escalation + optimistic)
   const subDao = populateTemplate('sub-dao-ai-agent')
-  const subDaoBuilt = buildSetupCalls(subDao, '12')
+  const subDaoBuilt = buildSetupCalls(subDao, '12', '6')
   assert.equal(subDaoBuilt.calls[3].realm, v6.escalation)
   assert.deepEqual(subDaoBuilt.calls[3].args, [
     '12',
@@ -226,12 +226,12 @@ test('exact call arguments for hackathon-prize-pool, sub-dao-ai-agent, and draft
     A7,
     A2,
     A8,
-    daysToBlocks(1, { min: '2' }),
+    daysToBlocks(1, '6', { min: '2' }),
   ])
 
   // Draft mode (initialDeposit = '0') omits Open
   const draftPlan: SetupPlan = { ...hackathon, initialDeposit: '0' }
-  const draftBuilt = buildSetupCalls(draftPlan, '10')
+  const draftBuilt = buildSetupCalls(draftPlan, '10', '6')
   assert.equal(draftBuilt.opensFund, false)
   assert.equal(draftBuilt.calls.length, 5)
   assert.equal(draftBuilt.calls.some((c) => c.method === 'Open'), false)
@@ -240,17 +240,17 @@ test('exact call arguments for hackathon-prize-pool, sub-dao-ai-agent, and draft
 
 test('exact call arguments for hackathon-team (expenses reimbursements + prize split stipends)', () => {
   const teamFund = populateTemplate('hackathon-team')
-  const built = buildSetupCalls(teamFund, '11')
+  const built = buildSetupCalls(teamFund, '11', '6')
 
   assert.equal(built.calls.length, 6)
   assert.deepEqual(built.calls[0].args, [
     'Hackathon team fund',
     'ugnot',
     '0',
-    daysToBlocks(30),
-    daysToBlocks(120),
-    daysToBlocks(7),
-    daysToBlocks(1, { allowZero: true }),
+    daysToBlocks(30, '6'),
+    daysToBlocks(120, '6'),
+    daysToBlocks(7, '6'),
+    daysToBlocks(1, '6', { allowZero: true }),
   ])
   assert.deepEqual(built.calls[1].args, ['11', 'expenses', v6.reimbursements, '1000000', '500000', 'false'])
   assert.deepEqual(built.calls[2].args, ['11', 'prize', v6.stipends, '3000000', '1000000', 'false'])
@@ -273,14 +273,14 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
   const base = populateTemplate('oss-project-budget')
 
   // Bad title
-  const emptyTitle = validateSetupPlan({ ...base, title: '   ' })
+  const emptyTitle = validateSetupPlan({ ...base, title: '   ' }, '6')
   assert.equal(emptyTitle.valid, false)
   assert.ok(emptyTitle.basicsErrors.title)
 
-  const badCharTitle = validateSetupPlan({ ...base, title: 'Fund | bad' })
+  const badCharTitle = validateSetupPlan({ ...base, title: 'Fund | bad' }, '6')
   assert.ok(badCharTitle.basicsErrors.title)
 
-  const longTitle = validateSetupPlan({ ...base, title: 'a'.repeat(81) })
+  const longTitle = validateSetupPlan({ ...base, title: 'a'.repeat(81) }, '6')
   assert.ok(longTitle.basicsErrors.title)
 
   // GRC20 with positive initialDeposit refused
@@ -290,7 +290,7 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
     reserveFloor: '0',
     initialDeposit: '100',
     teams: base.teams.map((t) => ({ ...t, periodCap: '100', itemCap: '50' })),
-  })
+  }, '6')
   assert.ok(grc20Open.basicsErrors.initialDeposit)
 
   // GRC20 as draft (initialDeposit = '0') succeeds
@@ -300,11 +300,11 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
     reserveFloor: '0',
     initialDeposit: '0',
     teams: base.teams.map((t) => ({ ...t, periodCap: '100', itemCap: '50' })),
-  })
+  }, '6')
   assert.equal(grc20Draft.valid, true)
 
   // Negative reserveFloor / zero durations
-  const badTiming = validateSetupPlan({ ...base, reserveFloor: '-1', periodDays: 0, issueDays: 0, maxHoldDays: 0, govDelayDays: -1 })
+  const badTiming = validateSetupPlan({ ...base, reserveFloor: '-1', periodDays: 0, issueDays: 0, maxHoldDays: 0, govDelayDays: -1 }, '6')
   assert.ok(badTiming.basicsErrors.reserveFloor)
   assert.ok(badTiming.basicsErrors.periodDays)
   assert.ok(badTiming.basicsErrors.issueDays)
@@ -312,7 +312,7 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
   assert.ok(badTiming.basicsErrors.govDelayDays)
 
   // Zero teams / > 8 teams
-  assert.ok(validateSetupPlan({ ...base, teams: [] }).teamsErrors.teams)
+  assert.ok(validateSetupPlan({ ...base, teams: [] }, '6').teamsErrors.teams)
   const nineTeams = Array.from({ length: 9 }, (_, i) => ({
     lane: `team${i + 1}`,
     kind: 'reimbursements' as const,
@@ -322,7 +322,7 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
     clerk: A1,
     financeOfficer: A2,
   }))
-  assert.ok(validateSetupPlan({ ...base, teams: nineTeams }).teamsErrors.teams)
+  assert.ok(validateSetupPlan({ ...base, teams: nineTeams }, '6').teamsErrors.teams)
 
   // Reserved lane name & duplicate lane names
   const reserved = validateSetupPlan({
@@ -331,7 +331,7 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
       { ...base.teams[0], lane: 'general' },
       { ...base.teams[1], lane: 'donor' },
     ],
-  })
+  }, '6')
   assert.ok(reserved.teamsErrors['teams.0.lane'])
   assert.ok(reserved.teamsErrors['teams.1.lane'])
 
@@ -341,14 +341,14 @@ test('validateSetupPlan catches fund basics and cap validation errors inline', (
       { ...base.teams[0], lane: 'core' },
       { ...base.teams[1], lane: 'core' },
     ],
-  })
+  }, '6')
   assert.ok(duplicate.teamsErrors['teams.1.lane'])
 
   // itemCap > periodCap
   const badCaps = validateSetupPlan({
     ...base,
     teams: [{ ...base.teams[0], periodCap: '1', itemCap: '2' }, base.teams[1]],
-  })
+  }, '6')
   assert.match(badCaps.teamsErrors['teams.0.itemCap'], /fit within/)
 })
 
@@ -363,7 +363,7 @@ test('validateSetupPlan catches role, quorum, and window errors for every policy
       { ...maintTeam, coordinator: A1, reviewers: [A1, A2], quorum: 3 },
       { kind: 'reimbursements', lane: 'reimbursements', periodCap: '1', itemCap: '0.5', canBreachFloor: false, clerk: A1, financeOfficer: A1 },
     ],
-  })
+  }, '6')
   assert.match(badMaint.teamsErrors['teams.0.reviewers'], /coordinator cannot also be a reviewer/i)
   assert.match(badMaint.teamsErrors['teams.0.quorum'], /between 2 and 2/)
   assert.match(badMaint.teamsErrors['teams.1.financeOfficer'], /different address/)
@@ -395,7 +395,7 @@ test('validateSetupPlan catches role, quorum, and window errors for every policy
         challengeDays: 3, // equals maxHoldDays=3 -> no 2-block settlement buffer
       },
     ],
-  })
+  }, '6')
   assert.ok(badEsc.teamsErrors['teams.0.pettyApprover'])
   assert.match(badEsc.teamsErrors['teams.0.reviewers'], /finance approver cannot also be/i)
   assert.ok(badEsc.teamsErrors['teams.0.quorum'])
@@ -419,14 +419,33 @@ test('validateSetupPlan catches role, quorum, and window errors for every policy
         maxHoldDays: 30, // > fund maxHoldDays of 7
       },
     ],
-  })
+  }, '6')
   assert.match(badOg.teamsErrors['teams.0.reviewers'], /different address/)
   assert.ok(badOg.teamsErrors['teams.0.quorum'])
   assert.ok(badOg.teamsErrors['teams.0.maxOpen'])
   assert.ok(badOg.teamsErrors['teams.0.maxHoldDays'])
 
-  assert.throws(() => buildSetupCalls(badOg ? { ...ogBase, teams: [{ ...ogTeam, maxOpen: 51 }] } : ogBase, '6'))
-  assert.throws(() => buildSetupCalls(ogBase, '0'), /positive integer/)
+  assert.throws(() => buildSetupCalls(badOg ? { ...ogBase, teams: [{ ...ogTeam, maxOpen: 51 }] } : ogBase, '6', '6'))
+  assert.throws(() => buildSetupCalls(ogBase, '0', '6'), /positive integer/)
+})
+
+test('the same plan builds for Gno.land mainnet: same realms and order, mainnet calls and mainnet block counts', () => {
+  const plan = populateTemplate('hackathon-prize-pool')
+  assert.equal(validateSetupPlan(plan, 'mainnet').valid, true)
+  const mainnet = buildSetupCalls(plan, '6', 'mainnet')
+  const testnet = buildSetupCalls(plan, '6', '6')
+  assert.deepEqual(
+    mainnet.calls.map(({ realm, method }) => `${method} ${realm}`),
+    testnet.calls.map(({ realm, method }) => `${method} ${realm}`),
+  )
+  assert.ok(mainnet.calls.every((call) => call.release === 'mainnet'))
+  assert.ok(testnet.calls.every((call) => call.release === '6'))
+  // The same 90 days is fewer of the slower mainnet blocks.
+  assert.equal(mainnet.calls[0].args[3], daysToBlocks(90, 'mainnet'))
+  assert.equal(daysToBlocks(1, 'mainnet'), '22041')
+  assert.equal(daysToBlocks(1, '6'), '23352')
+  assert.notEqual(mainnet.calls[0].args[3], testnet.calls[0].args[3])
+  assert.match(mainnet.summaryLines.join('\n'), /Gno\.land mainnet/)
 })
 
 test('createBlankTeam generates unique lane slugs and estimateSetupBatchBudget handles empty/open calls', () => {
@@ -438,6 +457,7 @@ test('createBlankTeam generates unique lane slugs and estimateSetupBatchBudget h
 })
 
 test('createProgram routes release 6 to the setup wizard and keeps older releases on ActionDialog', () => {
+  assert.equal(createProgram('mainnet').setupWizard, 'mainnet')
   assert.equal(createProgram('6').setupWizard, '6')
   assert.equal(createProgram('5').setupWizard, undefined)
   assert.equal(createProgram('4').setupWizard, undefined)
@@ -470,16 +490,16 @@ test('a stipends team joins the one-signature setup with its approvers and quoru
   const team = createBlankTeam('stipends', plan.teams.map(({ lane }) => lane), plan.maxHoldDays)
   assert.equal(team.lane, 'stipends')
   plan.teams.push(team)
-  const invalid = validateSetupPlan(plan)
+  const invalid = validateSetupPlan(plan, '6')
   assert.equal(invalid.valid, false)
   assert.match(invalid.errors['teams.2.approvers'] ?? '', /approver/)
 
   if (team.kind !== 'stipends') throw new Error('expected a stipends team')
   team.approvers = [A5, A6]
   team.quorum = 3
-  assert.match(validateSetupPlan(plan).errors['teams.2.quorum'] ?? '', /between 1 and 2/)
+  assert.match(validateSetupPlan(plan, '6').errors['teams.2.quorum'] ?? '', /between 1 and 2/)
   team.quorum = 2
-  const built = buildSetupCalls(plan, '8')
+  const built = buildSetupCalls(plan, '8', '6')
   const add = built.calls.find((call) => call.method === 'AddPolicy' && call.args[1] === 'stipends')
   assert.equal(add?.args[2], v6.stipends)
   const configure = built.calls.find((call) => call.realm === v6.stipends)

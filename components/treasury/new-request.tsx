@@ -4,7 +4,7 @@ import { Avatar } from '@/components/avatar'
 import { CoinAmount } from '@/components/budget-card'
 import { BrandImage, Icon, PolicyTile } from '@/components/ui'
 import { programAssetUnit } from '@/lib/assets'
-import { findPolicy, hasEarmarks, isExitWindowOpen, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
+import { chainName, findPolicy, hasEarmarks, isExitWindowOpen, shortenAddress, type PolicyDetails, type Program, type ProgramRoles } from '@/lib/budget'
 import { evaluatePolicySpend } from '@/lib/spending'
 import { Dialog } from './dialog'
 import type { Team } from './workspace'
@@ -40,7 +40,7 @@ export function requestOptions(
           : hasEarmarks(program.release) && isExitWindowOpen(policy, program.status)
             ? 'This team is paused while a limit change is queued'
             : team.kind === 'custom'
-              ? 'Takes requests through its own rules on Onyx'
+              ? `Takes requests through its own rules on ${chainName(program.release)}`
               : !details
                 ? loading ? 'Reading who asks…' : 'Who asks could not be read'
                 : max === 0n && team.kind !== 'stipends'
@@ -87,7 +87,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
           ? 'Pick the team to apply to. Anyone with a wallet can submit an application.'
           : hasOpenGrants
             ? 'Pick the team that pays. Open grants teams take applications from any wallet; other teams only accept requests from their requester.'
-            : 'Pick the team that pays. Each team has one requester, and Onyx only takes a request from that wallet.'}
+            : `Pick the team that pays. Each team has one requester, and ${chainName(program.release)} only takes a request from that wallet.`}
       </p>
       <ul className="request-teams" aria-label="Teams">
         {options.map((option) => {
@@ -144,7 +144,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
         <div className="request-connect">
           <p>
             {connected
-              ? 'Switch your wallet to Onyx to ask for money.'
+              ? `Switch your wallet to ${chainName(program.release)} to ask for money.`
               : allOpenGrants
                 ? 'Connect your wallet to apply for a grant.'
                 : hasOpenGrants
@@ -152,7 +152,7 @@ export function NewRequestDialog({ program, options, connected, signer, onChoose
                   : 'Connect the requester’s wallet to ask for money.'}
           </p>
           <button type="button" className="button button-small" onClick={onConnect}>
-            <BrandImage brand="adena" size={17} /> {connected ? 'Switch to Onyx' : 'Connect Adena'}
+            <BrandImage brand="adena" size={17} /> {connected ? `Switch to ${chainName(program.release)}` : 'Connect Adena'}
           </button>
         </div>
       ) : ready.length === 0 && (

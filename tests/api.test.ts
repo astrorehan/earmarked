@@ -101,6 +101,12 @@ test('treasury reads turn gateway pages and network failures into the Onyx outag
     status: 404,
   })
   await assert.rejects(readTreasury('program=1&release=4'), { message: outage, status: 200 })
+  // A mainnet read names Gno.land, the chain that did not answer.
+  answers.push(() => new Response('<html>Bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }))
+  await assert.rejects(readTreasury('program=1&release=mainnet'), {
+    message: 'Gno.land is temporarily unavailable. Try again.',
+    status: 502,
+  })
 })
 
 test('policy roles project address fields from the exact realm pinned in the program', async (t) => {
@@ -173,7 +179,7 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
     ],
   }
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    assert.equal(String(input), transactionLink(DEMO.payoutTx))
+    assert.equal(String(input), transactionLink(DEMO.payoutTx, DEMO.release))
     return Response.json({
       result: {
         height: '1468696',
@@ -188,13 +194,28 @@ test('proof endpoint decodes native Onyx bank and Gno events without counting a 
   assert.equal(result.status, 'success')
   assert.equal(result.hash, DEMO.payoutTx)
   assert.equal(result.height, '1468696')
-  assert.equal(result.rawRpcUrl, transactionLink(DEMO.payoutTx))
+  assert.equal(result.rawRpcUrl, transactionLink(DEMO.payoutTx, DEMO.release))
   assert.deepEqual(result.events[1], {
     type: 'Withdrawn', pkg_path: realms('2').treasury, attrs: withdrawal.attrs,
   })
   assert.deepEqual(result.transfers, [{
     source: 'bank', amount: '600000', denom: 'ugnot', sender: treasury, recipient: clerk,
   }])
+})
+
+test('proof reads for mainnet funds go to the Gno.land RPC and never to Onyx', async (t) => {
+  const hash = '5e'.repeat(32)
+  const seen: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    seen.push(String(input))
+    return Response.json({ error: { code: -32603, message: 'Internal error', data: 'tx not found' } })
+  })
+  const response = await request(`view=proof&hash=${hash}&release=mainnet`)
+  assert.equal(response.status, 404)
+  assert.match((await response.json()).error, /could not be found on Gno\.land/)
+  assert.deepEqual(seen, [transactionLink(hash, 'mainnet')])
+  assert.ok(seen[0].startsWith('https://rpc.gno.land:443/'))
+  assert.notEqual(transactionLink(hash, 'mainnet'), transactionLink(hash, '6'))
 })
 
 const topUpHash = '67ee1470da74c9186511c09bd44df0a89245eff8cb2a97c84045ada04bd669bd'
@@ -218,7 +239,7 @@ const topUpFunded = {
 
 test('proof endpoint attributes the Onyx v4 top-up to the observer exactly once', async (t) => {
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    assert.equal(String(input), transactionLink(topUpHash))
+    assert.equal(String(input), transactionLink(topUpHash, '4'))
     return Response.json({
       result: {
         height: '1562779',
@@ -322,7 +343,7 @@ test('v4 proof reports a bank payout and sponsor refund in the bank asset, once 
   const payment = payoutBank(denom, clerk)
   const refund = payoutBank(denom, sponsor)
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    if (String(input) === transactionLink(hash)) return proofResult([
+    if (String(input) === transactionLink(hash, '4')) return proofResult([
       payment, withdrawal('2', '125', clerk), refund, withdrawal('2', '125', sponsor, 'refund'),
     ])
     assert.equal(rpcInput(input).data, `${realms('4').treasury}.GetProgram(2).Asset`)
@@ -341,7 +362,7 @@ test('v4 proof correlates duplicate amounts by program asset and endpoints', asy
   const second = payoutBank('ugnot', clerk)
   const first = payoutBank('uother', clerk)
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    if (String(input) === transactionLink(hash)) return proofResult([
+    if (String(input) === transactionLink(hash, '4')) return proofResult([
       decoy, second, first, withdrawal('8', '125', clerk), withdrawal('2', '125', clerk),
     ])
     const { data } = rpcInput(input)
@@ -364,7 +385,7 @@ test('v4 proof verifies GRC20 payouts and refunds against the registered token I
     token: creditsToken, value: '125', from: treasuryV4Address, to,
   }, path)
   const fetch = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    if (String(input) === transactionLink(hash)) return proofResult([
+    if (String(input) === transactionLink(hash, '4')) return proofResult([
       transfer(clerk), withdrawal('6', '125', clerk),
       transfer(clerk, 'gno.land/r/example/credits/v1'),
       transfer(sponsor), withdrawal('6', '125', sponsor, 'refund'),
@@ -386,7 +407,7 @@ test('v4 proof distinguishes verified bank, ledger metadata and unknown asset ev
   const otherProgram = movementEvent('ProgramCreated', { program: '8', asset: 'ugnot' }, realms('3').treasury)
   const unrelated = payoutBank('ugnot', officer, observer)
   t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
-    if (String(input) === transactionLink(hash)) return proofResult([
+    if (String(input) === transactionLink(hash, '4')) return proofResult([
       payoutBank('uother', clerk), withdrawal('4', '125', clerk),
       otherProgram, unrelated, withdrawal('8', '125', officer),
       withdrawal('6', '125', sponsor, 'refund'),

@@ -3,6 +3,7 @@
 import { Status } from '@/components/ui'
 import { payDueSchedule, stopSchedule, voteSchedule, type Action } from '@/lib/actions'
 import {
+  type Release,
   explorerPath,
   formatAmount,
   formatBlocksDuration,
@@ -23,14 +24,14 @@ const SCHEDULE_STATUS: Record<StipendSchedule['status'], { label: string; tone: 
   rejected: { label: 'Rejected', tone: 'muted' },
 }
 
-function nextPaymentText(schedule: StipendSchedule, height: string): string {
+function nextPaymentText(schedule: StipendSchedule, height: string, release: Release): string {
   if (schedule.status !== 'active') return ''
   if (schedule.dueNow) return 'Due now'
   if (height === '0') return `At block ${formatAmount(schedule.nextDueHeight)}`
   const wait = BigInt(schedule.nextDueHeight) - BigInt(height)
   return wait <= 0n
     ? 'Due now'
-    : `At block ${formatAmount(schedule.nextDueHeight)} (${formatBlocksDuration(wait.toString())} from now)`
+    : `At block ${formatAmount(schedule.nextDueHeight)} (${formatBlocksDuration(wait.toString(), release)} from now)`
 }
 
 export function StipendSchedules({
@@ -88,7 +89,7 @@ export function StipendSchedules({
           )
           const canStop = (approver || sponsor) && (schedule.status === 'pending' || schedule.status === 'active')
           const canPay = Boolean(address && active && schedule.status === 'active' && schedule.dueNow)
-          const next = nextPaymentText(schedule, height)
+          const next = nextPaymentText(schedule, height, program.release)
           return (
             <li key={schedule.id} className="schedule-card">
               <div className="schedule-card-head">
@@ -100,7 +101,7 @@ export function StipendSchedules({
                 rows={[
                   { label: 'Payee', value: <Address address={schedule.recipient} short /> },
                   { label: 'Each payment', value: <ProgramAmount value={schedule.amount} program={program} /> },
-                  { label: 'Every', value: `${formatAmount(schedule.everyBlocks)} blocks (${formatBlocksDuration(schedule.everyBlocks)})` },
+                  { label: 'Every', value: `${formatAmount(schedule.everyBlocks)} blocks (${formatBlocksDuration(schedule.everyBlocks, program.release)})` },
                   { label: 'Paid', value: `${schedule.paidCount} of ${schedule.totalPayments}` },
                   ...(next ? [{ label: 'Next payment', value: next }] : []),
                   ...(schedule.status === 'pending'
@@ -115,7 +116,7 @@ export function StipendSchedules({
                         value: (
                           <span className="schedule-items">
                             {schedule.paidItems.map((item) => (
-                              <a key={item} href={explorerPath(realms(program.release).treasury, `${program.id}/${lane}/${item}`)}>
+                              <a key={item} href={explorerPath(program.release, realms(program.release).treasury, `${program.id}/${lane}/${item}`)}>
                                 #{item}
                               </a>
                             ))}

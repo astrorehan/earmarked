@@ -4,14 +4,18 @@ import {
   formatBlocksDuration,
   hasEarmarks,
   isExitWindowOpen,
+  isMainnet,
   isSettleReady,
   hasMultiAsset,
+  networkOf,
   policyApprovers,
   policyInfo,
+  TESTNET_RELEASE,
   type ItemDetails,
   type PolicyDetails,
   type PolicyKind,
   type ProgramRoles,
+  type Release,
   type Reservation,
   type Workspace,
 } from '@/lib/budget'
@@ -20,48 +24,51 @@ import type { ProgramFailure, Team } from './workspace'
 
 export type OnyxStatusState = {
   tone: 'green' | 'amber' | 'red'
-  label: 'Live on Onyx' | 'Onyx is slow' | 'Onyx unavailable'
+  label: string
   title: string
 }
 
-/** Derives the workspace header's Onyx status pill from the fund read's failure/error state. */
+/** Derives the workspace header's chain status pill from the fund read's failure/error state. */
 export function onyxStatusPill({
   failure,
   error,
   hasProgram,
   height,
+  release = TESTNET_RELEASE,
 }: {
   failure?: ProgramFailure
   error?: string
   hasProgram: boolean
   height?: string
+  release?: Release
 }): OnyxStatusState {
+  const chain = networkOf(release).short
   if (failure === 'unavailable') {
     return {
       tone: 'red',
-      label: 'Onyx unavailable',
-      title: error ?? 'Onyx is temporarily unavailable.',
+      label: `${chain} unavailable`,
+      title: error ?? `${chain} is temporarily unavailable.`,
     }
   }
   if (hasProgram && error) {
     return {
       tone: 'amber',
-      label: 'Onyx is slow',
+      label: `${chain} is slow`,
       title: height && height !== '0'
-        ? `Onyx did not answer the last refresh. Showing block ${formatAmount(height)}.`
-        : 'Onyx did not answer the last refresh.',
+        ? `${chain} did not answer the last refresh. Showing block ${formatAmount(height)}.`
+        : `${chain} did not answer the last refresh.`,
     }
   }
+  const place = isMainnet(release) ? 'Gno.land mainnet' : 'Onyx testnet'
   return {
     tone: 'green',
-    label: 'Live on Onyx',
+    label: `Live on ${chain}`,
     title: height && height !== '0'
-      ? `Read from Onyx testnet at block ${formatAmount(height)}`
-      : 'Onyx testnet',
+      ? `Read from ${place} at block ${formatAmount(height)}`
+      : place,
   }
 }
 
-/** True when every team on the fund is an open-grants team. */
 export function isOpenGrantsFund(teams: Pick<Team, 'kind'>[]) {
   return teams.length > 0 && teams.every((team) => team.kind === 'open_grants')
 }
@@ -125,14 +132,14 @@ const waitingOn: Record<PolicyKind, string> = {
 }
 
 /** How long until a block, as time. Undefined when the height is unknown, empty once the block has passed. */
-function untilBlock(target: string, height: string) {
+function untilBlock(target: string, height: string, release: Release) {
   if (height === '0') return undefined
   const left = BigInt(target) - BigInt(height)
-  return left > 0n ? formatBlocksDuration(left.toString()) : ''
+  return left > 0n ? formatBlocksDuration(left.toString(), release) : ''
 }
 
-function whenQueued(target: string, height: string) {
-  const left = untilBlock(target, height)
+function whenQueued(target: string, height: string, release: Release) {
+  const left = untilBlock(target, height, release)
   return left === undefined ? 'Queued' : left ? `Can take effect in ${left}` : 'Can take effect now'
 }
 
@@ -177,7 +184,7 @@ export function programAttention(
             : `${team.title} is paused for a queued budget change`,
           detail: ready
             ? 'New requests and earmarked deposits are paused. Anyone can apply the new limits to unpause this team, or the treasurer can cancel them.'
-            : `${whenQueued(policy.pendingCapsETA, workspace.height)}. New requests and earmarked deposits are paused while earmark donors can exit.`,
+            : `${whenQueued(policy.pendingCapsETA, workspace.height, program.release)}. New requests and earmarked deposits are paused while earmark donors can exit.`,
           yours: ready ? false : sponsor,
           anyone: ready,
           team,
@@ -188,7 +195,7 @@ export function programAttention(
           key: `caps:${team.lane}`,
           tone: ready ? 'amber' : 'muted',
           title: `${team.title} budget change is queued`,
-          detail: whenQueued(policy.pendingCapsETA, workspace.height),
+          detail: whenQueued(policy.pendingCapsETA, workspace.height, program.release),
           yours: ready ? false : sponsor,
           anyone: ready,
           team,
@@ -208,7 +215,7 @@ export function programAttention(
         key: `unfreeze:${team.lane}`,
         tone: ready ? 'amber' : 'muted',
         title: `${team.title} unfreeze is queued`,
-        detail: whenQueued(policy.pendingUnfreezeETA, workspace.height),
+        detail: whenQueued(policy.pendingUnfreezeETA, workspace.height, program.release),
         yours: ready && permissionless ? false : sponsor,
         anyone: ready && permissionless,
         team,
@@ -284,7 +291,7 @@ export function programAttention(
           tone: 'amber',
           title: `${name} is ready to finalize`,
           detail: `${memo}No guardian blocked it in the review window. Anyone can finalize it now${(() => {
-            const left = untilBlock(item.deadline, workspace.height)
+            const left = untilBlock(item.deadline, workspace.height, program.release)
             return left ? `, within ${left}.` : '.'
           })()}`,
           yours: false,
@@ -339,10 +346,10 @@ export function programAttention(
           tone: 'violet',
           title: `${name} ${waitingOn[team.kind]}`,
           detail: (() => {
-            const left = untilBlock(item.deadline, workspace.height)
+            const left = untilBlock(item.deadline, workspace.height, program.release)
             if (team.kind === 'optimistic') {
               // With the review window's end known, say how long guardians have; otherwise say what holds in both phases.
-              const review = item.challengeEnd ? untilBlock(item.challengeEnd, workspace.height) : undefined
+              const review = item.challengeEnd ? untilBlock(item.challengeEnd, workspace.height, program.release) : undefined
               if (review) return `${memo}Guardians can block it for ${review}. Then anyone can finalize it.`
               const time = left === undefined ? '' : left ? ` ${left} left.` : ' Time is up.'
               return `${memo}Guardians can block it during the review window. After that, anyone can finalize it.${time}`
@@ -399,7 +406,7 @@ export function programAttention(
       key: 'floor',
       tone: ready ? 'amber' : 'muted',
       title: 'Reserve floor change is queued',
-      detail: whenQueued(program.pendingFloorETA, workspace.height),
+      detail: whenQueued(program.pendingFloorETA, workspace.height, program.release),
       yours: ready && permissionless ? false : sponsor,
       anyone: ready && permissionless,
       open: 'program',
@@ -413,7 +420,7 @@ export function programAttention(
         key: `pending-policy:${queued.lane}`,
         tone: ready ? 'amber' : 'muted',
         title: `${policyInfo(queued.lane).title} is queued to be added`,
-        detail: whenQueued(queued.eta, workspace.height),
+        detail: whenQueued(queued.eta, workspace.height, program.release),
         yours: ready && permissionless ? false : sponsor,
         anyone: ready && permissionless,
         open: 'program',

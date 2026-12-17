@@ -1,13 +1,13 @@
 import { formatReadableAmount, isBankDenom, programAssetUnit } from '../assets'
 import {
   CURRENT_RELEASE,
-  EXPLORER_URL,
   hasDynamicLanes,
   hasMultiAsset,
   isLane,
   isPolicyLane,
   isPositiveInt64,
   isRelease,
+  networkOf,
   RELEASES,
   type Program,
   type Release,
@@ -66,7 +66,7 @@ export function resolveRelease(release?: string): Release {
   if (release === undefined || release.trim() === '') return CURRENT_RELEASE
   const trimmed = release.trim()
   if (!isRelease(trimmed)) {
-    throw new Error(`Invalid release "${release}". Choose one of: ${RELEASES.join(', ')}.`)
+    throw new Error(`Invalid release "${release}". Choose "mainnet" for Gno.land mainnet, or one of ${RELEASES.filter((value) => value !== 'mainnet').join(', ')} for the Onyx testnet.`)
   }
   return trimmed
 }
@@ -137,11 +137,11 @@ export function formatError(error: unknown): string {
   if (error instanceof OnyxError) {
     // Tell the model how to fix the call, not only that it failed.
     if (error.message === 'This team does not exist in this fund.') return `${error.message} Call get_fund to list its teams.`
-    if (error.message === 'This record could not be found on Onyx.') {
-      return `${error.message} Check the fund ID with list_funds, and team names or item IDs with get_fund or list_requests.`
+    if (/^This record could not be found on /.test(error.message)) {
+      return `${error.message} Check the release (mainnet or a testnet release), the fund ID with list_funds, and team names or item IDs with get_fund or list_requests.`
     }
-    if (error.message === 'This transaction could not be found on Onyx.') {
-      return `${error.message} Check that the hash is a committed Onyx transaction (64 hex characters).`
+    if (/^This transaction could not be found on /.test(error.message)) {
+      return `${error.message} Check that the hash is a committed transaction on that chain (64 hex characters) and that the release names the right chain.`
     }
     return error.message
   }
@@ -194,7 +194,7 @@ export function buildTxlinkUrl(call: Call, paramNames: string[]): string {
     }
   }
   const query = params.toString()
-  return `${EXPLORER_URL}${path}$help&func=${encodeURIComponent(call.method)}${query ? `&${query}` : ''}`
+  return `${networkOf(call.release).explorerUrl}${path}$help&func=${encodeURIComponent(call.method)}${query ? `&${query}` : ''}`
 }
 
 export type PreparedCallData = {

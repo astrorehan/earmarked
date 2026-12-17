@@ -482,7 +482,7 @@ export function RolePreview({ workspace, roles, loading, error, connectedAddress
                   <div>
                     <strong>{title}</strong>
                     <p>{policy.registered ? 'Its own rules decide who asks and who approves.' : 'Needs setting up in its rules realm.'}</p>
-                    <a className="quiet-link" href={explorerPath(policy.path, program.id)}>
+                    <a className="quiet-link" href={explorerPath(program.release, policy.path, program.id)}>
                       View {title} on Onyx <Icon name="external" size={14} />
                     </a>
                   </div>

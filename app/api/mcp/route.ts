@@ -34,7 +34,7 @@ function methodNotAllowed(request?: Request): Response {
       new Response(
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Earmarked MCP endpoint</title></head><body>' +
           '<h1>Earmarked MCP endpoint</h1>' +
-          '<p>This URL is a stateless Model Context Protocol (MCP) endpoint for AI assistants. It accepts POST requests, reads Onyx state, and prepares unsigned calls (it never signs or broadcasts).</p>' +
+          '<p>This URL is a stateless Model Context Protocol (MCP) endpoint for AI assistants. It accepts POST requests, reads Gno.land mainnet and Onyx testnet state, and prepares unsigned calls (it never signs or broadcasts).</p>' +
           '<p>To connect Claude, ChatGPT, Gemini, Cursor, VS Code, or Claude Code, see <a href="https://earmarked.space/ai">https://earmarked.space/ai</a>.</p>' +
           '</body></html>',
         {

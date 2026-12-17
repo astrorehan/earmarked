@@ -11,7 +11,7 @@ import './updates.css'
 export const metadata: Metadata = {
   title: 'Updates',
   description:
-    'Release notes and on-chain deployment milestones for Earmarked on the Gno.land Onyx testnet.',
+    'Release notes and on-chain deployment milestones for Earmarked on Gno.land mainnet and the Onyx testnet.',
   alternates: {
     types: {
       'application/atom+xml': '/updates/feed.xml',
@@ -30,12 +30,12 @@ export default function UpdatesPage() {
           <header className="updates-hero">
             <p className="updates-eyebrow label-mono">
               <Icon name="layers" size={14} />
-              Onyx testnet · Releases 1–6
+              Gno.land mainnet · Onyx testnet releases 1–6
             </p>
             <h1 className="updates-title">Updates</h1>
             <p className="updates-intro">
-              Release notes for Earmarked, newest first. Every release stays live on Onyx with its
-              own deployment record and verifiable source hashes.
+              Release notes for Earmarked, newest first. Release 6 runs on Gno.land mainnet, and every release stays
+              live on the Onyx testnet with its own deployment record and verifiable source hashes.
             </p>
           </header>
 
