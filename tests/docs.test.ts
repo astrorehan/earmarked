@@ -90,7 +90,7 @@ test('every docs link points at a section, a page region, an app route or an abs
   }
 })
 
-test('the explorer’s lanes link to their spec, name only their own roles and fit the rail', () => {
+test('the explorer’s lanes link to their spec, name only their own roles and include the contract calls', () => {
   assert.deepEqual(
     FLOWS.map((flow) => flow.id),
     ['maintenance', 'reimbursements', 'open-grants', 'emergency', 'agent', 'stipends', 'deposit', 'check', 'close'],

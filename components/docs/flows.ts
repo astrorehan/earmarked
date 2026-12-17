@@ -16,11 +16,11 @@ export type Realm =
   | 'budget'
   | 'policies'
 
-/** Who or what sits at either end of the rail. */
+/** Who or what starts and ends the request. */
 export type Party = 'signer' | 'committee' | 'anyone' | 'sponsor' | 'recipient' | 'pool' | 'answer' | 'blocked'
 
 export type FlowRole = { id: string; label: string; sub: string }
-export type FlowChoice = { id: string; label: string; sub: string; warn?: true }
+export type FlowChoice = { id: string; label: string; headline: string; warn?: true }
 export type FlowHop = { realm: Realm; label: string }
 export type FlowTag = { text: string; tone?: 'accent' | 'warn' }
 export type FlowLink = { text: string; href: string }
@@ -34,13 +34,13 @@ export type FlowRoute = {
   tags: FlowTag[]
   steps: { actor: string; text: string }[]
   note: string
-  /** The roles that act on this route; the rest of the lane's roles dim. */
+  /** Roles involved in this outcome. */
   actors: string[]
   evidence?: { label: string; links: FlowLink[] }
 }
 
 export type Flow = {
-  id: string
+  id: 'maintenance' | 'reimbursements' | 'open-grants' | 'emergency' | 'agent' | 'stipends' | 'deposit' | 'check' | 'close'
   title: string
   realm: Realm
   roles: FlowRole[]
@@ -69,10 +69,10 @@ const maintenance: Flow = {
     { id: 'anyone', label: 'Anyone', sub: 'expires · resolves deadlocks' },
   ],
   outcomes: [
-    { id: 'paid', label: 'Quorum approves', sub: 'Recipient withdraws' },
-    { id: 'rejected', label: 'Quorum rejects', sub: 'Funds return to the pool' },
-    { id: 'deadlock', label: 'Vote splits 1–1', sub: 'Released before the deadline', warn: true },
-    { id: 'expired', label: 'No decision in time', sub: 'Anyone expires the hold', warn: true },
+    { id: 'paid', label: 'Quorum approves', headline: 'Two approvals unlock the milestone' },
+    { id: 'rejected', label: 'Quorum rejects', headline: 'Two rejections release the funds' },
+    { id: 'deadlock', label: 'Vote splits 1–1', headline: 'A split vote releases the hold early', warn: true },
+    { id: 'expired', label: 'No decision in time', headline: 'Anyone can release an expired hold', warn: true },
   ],
   routes: {
     paid: {
@@ -170,11 +170,11 @@ const reimbursements: Flow = {
     { id: 'anyone', label: 'Anyone', sub: 'expires overdue holds' },
   ],
   outcomes: [
-    { id: 'paid', label: 'Approver approves', sub: 'Recipient withdraws' },
-    { id: 'partial', label: 'Approver approves less', sub: 'Difference returns at once' },
-    { id: 'rejected', label: 'Approver rejects', sub: 'Funds return to the pool' },
-    { id: 'canceled', label: 'Submitter cancels', sub: 'Before any decision' },
-    { id: 'expired', label: 'No decision in time', sub: 'Anyone expires the hold', warn: true },
+    { id: 'paid', label: 'Full approval', headline: 'A second person approves the expense' },
+    { id: 'partial', label: 'Partial approval', headline: 'The treasury returns the difference immediately' },
+    { id: 'rejected', label: 'Rejected by finance', headline: 'The rejected amount goes back to the pool' },
+    { id: 'canceled', label: 'Submitter cancels', headline: 'The submitter cancels before a decision' },
+    { id: 'expired', label: 'No decision in time', headline: 'Anyone can release the overdue expense', warn: true },
   ],
   routes: {
     paid: {
@@ -292,10 +292,10 @@ const openGrants: Flow = {
     { id: 'anyone', label: 'Anyone', sub: 'expires · resolves deadlocks' },
   ],
   outcomes: [
-    { id: 'approved', label: 'Committee approves', sub: 'Applicant withdraws full grant' },
-    { id: 'partial', label: 'Partial quorum', sub: 'Smallest agreed amount paid' },
-    { id: 'rejected', label: 'Committee rejects', sub: 'Hold released, slot freed' },
-    { id: 'deadlock', label: 'Vote deadlocks', sub: 'Anyone releases the hold', warn: true },
+    { id: 'approved', label: 'Committee approves', headline: 'The committee approves the full grant' },
+    { id: 'partial', label: 'Partial quorum', headline: 'The lowest approved amount wins' },
+    { id: 'rejected', label: 'Committee rejects', headline: 'Rejection frees a spot in the queue' },
+    { id: 'deadlock', label: 'Vote deadlocks', headline: 'Anyone can resolve a deadlocked vote', warn: true },
   ],
   routes: {
     approved: {
@@ -390,10 +390,10 @@ const stipends: Flow = {
     { id: 'sponsor', label: 'Treasurer', sub: 'can stop a schedule' },
   ],
   outcomes: [
-    { id: 'paid', label: 'Paid on schedule', sub: 'One vote, then each payment' },
-    { id: 'early', label: 'Run too early', sub: 'Refused until the block', warn: true },
-    { id: 'stopped', label: 'Schedule stopped', sub: 'Paid stays paid, rest never runs' },
-    { id: 'rejected', label: 'Approvers reject', sub: 'Nothing is ever paid' },
+    { id: 'paid', label: 'Paid on schedule', headline: 'One schedule covers three payments' },
+    { id: 'early', label: 'Run too early', headline: 'The next payment has to wait', warn: true },
+    { id: 'stopped', label: 'Schedule stopped', headline: 'Stopping the schedule preserves past payments' },
+    { id: 'rejected', label: 'Approvers reject', headline: 'The schedule ends before funds move' },
   ],
   routes: {
     paid: {
@@ -478,10 +478,10 @@ const depositFlow: Flow = {
     { id: 'refund', label: 'Refund address', sub: 'receives pro-rata leftovers' },
   ],
   outcomes: [
-    { id: 'swept', label: 'Swept into fund', sub: 'Deposit address is donor of record' },
-    { id: 'returned', label: 'Returned at close', sub: 'Pro-rata share forwarded to refundTo' },
-    { id: 'refunded', label: 'Bucket closed', sub: 'Sweep refunds straight to refundTo', warn: true },
-    { id: 'rescued', label: 'Wrong coin sent', sub: 'Rescue forwards stray denom to refundTo', warn: true },
+    { id: 'swept', label: 'Swept into fund', headline: 'A bank transfer funds the earmark' },
+    { id: 'returned', label: 'Returned at close', headline: 'The donor gets their share back' },
+    { id: 'refunded', label: 'Bucket closed', headline: 'Late deposits go back to the donor', warn: true },
+    { id: 'rescued', label: 'Wrong coin sent', headline: 'The refund address receives the stray coins', warn: true },
   ],
   routes: {
     swept: {
@@ -570,9 +570,9 @@ const emergency: Flow = {
     { id: 'recipient', label: 'Recipient', sub: 'withdraws the claim' },
   ],
   outcomes: [
-    { id: 'settled', label: 'No veto', sub: 'Anyone settles, recipient paid' },
-    { id: 'vetoed', label: 'A guardian vetoes', sub: 'Funds return to the pool', warn: true },
-    { id: 'canceled', label: 'Proposer cancels', sub: 'Before it is settled' },
+    { id: 'settled', label: 'No veto', headline: 'The veto window passes without a challenge' },
+    { id: 'vetoed', label: 'A guardian vetoes', headline: 'One guardian can stop the payment', warn: true },
+    { id: 'canceled', label: 'Proposer cancels', headline: 'The proposer cancels before settlement' },
   ],
   routes: {
     settled: {
@@ -650,9 +650,9 @@ const agent: Flow = {
     { id: 'payee', label: 'Payee', sub: 'withdraws the approved claim' },
   ],
   outcomes: [
-    { id: 'settled', label: 'No veto', sub: 'Keeper settles, payee withdraws' },
-    { id: 'vetoed', label: 'A guardian vetoes', sub: 'Hold returns to the earmark', warn: true },
-    { id: 'refused', label: 'Over the item cap', sub: 'Refused, nothing reserved', warn: true },
+    { id: 'settled', label: 'No veto', headline: 'The agent stays within its spending limit' },
+    { id: 'vetoed', label: 'A guardian vetoes', headline: 'A guardian blocks the agent’s proposal', warn: true },
+    { id: 'refused', label: 'Over the item cap', headline: 'The treasury blocks an oversized request', warn: true },
   ],
   routes: {
     settled: {
@@ -769,10 +769,10 @@ const check: Flow = {
     { id: 'policy', label: 'Policy realms', sub: 'the same limits inside Reserve' },
   ],
   outcomes: [
-    { id: 'allowed', label: 'It fits', sub: 'Emergency · 150,000 ugnot' },
-    { id: 'floor', label: 'Reserve floor binds', sub: 'Reimbursements · 150,000', warn: true },
-    { id: 'earmarked', label: 'Earmarked elsewhere', sub: 'Other lane holds the money', warn: true },
-    { id: 'shared', label: 'Shared balance binds', sub: 'Recorded v2 check · 200,000', warn: true },
+    { id: 'allowed', label: 'It fits', headline: 'Emergency spending can use the reserve' },
+    { id: 'floor', label: 'Reserve floor binds', headline: 'The reserve protects half the balance', warn: true },
+    { id: 'earmarked', label: 'Earmarked elsewhere', headline: 'Other teams’ earmarks stay protected', warn: true },
+    { id: 'shared', label: 'Shared balance binds', headline: 'Earlier holds limit what’s left to spend', warn: true },
   ],
   routes: {
     allowed: {
@@ -852,10 +852,10 @@ const closing: Flow = {
     { id: 'policies', label: 'Policy realms', sub: 'prune their own records' },
   ],
   outcomes: [
-    { id: 'redeem', label: 'Pro-rata redeem', sub: 'Every donor claims their share' },
-    { id: 'refund', label: 'Sponsor refund (v1–v4)', sub: 'Historical refund/0 claim' },
-    { id: 'claims', label: 'Approved claims', sub: 'Stay payable after the close' },
-    { id: 'prune', label: 'Settled records', sub: 'Pruned for the storage deposit' },
+    { id: 'redeem', label: 'Pro-rata redeem', headline: 'Each donor reclaims their share' },
+    { id: 'refund', label: 'Sponsor refund (v1–v4)', headline: 'The sponsor collects the remaining balance' },
+    { id: 'claims', label: 'Approved claims', headline: 'Approved claims survive the close' },
+    { id: 'prune', label: 'Settled records', headline: 'Clearing settled records frees the deposit' },
   ],
   routes: {
     redeem: {
@@ -937,4 +937,6 @@ const closing: Flow = {
   },
 }
 
-export const FLOWS: Flow[] = [maintenance, reimbursements, openGrants, emergency, agent, stipends, depositFlow, check, closing]
+export const SPENDING_POLICIES = [maintenance, reimbursements, openGrants, emergency, agent, stipends]
+export const FUND_OPERATIONS = [depositFlow, check, closing]
+export const FLOWS = [...SPENDING_POLICIES, ...FUND_OPERATIONS]

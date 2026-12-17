@@ -23,8 +23,8 @@ export function DocsPage({ site = '' }: { site?: string }) {
               <div className="docs-hero-bar">
                 <p className="docs-lead">
                   A sponsor funds one treasury on Gno.land. Up to eight lanes reserve from it, each with its own approvers
-                  and caps, while the treasury keeps the ledger and guards the reserve floor. Pick a lane below to follow
-                  one request from submission to payout, call by call.
+                  and caps, while the treasury keeps the ledger and guards the reserve floor. Choose an example below and switch
+                  outcomes to see how the rules change where the money goes.
                 </p>
                 {site ? (
                   <a className="docs-quicklink" href={`${site}/check`}>
