@@ -32,6 +32,23 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'request-diagrams',
+    version: 'App update',
+    title: 'Follow a request through each spending rule',
+    dateLabel: '17 December 2026',
+    updatedIso: '2026-12-17T14:10:00Z',
+    blocks: 'Web app · Contracts unchanged',
+    summary: 'Switch outcomes in the docs to see how votes, vetoes and spending limits change where the money goes.',
+    bullets: [
+      'Explore nine examples and 35 outcomes. Diagrams adapt to your screen, and Technical details shows the contract calls and available Onyx receipts.',
+      'The shared balance diagram on the home page keeps the moving coins and replaces the rings behind the treasury with a subtle grain texture.',
+    ],
+    links: [
+      { label: 'Explore requests', href: '/docs#request-explorer' },
+      { label: 'See the shared balance', href: '/#shared-balance-title' },
+    ],
+  },
+  {
     slug: 'wallet-funds-and-feeds',
     version: 'App update',
     title: 'Find deposits and follow more funds',
