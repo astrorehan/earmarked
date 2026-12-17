@@ -148,8 +148,8 @@ reserve and decision. A new rule is a new realm, with no change to the treasury.
 conservation check: funded = available + reserved + claimable + paid, for every bucket and their total. The deployed
 files match this repository byte for byte: `node scripts/verify-release-hashes.mjs --mainnet --onyx` reads each one
 back from both chains with `vm/qfile`. The treasury, policy, stipends and deposit code on mainnet is byte-identical
-to Onyx release 6; only `budget/v4`'s `presentation.gno` changed to pass mainnet's type check (renaming `cap` to
-`limit`, hoisting two named segment types and adding an SVG text helper), affecting only how the budget bar is drawn ([why](docs/MAINNET.md#the-packages)).
+to Onyx release 6. Only `budget/v4`'s `presentation.gno` differs: mainnet refuses a parameter named after a builtin,
+so `cap` became `limit`, and the code that draws the budget bar was adjusted to pass the same check ([why](docs/MAINNET.md#the-packages)).
 
 More: [architecture](docs/architecture.md) · [MCP server](docs/mcp.md) · [mainnet record](docs/MAINNET.md) ·
 [Onyx record](docs/ONYX.md)

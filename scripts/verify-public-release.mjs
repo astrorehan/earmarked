@@ -186,8 +186,15 @@ function verifyMainnet() {
       return "renders";
     }),
     probe("App mainnet directory", async () => {
-      const directory = await api({ view: "directory", release: "mainnet" });
-      const programs = directory.programs ?? [];
+      // The directory lists six funds a page, newest first, so follow its cursor until every showcase fund is seen.
+      const programs = [];
+      let before;
+      for (let page = 0; page < 20; page++) {
+        const directory = await api({ view: "directory", release: "mainnet", ...(before && { before }) });
+        programs.push(...(directory.programs ?? []));
+        if (fundIds.every((id) => programs.some((program) => program.id === id)) || !directory.next) break;
+        before = directory.next;
+      }
       for (const id of fundIds) {
         assert.ok(programs.some((program) => program.id === id && program.release === "mainnet"), `Expected Fund #${id} in the directory`);
       }

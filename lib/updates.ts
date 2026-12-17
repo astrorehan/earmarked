@@ -41,7 +41,7 @@ export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
     summary:
       'Release 6 runs on Gno.land mainnet with real GNOT, and the app opens mainnet by default. The Onyx testnet stays one switch away.',
     bullets: [
-      'The nine release 6 packages went live on mainnet on 16 December, at the same paths as on Onyx. The treasury, policy, stipends and deposit code is byte-identical to Onyx release 6; only budget/v4 presentation.gno changed to pass mainnet’s type check (renaming cap to limit, hoisting two named segment types and adding an SVG text helper), affecting only how the budget bar is drawn.',
+      'The nine release 6 packages went live on mainnet on 16 December, at the same paths as on Onyx. The treasury, team rules, stipends and deposit code is byte-identical to Onyx release 6. Mainnet refused a parameter named cap, so budget/v4 renamed it and adjusted the code that draws the budget bar.',
       'Five showcase funds hold real GNOT: the live fund with an AI agent team, open micro-grants, contributor stipends, a settled fund paid back pro rata, and a fund whose unspent share went back to the GovDAO treasury.',
       'Every page, signature and receipt names its chain. The lobby switches between Mainnet and Testnet, and older links still open their Onyx funds.',
     ],

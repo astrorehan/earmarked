@@ -191,7 +191,7 @@ behaving. Onyx Fund #3 has the same two fences ([record](docs/ONYX.md#release-6-
 
 ## What a mainnet call costs
 
-Gno.land charges a storage deposit of 100 ugnot per byte of new state a call writes, paid by the signer (freeing that state later returns the deposit). Reading is free; signing on mainnet pays real GNOT for both the app's gas fee and the storage deposit. The storage deposits below are the largest measured across our 90 mainnet showcase transactions:
+Gno.land holds a storage deposit of 100 ugnot for each byte of new state a call writes, paid by the signer; a call that later frees state gets that part back. Reading is free; signing on mainnet pays real GNOT for the gas fee and the storage deposit. The storage deposits below are the largest measured across our 90 mainnet showcase transactions:
 
 | Action | Gas fee (app) | Storage deposit |
 |---|---|---|
@@ -320,8 +320,8 @@ Run them yourself with Gno v1.8.0 and Node.js 20.9+:
 ```sh
 gno -C contracts test -v ./...        # 48 Gno tests for the package and the eight realms
 python3 -B test_local.py "$GNOROOT"   # an in-memory node running signed release 6 transactions
-npm ci && npm test                    # 277 unit tests for the app and the MCP server
-npm run build && npm run test:e2e     # 76 Playwright browser tests
+npm ci && npm test                    # 324 unit tests for the app and the MCP server
+npm run build && npm run test:e2e     # 100 Playwright browser tests
 ```
 
 ## Current limits
