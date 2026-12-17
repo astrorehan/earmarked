@@ -656,6 +656,9 @@ export function SetupWizard({
   function finishAndClose() {
     if (resultReceipt) {
       onComplete?.(resultReceipt)
+    } else if (pendingTx) {
+      // Closed while the chain was still including it: the workspace keeps checking the receipt on its chain.
+      onComplete?.(pendingTx.receipt)
     }
     onClose()
     if (createdProgramId) onNavigate?.(buildFundPath(createdProgramId, network))
