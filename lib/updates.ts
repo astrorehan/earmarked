@@ -32,6 +32,20 @@ const ONYX_RECORD_URL = `${REPO_URL}/blob/main/docs/ONYX.md`
  */
 export const PROJECT_UPDATES: readonly ProjectUpdate[] = [
   {
+    slug: 'wallet-funds-and-feeds',
+    version: 'App update',
+    title: 'Find deposits and follow more funds',
+    dateLabel: '17 December 2026',
+    updatedIso: '2026-12-17T08:00:00Z',
+    blocks: 'Web app · Contracts unchanged',
+    summary: 'For Me can now find a fund after a deposit is swept, even if the refund wallet has no other role.',
+    bullets: [
+      'The personal feed checks up to 12 recent funds and warns when it reaches the search limit or cannot read a fund. Use “Follow this fund” for a dedicated subscription.',
+      'Links with a release and no fund number open Fund #1 on mainnet and Onyx releases 1–4, and the live Fund #3 on Onyx releases 5 and 6.',
+    ],
+    links: [{ label: 'For Me', href: '/treasury/for-me?release=mainnet' }],
+  },
+  {
     slug: 'mainnet-launch',
     version: 'Release 6 · Mainnet',
     title: 'Earmarked is live on Gno.land mainnet',

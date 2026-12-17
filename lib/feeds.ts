@@ -30,14 +30,14 @@ import {
 } from './mcp/authority'
 import { nodeUrl, readNode } from './node-read'
 import { getWorkspace, OnyxError } from './onyx'
-import { getHistory, getWalletPrograms } from './onyx-indexer'
+import { getHistory, getRecentWalletPrograms } from './onyx-indexer'
 import { PROJECT_UPDATES } from './updates'
 
 export const ATOM_CONTENT_TYPE = 'application/atom+xml; charset=utf-8'
 export const FEED_CACHE_CONTROL = 'public, s-maxage=120, stale-while-revalidate=600'
 export const MAX_FUND_FEED_ENTRIES = 30
 export const MAX_FUND_HISTORY_PAGES = 3
-export const MAX_ADDRESS_FEED_FUNDS = 5
+const ADDRESS_FEED_CONCURRENCY = 5
 
 export type AtomEntry = {
   id: string
@@ -686,122 +686,80 @@ export async function buildAddressFeed(
     : `Needs ${shortAddr} · Earmarked`
   const subtitle = programId
     ? `Reviews, claims, grant decisions, refunds and due duties for ${address} in Fund #${programId} (${releasePlace(release)}).`
-    : `Reviews, claims, grant decisions, refunds and due duties for ${address} across ${releasePlace(release)} funds.`
+    : `Reviews, claims, grant decisions, refunds and due duties for ${address} across recent funds on ${releasePlace(release)}.`
 
-  let fundIds: string[]
-  let clock: ChainClock | null = null
+  const [{ ids, hasMoreFunds, indexerError }, clock] = await Promise.all([
+    programId
+      ? { ids: [programId], hasMoreFunds: false, indexerError: undefined }
+      : getRecentWalletPrograms(release, address),
+    fetchChainClock(release),
+  ])
+  const fundIds = [...ids]
+  const checkedAt = clock ? new Date(clock.timeMs).toISOString() : nowIso
+  const statusId = `tag:earmarked.space,2026:status:address:${release}:${programId ?? 'all'}:${address}`
+  const personal: AtomEntry[] = []
+  const keeper: AtomEntry[] = []
+  const status: AtomEntry[] = []
+  const failed: string[] = []
 
-  try {
-    if (programId) {
-      fundIds = [programId]
-      clock = await fetchChainClock(release)
-    } else {
-      const [walletPrograms, fetchedClock] = await Promise.all([
-        getWalletPrograms(release, address),
-        fetchChainClock(release),
-      ])
-      fundIds = walletPrograms.ids.slice(0, MAX_ADDRESS_FEED_FUNDS)
-      clock = fetchedClock
-    }
-  } catch (error) {
-    const reason =
-      error instanceof OnyxError
-        ? error.message
-        : `Could not reach ${networkOf(release).short} or the transaction index right now.`
-    return {
-      id: feedId,
-      title,
-      subtitle,
-      selfUrl,
-      alternateUrl,
-      updated: nowIso,
-      entries: [
-        degradedEntry(
-          `tag:earmarked.space,2026:status:address:${release}:${programId ?? 'all'}:${address}:unavailable`,
-          alternateUrl,
-          nowIso,
-          `${reason} Your feed will resume automatically once ${networkOf(release).short} responds.`,
-          release,
-        ),
-      ],
+  // Check more than five funds without issuing more concurrent requests to the chain.
+  for (let offset = 0; offset < fundIds.length; offset += ADDRESS_FEED_CONCURRENCY) {
+    const batch = fundIds.slice(offset, offset + ADDRESS_FEED_CONCURRENCY)
+    const results = await Promise.allSettled(batch.map(async (id) => {
+      const actions = await computeFundNextActions(release, id, address, { siteUrl: baseUrl })
+      return buildAddressFeedEntriesForFund(actions, address, clock, baseUrl, nowMs)
+    }))
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        failed.push(batch[i])
+      } else {
+        personal.push(...result.value.personal)
+        keeper.push(...result.value.keeper)
+      }
     }
   }
 
-  if (fundIds.length === 0) {
-    return {
-      id: feedId,
-      title,
-      subtitle,
-      selfUrl,
-      alternateUrl,
-      updated: clock ? new Date(clock.timeMs).toISOString() : nowIso,
-      entries: [],
+  if (hasMoreFunds) {
+    status.push({
+      id: `${statusId}:limited`,
+      title: 'Some older funds may be missing from this feed',
+      link: alternateUrl,
+      updated: checkedAt,
+      summary: 'The search reached its limit. To track a specific fund, open it, choose “Follow this fund” and copy the “Needs you” feed URL.',
+      categories: ['status'],
+    })
+  }
+  const allFailed = failed.length > 0 && failed.length === fundIds.length
+  if (indexerError || allFailed) {
+    status.push(degradedEntry(
+      `${statusId}:unavailable`, alternateUrl, checkedAt,
+      indexerError
+        ? `${indexerError} The list of funds may be incomplete. This feed will retry automatically.`
+        : `No funds could be read. This feed will retry when ${networkOf(release).short} responds.`,
+      release,
+    ))
+  }
+  if (!allFailed) {
+    for (const id of failed) {
+      status.push({
+        id: `${statusId}:unavailable:${id}`,
+        title: `Fund #${id} is temporarily unavailable`,
+        link: `${baseUrl}${programURL(release, id)}`,
+        updated: checkedAt,
+        summary: `This feed could not check Fund #${id} for pending actions. It will retry automatically.`,
+        categories: ['status'],
+      })
     }
   }
 
-  const settled = await Promise.allSettled(
-    fundIds.map((id) => computeFundNextActions(release, id, address, { siteUrl: baseUrl })),
-  )
-
-  const personalEntries: AtomEntry[] = []
-  const keeperEntries: AtomEntry[] = []
-  let succeeded = 0
-  let firstError: unknown
-
-  for (const outcome of settled) {
-    if (outcome.status === 'fulfilled') {
-      succeeded++
-      const { personal, keeper } = buildAddressFeedEntriesForFund(
-        outcome.value,
-        address,
-        clock,
-        baseUrl,
-        nowMs,
-      )
-      personalEntries.push(...personal)
-      keeperEntries.push(...keeper)
-    } else if (!firstError) {
-      firstError = outcome.reason
-    }
-  }
-
-  if (succeeded === 0) {
-    const reason =
-      firstError instanceof OnyxError
-        ? firstError.message
-        : `${networkOf(release).short} is temporarily unavailable.`
-    const updated = clock ? new Date(clock.timeMs).toISOString() : nowIso
-    return {
-      id: feedId,
-      title,
-      subtitle,
-      selfUrl,
-      alternateUrl,
-      updated,
-      entries: [
-        degradedEntry(
-          `tag:earmarked.space,2026:status:address:${release}:${programId ?? 'all'}:${address}:unavailable`,
-          alternateUrl,
-          updated,
-          `${reason} Your feed will resume automatically once ${networkOf(release).short} responds.`,
-          release,
-        ),
-      ],
-    }
-  }
-
-  const entries = [...personalEntries, ...keeperEntries]
-  const updated =
-    entries[0]?.updated ??
-    (clock ? new Date(clock.timeMs).toISOString() : nowIso)
-
+  const entries = [...status, ...personal, ...keeper]
   return {
     id: feedId,
     title,
     subtitle,
     selfUrl,
     alternateUrl,
-    updated,
+    updated: entries[0]?.updated ?? checkedAt,
     entries,
   }
 }

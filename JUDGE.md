@@ -320,15 +320,19 @@ Run them yourself with Gno v1.8.0 and Node.js 20.9+:
 ```sh
 gno -C contracts test -v ./...        # 48 Gno tests for the package and the eight realms
 python3 -B test_local.py "$GNOROOT"   # an in-memory node running signed release 6 transactions
-npm ci && npm test                    # 324 unit tests for the app and the MCP server
-npm run build && npm run test:e2e     # 100 Playwright browser tests
+npm ci && npm test                    # 328 unit tests for the app and the MCP server
+npm run build && npm run test:e2e     # 101 Playwright browser tests
 ```
 
 ## Current limits
 
 - **Deposits wait for a sweep.** Coins sent to a deposit address sit there until someone calls `Sweep`. Anyone may:
   the **Deposit addresses** panel on the fund's **Donors** tab has a **Sweep into fund** button, and the MCP tool
-  `prepare_deposit` prepares the call. A plain send alone does not move the money into the fund.
+  `prepare_deposit` prepares the call. A plain send alone does not move the money into the fund. Once the sweep
+  is indexed, **For Me** can find the fund using the deposit's refund address.
+- **The wallet feed checks recent funds.** It searches up to four pages of transactions for up to 12 distinct
+  funds. It flags incomplete results. For ongoing coverage of one fund, open **Follow this fund** and copy
+  its **Needs you** URL.
 - **Someone has to run due payments.** A stipend payment that comes due stays due until someone calls `PayDue`.
   Anyone may: the team page, the `pay_due` keeper duty over MCP, or the keeper script. Each call pays one
   installment, it must still fit the team's caps and the reserve floor at that moment, and the payee then collects it.

@@ -145,6 +145,33 @@ test('the archive gives the same history, wallet funds and cap history as search
   assert.ok(kept.size > 1)
 })
 
+test('a swept deposit identifies its refund wallet in both the index and the archive', async (t) => {
+  const [refundTo, subrealm, caller] = people
+  const height = deploymentBlock.mainnet + 10
+  const { treasury, deposit } = realms('mainnet')
+  const event = (pkg_path: string, type: string, program: string, fields: Record<string, string>) => ({
+    pkg_path, type, attrs: Object.entries({ program, ...fields }).map(([key, value]) => ({ key, value })),
+  })
+  // As in the GovDAO sweep, the treasury only sees the deposit subrealm as the funder.
+  const events = [
+    event(treasury, 'ProgramFunded', '5', { funder: subrealm }),
+    event(deposit, 'DepositSwept', '5', { deposit: subrealm, refund_to: refundTo, actor: caller }),
+    event(ownRule, 'DepositSwept', '9', { refund_to: refundTo }),
+    event(deposit, 'DepositSwept', '8', { refund_to: subrealm, actor: refundTo }),
+    event(deposit, 'Other', '7', { refund_to: refundTo }),
+  ]
+  const transactions = [{ hash: 'ab'.repeat(32), block_height: height, index: 0, response: { events } }]
+  fakeIndex(t, () => ({ transactions, height }))
+  const check = async () => {
+    assert.deepEqual(await getWalletPrograms('mainnet', refundTo), { ids: ['5'], next: null })
+    assert.deepEqual(await getWalletPrograms('mainnet', caller), { ids: [], next: null })
+    assert.deepEqual(await getWalletPrograms('5', refundTo), { ids: [], next: null })
+  }
+  await check()
+  keepArchive(memory().keep)
+  await check()
+})
+
 test('closed blocks are split into pieces that never change as the chain grows', () => {
   const early = archivePieces(1_690_052, 1_773_900)
   assert.deepEqual(early.pieces[0], { from: 1_690_053, to: 1_700_000 })

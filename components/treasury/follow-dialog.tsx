@@ -2,7 +2,7 @@
 
 import { CopyButton } from '@/components/ai/copy-button'
 import { Icon } from '@/components/ui'
-import { releasePlace, shortenAddress, type Release } from '@/lib/budget'
+import { MAX_WALLET_FUNDS, releasePlace, shortenAddress, type Release } from '@/lib/budget'
 import { addressFeedUrl, fundFeedUrl } from '@/lib/feed-urls'
 import { Dialog } from './dialog'
 
@@ -74,11 +74,11 @@ export function FollowDialog({
             />
           </div>
           <div className="follow-all-row">
-            <span>Cover all funds on {releasePlace(release)} for this wallet:</span>
+            <span>Follow up to {MAX_WALLET_FUNDS} recent funds on {releasePlace(release)} for this wallet.</span>
             <CopyButton
               value={personalAllUrl}
-              label="Copy all-funds URL"
-              ariaLabel="Copy personal feed URL across all funds"
+              label="Copy wallet feed URL"
+              ariaLabel="Copy personal feed URL across recent funds"
               className="follow-copy-btn"
             />
           </div>
@@ -135,7 +135,8 @@ export function PersonalFeedPanel({
       </div>
       <p className="muted">
         Subscribe to this feed to get notified when a review, payout, grant decision or refund needs{' '}
-        <span className="mono">{shortenAddress(address)}</span> across funds on {releasePlace(release)}.
+        <span className="mono">{shortenAddress(address)}</span> across up to {MAX_WALLET_FUNDS} recent funds on {releasePlace(release)}.
+        {' '}To always include a specific fund, open it and choose “Follow this fund”.
       </p>
       <div className="follow-url-row">
         <code className="follow-url-code mono">{feedUrl}</code>
