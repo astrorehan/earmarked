@@ -85,7 +85,7 @@ A new team rule does not require redeploying the treasury. On Onyx, `stipends/v6
 
 - **Proven on mainnet (Fund #3, 17 December 2026):** 150,000 ugnot with a 20,000 reserve floor. Schedule #1 pays 20,000 ugnot every 30 blocks for 3 payments, approved by 2 of 3 approvers. An early `PayDue` was refused in simulation (`payment is not due yet`); once due, a third account ran `PayDue` and the recipient withdrew 20,000 ugnot. [Stipends team](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:3/stipends) · [Schedule #1](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:3/stipends/1) · [Propose](https://rpc.gno.land:443/tx?hash=0xb4efeb66f6b3e5226fb932e66e3f332b9096ac96f0fe3cd0adde3966c80c1128) · [Approve quorum](https://rpc.gno.land:443/tx?hash=0xcecd40c29e8f984bc18689afebcb22c408f8713dd75b13f4691698e1e69fb761) · [PayDue #1](https://rpc.gno.land:443/tx?hash=0xe116b665747868a4f26849cb26c0921fd50320b4af75d4ee757909b4e8e5f45d) · [Withdraw #1](https://rpc.gno.land:443/tx?hash=0xc97a2d8772c13700d9c0f8fb629b5752cf08f6c50ad1ec97b3a56c970391dc87) · [Full record](docs/MAINNET.md#what-each-fund-did). Onyx Fund #6 ran the same on 8 December ([record](docs/ONYX.md#release-6--fund-6--contributor-stipends-stipendsv6)).
 - **In the app and over MCP:** a stipends team's page lists its schedules with the payee, amount, interval, payments made and the next due block. Approvers use **Propose a recurring payment**, **Approve** or **Reject**, and an approver or the treasurer can **Stop** a schedule. A due payment shows **Run payment** to any connected wallet. For an AI, `prepare_stipend` prepares the same calls, `get_next_actions` lists a due payment as the `pay_due` keeper duty, and `npm run keeper -- --fund 3` finds and runs it (`--fund 6 --release 6` on Onyx).
-- **Try it yourself:** Schedule #2 on mainnet ("Community moderator stipend", 500 ugnot to `payee2`, approved at block [2,338,941](https://rpc.gno.land:443/tx?hash=0xee6090e55f5d2915a2f1e57eab92166d8e8764856438e910f70484f1edc96d10)) has a payment come due every 5,510 blocks, about six hours, for 60 payments. The first is due at block 2,344,451 (around 09:00 UTC on 17 December 2026), and they pile up through judging. Schedule #1 still has payments 2 and 3 waiting, so one is due already. Open [mainnet Fund #3's stipends team](https://earmarked.space/treasury/teams/stipends?program=3&release=mainnet) and press **Run payment** from any mainnet wallet (you pay only the gas), or open [Schedule #2](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:3/stipends/2) in gnoweb and click **Run PayDue**. Each call pays exactly one installment, and the payee then collects it. With free test GNOT, [Onyx Fund #6](https://earmarked.space/treasury/teams/stipends?program=6&release=6) has payments waiting the same way.
+- **Try it yourself:** Schedule #2 on mainnet ("Community moderator stipend", 500 ugnot to `payee2`, approved at block [2,338,941](https://rpc.gno.land:443/tx?hash=0xee6090e55f5d2915a2f1e57eab92166d8e8764856438e910f70484f1edc96d10)) has a payment come due every 5,510 blocks, about six hours, for 60 payments. The first is due at block 2,344,451 (around 09:00 UTC on 17 December 2026), and they pile up through judging. Schedule #1 still has payments 2 and 3 waiting, so one is due already. Open [mainnet Fund #3's stipends team](https://earmarked.space/treasury/teams/stipends?program=3&release=mainnet) and press **Run payment** from any mainnet wallet (about 0.06 GNOT of gas plus about 0.43 GNOT of storage deposit), or open [Schedule #2](https://gno.land/r/g1ws2mxpvj56c7jmsp7ruf37y9rr80ugm24dgfw6/earmarked/stipends/v6:3/stipends/2) in gnoweb and click **Run PayDue**. Each call pays exactly one installment, and the payee then collects it. With free test GNOT, [Onyx Fund #6](https://earmarked.space/treasury/teams/stipends?program=6&release=6) has payments waiting the same way.
 
 ## Why this only works on Gno.land
 
@@ -189,10 +189,35 @@ When an agent acts on its own, it sits behind two fences. Both are live in mainn
 A leaked session key can do no more than the agent team allows, and the team's limits do not depend on the agent
 behaving. Onyx Fund #3 has the same two fences ([record](docs/ONYX.md#release-6--fund-3--live-showcase-for-judging-gno-ecosystem-q1-earmarked-grant)).
 
+## What a mainnet call costs
+
+Gno.land charges a storage deposit of 100 ugnot per byte of new state a call writes, paid by the signer (freeing that state later returns the deposit). Reading is free; signing on mainnet pays real GNOT for both the app's gas fee and the storage deposit. The storage deposits below are the largest measured across our 90 mainnet showcase transactions:
+
+| Action | Gas fee (app) | Storage deposit |
+|---|---|---|
+| Apply for a grant (`Apply`) | 0.0576 GNOT | up to 1.093 GNOT |
+| Submit an escalation request (`Submit`) | 0.0576 GNOT | up to 0.842 GNOT |
+| Create a fund (`CreateProgram`) | 0.0288 GNOT | up to 0.831 GNOT |
+| Add a team (`AddPolicy`) | 0.0288 GNOT | up to 0.816 GNOT |
+| Optimistic proposal (`Propose`) | 0.0576 GNOT | up to 0.691 GNOT |
+| Submit a milestone (`SubmitMilestone`) | 0.0576 GNOT | up to 0.685 GNOT |
+| Submit an expense (`SubmitExpense`) | 0.0576 GNOT | up to 0.609 GNOT |
+| Configure a team | 0.0768 GNOT | 0.39 to 0.66 GNOT (by team type) |
+| Propose a stipend schedule (`ProposeSchedule`) | 0.0576 GNOT | up to 0.463 GNOT |
+| Run a stipend payment (`PayDue`) | 0.0576 GNOT | up to 0.429 GNOT |
+| Open a fund (`Open`) | 0.0288 GNOT | up to 0.392 GNOT |
+| Donate into an earmark (`Fund`) | 0.0288 GNOT | up to 0.291 GNOT |
+| Sweep a deposit address (`Sweep`) | 0.0576 GNOT | up to 0.291 GNOT |
+| Votes, reviews, approvals, veto, settle, decide | 0.0384 GNOT | up to 0.021 GNOT |
+| Withdraw, redeem, lane freeze or unfreeze | 0.0288 GNOT | 0 (`Redeem` returned ~0.043 GNOT) |
+| Return a deposit address (`Return`) | 0.0576 GNOT | 0 (returned ~0.043 GNOT) |
+
+Setting up a whole three-team fund in one signature costs roughly 5 GNOT of storage deposit plus about 0.37 GNOT of gas. Rehearse on the Onyx testnet first, where test GNOT is free from the [faucet](https://faucet.gno.land) and the same funds live at [Live Fund #3](https://earmarked.space/treasury?program=3&release=6), [Fund #4](https://earmarked.space/treasury/teams/tooling?program=4&release=6) (open grants) and [Stipends Fund #6](https://earmarked.space/treasury/teams/stipends?program=6&release=6).
+
 ## With a wallet: five minutes
 
-Reading needs no wallet. To act, use [Adena](https://adena.app) on mainnet, where every signature pays a small gas fee
-in real GNOT, or on the Onyx testnet with free test GNOT from the [faucet](https://faucet.gno.land). The app asks Adena
+Reading needs no wallet. To act, use [Adena](https://adena.app) on mainnet, where every signature pays gas plus any
+storage deposit in real GNOT (see above), or on the Onyx testnet with free test GNOT from the [faucet](https://faucet.gno.land). The app asks Adena
 to switch to the fund's chain. Each mainnet fund below has an Onyx twin in brackets.
 
 1. Open [Fund #1](https://earmarked.space/treasury?program=1&release=mainnet) ([testnet Fund #3](https://earmarked.space/treasury?program=3&release=6))
@@ -211,7 +236,7 @@ to switch to the fund's chain. Each mainnet fund below has an Onyx twin in brack
    ([testnet Fund #4](https://earmarked.space/treasury/teams/tooling?program=4&release=6)): **Apply for a grant**, then paste a public
    link to your proposal (a GitHub issue, gist or HackMD note). The link becomes the memo and its fingerprint the
    evidence, so reviewers open it and the app checks it against the chain with no secret code. Your application waits
-   for the committee's review.
+   for the committee's review. On mainnet this locks about 1.1 GNOT of storage deposit plus gas; try testnet Fund #4 first if you prefer.
 6. Or start your own fund: **New fund** inside any fund, or **Create a fund** on the
    [app lobby](https://earmarked.space/treasury), opens a guided setup with templates (hackathon prize pool, hackathon team fund,
    open-source budget, grant program, open micro-grants, AI agent sub-DAO). Pick mainnet or the testnet. It creates
@@ -310,7 +335,7 @@ npm run build && npm run test:e2e     # 76 Playwright browser tests
 - **Pooled leftovers.** Refund shares are weighted by contribution. While a bucket still holds money, a new deposit
   joins the same pool, so a late donor shares spending that happened before they gave. The app shows the bucket's
   backing and a refund preview before every deposit. Share-priced accounting is planned for the next release.
-- **Mainnet costs real GNOT.** Reading is free on both chains. Every signature on mainnet pays gas in GNOT, and the
+- **Mainnet costs real GNOT.** Reading is free on both chains. Every signature on mainnet pays gas plus any storage deposit in GNOT (see [What a mainnet call costs](#what-a-mainnet-call-costs)), and the
   showcase funds hold small sums (1.35 GNOT in Fund #1). Rehearse on the testnet first: the lobby's switch and the
   setup both offer it.
 - **Holds.** Mainnet Fund #1 and Onyx Fund #3 use 900,000-block holds (about 40 days on mainnet), so their requests
