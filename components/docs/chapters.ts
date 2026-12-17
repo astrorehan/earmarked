@@ -909,7 +909,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `**Release 6 on mainnet** (chain \`gnoland-1\`): the nine core packages under the same namespace as on Onyx, deployed by \`${MAINNET_DEPLOYER}\` and live since 16 December 2026. The code is the Onyx release 6 code with one change: mainnet type-checks a package again when it enables it and refuses an identifier named after a builtin, so \`budget/v4\` renamed a \`cap\` parameter to \`limit\` (commit \`7de98b7\`) and went live on its third upload. Every step is recorded in [\`docs/evidence/mainnet.json\`](${repoFile('docs/evidence/mainnet.json')}). [Mainnet directory](${MAINNET_LEDGERS.directory})`,
+            text: `**Release 6 on mainnet** (chain \`gnoland-1\`): the nine core packages under the same namespace as on Onyx, deployed by \`${MAINNET_DEPLOYER}\` and live since 16 December 2026. The treasury, policy, stipends and deposit code is byte-identical to Onyx release 6; only \`budget/v4/presentation.gno\` changed to pass mainnet’s type check (renaming \`cap\` to \`limit\`, hoisting two named segment types and adding an \`svgText\` helper, commit \`7de98b7\`), affecting only how the budget bar is drawn, and went live on its third upload. Every step is recorded in [\`docs/evidence/mainnet.json\`](${repoFile('docs/evidence/mainnet.json')}). [Mainnet directory](${MAINNET_LEDGERS.directory})`,
           },
           {
             kind: 'table',

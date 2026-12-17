@@ -35,7 +35,8 @@ Every block number below links to the raw transaction receipt on the mainnet RPC
 Mainnet keeps a new package inert until its automatic code review ([GPAS](https://gpas.gno.land/)) passes it, and enables
 it an hour later. Enabling Budget v4 failed twice (uploads at blocks 2,324,305 and 2,325,418): mainnet's type check
 refuses a package that declares a name of a Gno builtin, and one of its function parameters was named `cap`. Onyx
-never ran that check. The parameter is now called `limit`; nothing else changed, and the rendered SVG is the same.
+never ran that check. The treasury, policy, stipends and deposit code on mainnet is byte-identical to Onyx release 6; only
+`presentation.gno` in `budget/v4` changed to pass mainnet's check (renaming `cap` to `limit`, hoisting two named segment types and adding an `svgText` helper), affecting only how the budget bar is drawn.
 The third upload went live, and GPAS reviewed the realms above once their import was live. Some small probe
 packages under `.../earmarked/probe/` were used to find the cause; they hold no funds and nothing imports them.
 
