@@ -749,7 +749,7 @@ const agent: Flow = {
           text: 'refuses `Propose` inside `treasury.Reserve` with `item cap exceeded` if a buggy or compromised agent skips the check. Nothing is reserved.',
         },
       ],
-      note: 'The chain enforces every cap even when the agent ignores its own check. In v6 Fund #3, a simulated 80,000 ugnot proposal failed at block 1,693,178 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
+      note: 'The chain enforces every cap even when the agent ignores its own check. In Onyx v6 Fund #3, a simulated 80,000 ugnot proposal failed at block 1,693,178 with `item cap exceeded` (no transaction broadcast), and the live CheckSpend check reports `item_cap` with a 50,000 ugnot maximum.',
       actors: ['agent'],
       evidence: { label: 'v6 Fund #3', links: [{ text: 'Agent · 80,000', href: LIVE_CHECKS_V6.agentItemCap }] },
     },

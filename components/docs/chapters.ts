@@ -88,7 +88,7 @@ export const CHAPTERS: Chapter[] = [
             items: [
               'In a workspace, open **Spending check**, pick a team and type an amount. The answer is read from the fund’s chain at the current block.',
               '**Copy this check** copies a link with the team and the amount. Whoever opens it sees the same question.',
-              `Without the app, the realm answers too: [\`treasury/v6:3/check/maintenance/300000\`](${LIVE_CHECKS_V6.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Releases 5 and 6 also return \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the fallback [\`treasury/v5:3\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) and [\`treasury/v4:1\`](${LIVE_CHECKS.reimbursements}) routes still work.`,
+              `Without the app, the realm answers too (on Onyx): [\`treasury/v6:3/check/maintenance/300000\`](${LIVE_CHECKS_V6.earmarkedElsewhere}) renders the verdict in gnoweb (here \`earmarked_elsewhere\`). Releases 5 and 6 also return \`lane_frozen\`, \`lane_retired\` and \`exit_window\`, and the fallback [\`treasury/v5:3\`](${LIVE_CHECKS_V5.earmarkedElsewhere}) and [\`treasury/v4:1\`](${LIVE_CHECKS.reimbursements}) routes still work.`,
             ],
           },
           {
@@ -823,7 +823,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'p',
-            text: `With the local stdio server, an AI agent can hold its own \`gnokey\` key (or a scoped session key) as a bounded proposer on an optimistic team. In the live release 6 showcase ([\`scripts/onyx_release6.py\`](${repoFile('scripts/onyx_release6.py')})), [Fund #3](${programURL('6', '3')}) includes an [\`agent\`](${LEDGERS.v6Program3Agent}) team running \`optimistic/v6\` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (\`guardian1\` and \`guardian2\`).`,
+            text: `With the local stdio server, an AI agent can hold its own \`gnokey\` key (or a scoped session key) as a bounded proposer on an optimistic team. In the Onyx release 6 showcase ([\`scripts/onyx_release6.py\`](${repoFile('scripts/onyx_release6.py')})), [Fund #3](${programURL('6', '3')}) includes an [\`agent\`](${LEDGERS.v6Program3Agent}) team running \`optimistic/v6\` with a **150,000 ugnot** period cap, a **50,000 ugnot** item cap, a **150,000 ugnot** earmark (backed at 73%, 110,000 of 150,000), a **30-block** challenge window and two human guardians (\`guardian1\` and \`guardian2\`).`,
           },
           {
             kind: 'p',
@@ -1033,7 +1033,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'p',
-            text: `Live release 6 \`CheckSpend\` routes on Fund #3: [Maintenance 300k](${LIVE_CHECKS_V6.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V6.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V6.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V6.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V6.agentItemCap}) (\`item_cap\`, max 50,000).`,
+            text: `Live release 6 \`CheckSpend\` routes on Onyx Fund #3: [Maintenance 300k](${LIVE_CHECKS_V6.earmarkedElsewhere}) (\`earmarked_elsewhere\`), [Maintenance 150k](${LIVE_CHECKS_V6.reserveFloor}) (\`reserve_floor\`), [Reimbursements 300k](${LIVE_CHECKS_V6.reimbursementsPass}) (pass), [Emergency 150k](${LIVE_CHECKS_V6.emergencyPass}) (pass), and [Agent 80k](${LIVE_CHECKS_V6.agentItemCap}) (\`item_cap\`, max 50,000).`,
           },
           {
             kind: 'table',
