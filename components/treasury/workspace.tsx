@@ -54,7 +54,7 @@ import {
   type Workspace,
 } from '@/lib/budget'
 import type { WalletInbox } from '@/lib/inbox'
-import { getSetupTemplate, type SetupTemplateId } from '@/lib/setup-plan'
+import { getSetupTemplate, type SetupRelease, type SetupTemplateId } from '@/lib/setup-plan'
 import { directoryQuery, fundQuery, inboxQuery, itemQuery } from '@/lib/treasury-queries'
 import {
   adena,
@@ -94,7 +94,7 @@ const DIALOGS = [
 
 type Overlay =
   | { type: 'select' }
-  | { type: 'setup'; template?: SetupTemplateId }
+  | { type: 'setup'; template?: SetupTemplateId; release?: SetupRelease }
   | { type: 'wallet'; after?: Action; address?: string; returnToProgram?: string; returnToRequest?: string }
   | { type: 'program' | 'refund' | 'period' | 'request' | 'follow'; key: string }
   | { type: 'policy'; key: string; lane: PolicyLane }
@@ -445,7 +445,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     ? policies.find((policy) => !policy.registered && !policy.retired)?.lane
     : undefined
   const openWallet = () => setOverlay({ type: 'wallet' })
-  const openSetup = () => setOverlay({ type: 'setup' })
+  const openSetup = (setupRelease?: SetupRelease) => setOverlay({ type: 'setup', release: setupRelease })
   const openPolicy = (lane: PolicyLane) => setOverlay({ type: 'policy', key: programKey, lane })
   const create = () => requestAction(createProgram(release))
 
@@ -498,7 +498,7 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
     openPolicy,
     openProgram: () => setOverlay({ type: 'program', key: programKey }),
     openProgramPicker: () => setOverlay({ type: 'select' }),
-    openSetup,
+    openSetup: () => openSetup(),
     openPeriod: () => setOverlay({ type: 'period', key: programKey }),
     openRefund: () => setOverlay({ type: 'refund', key: programKey }),
     openFollow: () => setOverlay({ type: 'follow', key: programKey }),
@@ -711,8 +711,8 @@ export function TreasuryWorkspace({ fund, seed, requests, children }: {
       )}
       {visibleOverlay?.type === 'setup' && (
         <SetupWizard
-          key={visibleOverlay.template ?? 'default'}
-          release={hasOpenFunding(release) ? release : 'mainnet'}
+          key={`${visibleOverlay.release ?? ''}:${visibleOverlay.template ?? 'default'}`}
+          release={visibleOverlay.release ?? (hasOpenFunding(release) ? release : 'mainnet')}
           account={account}
           onAccount={updateAccount}
           onComplete={completeAction}
