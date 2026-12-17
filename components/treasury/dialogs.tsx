@@ -47,6 +47,7 @@ import { formatLeftoverPreviewNote, previewPooledLeftovers } from '@/lib/leftove
 import { actionStorageDepositHint } from '@/lib/storage-deposit'
 import { directoryQuery } from '@/lib/treasury-queries'
 import { formatBlocksPreview, FUND_PRESETS, fundPresetValues, isCreateFundAction } from '@/lib/fund-presets'
+import type { SetupRelease } from '@/lib/setup-plan'
 import { readTreasury, useTreasuryRead } from './read'
 import { DurationChips } from './duration-chips'
 import { EvidenceInput } from './evidence'
@@ -88,7 +89,7 @@ export function SelectProgramDialog({
   release: Release
   address?: string
   onSelect: (release: Release, value: string) => void
-  onCreate: () => void
+  onCreate: (release: SetupRelease) => void
   onClose: () => void
 }) {
   const [selected, setSelected] = useState(release)
@@ -111,8 +112,9 @@ export function SelectProgramDialog({
     { remember: true },
   )
   const listing = mine ? wallet : directory
+  const createRelease: SetupRelease = selected === 'mainnet' ? 'mainnet' : TESTNET_RELEASE
   // The shortcuts follow the network the picker shows: mainnet's showcase funds, or the testnet's.
-  const showcases = showcasesFor(selected === 'mainnet' ? 'mainnet' : TESTNET_RELEASE)
+  const showcases = showcasesFor(createRelease)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -123,7 +125,7 @@ export function SelectProgramDialog({
 
   return (
     <Dialog title={current ? 'Switch fund' : 'Browse funds'} onClose={onClose}>
-      <button type="button" className="quiet-link" onClick={onCreate}>
+      <button type="button" className="quiet-link" onClick={() => onCreate(createRelease)}>
         <Icon name="plus" size={16} /> Create a fund
       </button>
       <label className="form-field">

@@ -173,7 +173,7 @@ export function ForMePage() {
                 to a team. Until then you can look around {program?.title || `Fund #${id}`} as a guest.
               </p>
             </div>
-            <button type="button" className="button" aria-haspopup="dialog" onClick={() => requestAction(createProgram(CURRENT_RELEASE))}>
+            <button type="button" className="button" aria-haspopup="dialog" onClick={() => requestAction(createProgram(hasOpenFunding(release) ? release : CURRENT_RELEASE))}>
               <Icon name="plus" size={18} /> Create a fund
             </button>
           </div>
