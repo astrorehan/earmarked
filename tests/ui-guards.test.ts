@@ -4,8 +4,14 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { isDepositExitWindowReturnRestricted } from '../components/treasury/deposit-addresses'
 import { PolicyDialog, ProgramDialog } from '../components/treasury/details'
+import { ActionDialog } from '../components/treasury/dialogs'
 import { NewRequestDialog, requestOptions } from '../components/treasury/new-request'
 import { RolePreview } from '../components/treasury/role-preview'
+import {
+  resolveSetupTransaction,
+  setupDoneCopy,
+  setupPollDelay,
+} from '../components/treasury/setup-wizard'
 import type { Team } from '../components/treasury/workspace'
 import {
   acceptSponsorTransfer,
@@ -518,4 +524,86 @@ test('PolicyDialog gates open_grants PruneClosed on zero unpaid claims and activ
     isDepositExitWindowReturnRestricted({ ...activeV6, policies: { grants: noPendingPolicy }, policyList: [noPendingPolicy] }, 'grants'),
     false,
   )
+})
+
+test('setup wizard transaction polling backoff, outcome resolution, and draft done copy', () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map(setupPollDelay),
+    [1_000, 2_000, 4_000, 8_000, 15_000, 15_000],
+  )
+  assert.equal(setupPollDelay(-1), 1_000)
+
+  assert.deepEqual(resolveSetupTransaction({ status: 'submitted', id: null }, 'mainnet'), { kind: 'pending' })
+  assert.deepEqual(resolveSetupTransaction({ status: 'confirmed', id: '12' }, 'mainnet'), { kind: 'confirmed', id: '12' })
+
+  const missingId = resolveSetupTransaction({ status: 'confirmed', id: null }, 'mainnet')
+  assert.equal(missingId.kind, 'failed')
+  assert.equal(missingId.checkRace, false)
+  assert.match(missingId.error ?? '', /Gno\.land/)
+
+  const invalidId = resolveSetupTransaction({ status: 'confirmed', id: '0' }, '6')
+  assert.equal(invalidId.kind, 'failed')
+  assert.equal(invalidId.checkRace, false)
+  assert.match(invalidId.error ?? '', /Onyx/)
+
+  assert.deepEqual(
+    resolveSetupTransaction({ status: 'rejected', id: null, error: 'out of gas' }, 'mainnet'),
+    { kind: 'failed', error: 'out of gas', checkRace: true },
+  )
+
+  assert.deepEqual(setupDoneCopy(true, '9', 'mainnet'), {
+    title: 'Your fund is live',
+    summary: 'Fund #9 was created on Gno.land mainnet.',
+  })
+  assert.deepEqual(setupDoneCopy(false, '9', 'mainnet'), {
+    title: 'Your draft is ready',
+    summary: 'Fund #9 is saved as a draft on Gno.land mainnet. Add an opening deposit to open it for requests.',
+  })
+  assert.deepEqual(setupDoneCopy(false, '4', '6'), {
+    title: 'Your draft is ready',
+    summary: 'Fund #4 is saved as a draft on Onyx testnet. Add an opening deposit to open it for requests.',
+  })
+})
+
+test('ActionDialog labels the 1 GNOT shortcut accurately and notes real GNOT on mainnet', () => {
+  const maintenance = makePolicy('maintenance', realms('mainnet').maintenance, { registered: true })
+  const mainnetDraft: Program = {
+    ...makeV5Program([maintenance], { status: 'draft' }),
+    release: 'mainnet',
+  }
+  const mainnetActive: Program = { ...mainnetDraft, status: 'active' }
+  const testnetDraft: Program = { ...mainnetDraft, release: '6' }
+  const mainnetTokenDraft: Program = { ...mainnetDraft, asset: 'grc20:test/token', assetSymbol: 'TOK' }
+
+  const renderFund = (program: Program, release = program.release) =>
+    renderToStaticMarkup(createElement(ActionDialog, {
+      action: fundProgram(program),
+      account: { address: sponsor, chainId: release === 'mainnet' ? 'gnoland-1' : 'onyx-1' },
+      release,
+      onComplete: () => {},
+      onClose: () => {},
+    }))
+
+  const mainnetDraftHtml = renderFund(mainnetDraft)
+  assert.match(mainnetDraftHtml, /Enter 1 GNOT/)
+  assert.doesNotMatch(mainnetDraftHtml, /Use 1 test GNOT/)
+  assert.match(mainnetDraftHtml, /This sends real GNOT on Gno\.land mainnet\./)
+
+  const mainnetActiveHtml = renderFund(mainnetActive)
+  assert.doesNotMatch(mainnetActiveHtml, /Use 1 test GNOT/)
+  assert.match(mainnetActiveHtml, /This sends real GNOT on Gno\.land mainnet\./)
+
+  // When fundContext carries a mainnet release, it takes precedence over a testnet release prop.
+  const mismatchedPropHtml = renderFund(mainnetActive, '6')
+  assert.match(mismatchedPropHtml, /This sends real GNOT on Gno\.land mainnet\./)
+
+  const testnetDraftHtml = renderFund(testnetDraft)
+  assert.match(testnetDraftHtml, /Use 1 test GNOT/)
+  assert.doesNotMatch(testnetDraftHtml, /Enter 1 GNOT/)
+  assert.doesNotMatch(testnetDraftHtml, /real GNOT/)
+
+  const mainnetTokenHtml = renderFund(mainnetTokenDraft)
+  assert.doesNotMatch(mainnetTokenHtml, /Enter 1 GNOT/)
+  assert.doesNotMatch(mainnetTokenHtml, /Use 1 test GNOT/)
+  assert.doesNotMatch(mainnetTokenHtml, /real GNOT/)
 })
