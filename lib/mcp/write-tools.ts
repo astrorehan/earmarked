@@ -19,6 +19,7 @@ import {
   hasMultiAsset,
   hasOpenFunding,
   isExitWindowOpen,
+  isMainnet,
   isNonNegativeInt64,
   isPolicyLane,
   isPositiveInt64,
@@ -34,6 +35,7 @@ import {
 } from '../budget'
 import { depositAddress, validateRefundAddress } from '../deposit'
 import { generateNonce, linkProofDigest, normalizePublicLink, proofDigest } from '../evidence'
+import { gasForMethod } from '../gas'
 import { formatLeftoverPreviewNote, previewPooledLeftovers } from '../leftover-preview'
 import {
   getDeposit,
@@ -101,23 +103,8 @@ const methodPattern = /^[A-Z][A-Za-z0-9_]{0,63}$/
 const keyNamePattern = /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/
 const invalidMemoPattern = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[|\[\]<>]/u
 
-const lightMethods = new Set([
-  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Approve', 'ApprovePartial', 'Reject',
-  'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
-  'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
-  'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
-  'ApproveSchedule', 'RejectSchedule', 'StopSchedule',
-])
-
-function gasForCall(method: string) {
-  if (lightMethods.has(method) || method.startsWith('Cancel')) {
-    return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
-  }
-  if (method === 'PruneClosed') {
-    return { gasFee: 35_000, gasWanted: 30_000_000, maxDeposit: '500000ugnot' }
-  }
-  return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
-}
+/** The same gas, fee and storage deposit cap the app signs with (lib/gas.ts). */
+const gasForCall = gasForMethod
 
 function validateMemo(value: string, label: string, required = false): string {
   if (required && !value.trim()) {
@@ -1956,7 +1943,10 @@ export async function handlePrepareCreateFund(
       issueDays: args.issueDays ?? basePlan.issueDays,
       maxHoldDays,
       govDelayDays: args.govDelayDays ?? basePlan.govDelayDays,
-      initialDeposit: args.initialDeposit !== undefined ? String(args.initialDeposit).trim() : basePlan.initialDeposit,
+      // On mainnet the opening deposit is real GNOT: only an amount the caller passed is attached, never the template's.
+      initialDeposit: args.initialDeposit !== undefined
+        ? String(args.initialDeposit).trim()
+        : isMainnet(release) ? '0' : basePlan.initialDeposit,
       teams: resolvedTeams,
     }
 
@@ -2004,10 +1994,15 @@ export async function handlePrepareCreateFund(
         ...(call.denom !== undefined && { denom: call.denom }),
       })),
       gnokeyCommands,
+      gnokeyCommandsNote:
+        'Each gnokey command is its own transaction, so this list is not atomic: if one fails, the ones before it stay on chain and the fund is left half set up. Prefer the signUrl, which signs every call as one atomic transaction.',
     }
 
     const summary = appendSignLine(
-      `Prepared atomic fund setup on ${releasePlace(release)} for “${plan.title}” (predicted Fund #${predictedProgramId}, ${built.budget.messageCount} messages in 1 signature, up to ${readableAmount(built.budget.maxStorageDepositUgnot, 'ugnot')} refundable storage deposit cap). ` +
+      `Prepared atomic fund setup on ${releasePlace(release)} for “${plan.title}” (predicted Fund #${predictedProgramId}, ${built.budget.messageCount} messages in 1 signature, ${readableAmount(built.budget.gasFeeUgnot, 'ugnot')} gas fee, up to ${readableAmount(built.budget.maxStorageDepositUgnot, 'ugnot')} refundable storage deposit cap). ` +
+        (built.opensFund
+          ? `Opening deposit: ${readableAmount(built.budget.openingDepositRaw, plan.asset)}${isMainnet(release) ? ' (real GNOT on mainnet)' : ''}. `
+          : 'No opening deposit: it is saved as a configured draft that opens when someone funds it. ') +
         built.summaryLines.join(' '),
       signUrl,
     )

@@ -779,6 +779,17 @@ export function parseGnotToUgnot(input: string): string | null {
   return `${whole}${fraction.padEnd(6, '0')}`.replace(/^0+(?=\d)/, '')
 }
 
+/**
+ * A typed amount with a comma is refused, never guessed: "0,10" is a tenth in much of the world and ten in the rest,
+ * and reading it the wrong way moves a hundred times the money.
+ */
+export const AMOUNT_COMMA_MESSAGE = 'Use a dot for decimals and no commas, like 0.1 or 1500.'
+
+/** A typed amount without its spaces, or null when it holds a comma (see AMOUNT_COMMA_MESSAGE). */
+export function compactAmount(input: string): string | null {
+  return input.includes(',') ? null : input.replace(/\s/g, '')
+}
+
 /** The measured seconds per block of the chain a release runs on. */
 export function secondsPerBlock(release: Release) {
   return networkOf(release).secondsPerBlock

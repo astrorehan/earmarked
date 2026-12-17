@@ -717,7 +717,7 @@ test('the gnokey disclosure stays in sync with the current action and copies the
   await dialog.getByRole('button', { name: 'Use 1 test GNOT' }).click()
   await expect(dialog.locator('code')).toContainText('-send 1000000ugnot')
   await dialog.getByLabel('Amount (GNOT)').fill('0.567001')
-  const command = `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func Fund -args 1 -gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot -send 567001ugnot -broadcast=true ${sponsor}`
+  const command = `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func Fund -args 1 -gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 2000000ugnot -send 567001ugnot -broadcast=true ${sponsor}`
   await expect(dialog.locator('code')).toHaveText(command)
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await dialog.getByRole('button', { name: 'Copy command' }).click()

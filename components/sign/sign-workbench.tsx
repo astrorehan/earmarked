@@ -32,7 +32,8 @@ import {
   type SignBatchRequest,
   type SignRequest,
 } from '@/lib/sign-link'
-import { estimateSetupBatchBudget, predictNextProgramId } from '@/lib/setup-plan'
+import { batchBudget, gasForMethod, maxDepositUgnot } from '@/lib/gas'
+import { predictNextProgramId } from '@/lib/setup-plan'
 import { onChainSpendView, PLAIN_SPEND_LIMITS, spendLimitSentence } from '@/lib/spending'
 import {
   adena,
@@ -72,6 +73,7 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
   const chain = networkOf(release)
   const lane = values.lane
   const needsSpendCheck = requiresSpendCheck(request)
+  const callBudget = gasForMethod(call.method)
 
   const [revision, setRevision] = useState(0)
   const [installed, setInstalled] = useState(false)
@@ -500,6 +502,16 @@ export function SignWorkbench({ request }: { request: SignRequest }) {
           </div>
 
           <div className="sign-detail-row">
+            <dt>Gas fee</dt>
+            <dd>{formatGnot(String(callBudget.gasFee))}</dd>
+          </div>
+
+          <div className="sign-detail-row">
+            <dt>Storage deposit</dt>
+            <dd>Up to {formatGnot(maxDepositUgnot(callBudget).toString())}, for the data this call writes (unused amount stays in your wallet)</dd>
+          </div>
+
+          <div className="sign-detail-row">
             <dt>Realm</dt>
             <dd>
               <code className="sign-realm-path mono">{call.realm}</code>
@@ -776,7 +788,12 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
   const unit = batchAmountUnit(batch)
   const formatAmountForBatch = (raw: string) => formatSignAmount(raw, unit)
   const headline = describeSignBatch(batch, formatAmountForBatch)
-  const budget = estimateSetupBatchBudget(calls)
+  const budget = batchBudget(calls.map(({ method }) => method))
+  const attachedTotals = [...calls.reduce((totals, call) => {
+    if (call.amount === undefined) return totals
+    const denom = call.denom ?? 'ugnot'
+    return totals.set(denom, (totals.get(denom) ?? 0n) + BigInt(call.amount))
+  }, new Map<string, bigint>())]
 
   const createRequest = requests[0]?.realm === 'treasury' && requests[0].call.method === 'CreateProgram'
     ? requests[0]
@@ -968,10 +985,10 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
             <dt>Messages</dt>
             <dd>{budget.messageCount} calls in one transaction</dd>
           </div>
-          {BigInt(budget.openingDepositRaw) > 0n && (
+          {attachedTotals.length > 0 && (
             <div className="sign-detail-row">
-              <dt>Opening deposit</dt>
-              <dd>{formatSignAmount(budget.openingDepositRaw, budget.openingDenom)}</dd>
+              <dt>{openRequest && attachedTotals.length === 1 && calls.filter((call) => call.amount !== undefined).length === 1 ? 'Opening deposit' : 'Attached coins'}</dt>
+              <dd>{attachedTotals.map(([denom, total]) => formatSignAmount(total.toString(), denom)).join(' + ')}</dd>
             </div>
           )}
           <div className="sign-detail-row">
@@ -1041,7 +1058,7 @@ export function SignBatchWorkbench({ batch }: { batch: SignBatchRequest }) {
           <div className="sign-receipt-head">
             <Icon name="check" size={20} />
             <h2 id="sign-batch-receipt-title">
-              {receipt.status === 'confirmed' ? 'Fund created' : 'Transaction submitted'}
+              {receipt.status === 'confirmed' ? (createRequest ? 'Fund created' : 'Transaction confirmed') : 'Transaction submitted'}
             </h2>
           </div>
           {receipt.hash && (

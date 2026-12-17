@@ -1,6 +1,6 @@
 import type { Action, Field } from './actions'
 import { formatDecimalAmount } from './assets'
-import { hasEarmarks } from './budget'
+import { formatGnot, hasEarmarks } from './budget'
 import { gasForCall, type Call } from './wallet'
 
 const PROBE_ADDRESSES = [
@@ -71,15 +71,15 @@ function parseMaxDepositGnot(maxDeposit: string): string | null {
 }
 
 /**
- * Returns the short confirm-step storage deposit hint for a release 5/6 write call,
- * or null for older releases.
+ * Returns the short confirm-step cost line for a release 5, release 6 or mainnet write call: its gas fee and the most
+ * storage deposit it may lock. Null for older releases.
  */
 export function storageDepositHintForCall(call: Pick<Call, 'release' | 'method'> | null | undefined): string | null {
   if (!call || !hasEarmarks(call.release)) return null
-  const { maxDeposit } = gasForCall(call)
+  const { gasFee, maxDeposit } = gasForCall(call)
   const gnot = parseMaxDepositGnot(maxDeposit)
   if (!gnot) return null
-  return `This may lock a small storage deposit (up to ${gnot} GNOT) from your wallet.`
+  return `Gas fee ${formatGnot(String(gasFee))}. It may also lock up to ${gnot} GNOT of storage deposit for the data it writes.`
 }
 
 /** Safely probes an Action's prepare function to inspect its release and method without mutating state. */

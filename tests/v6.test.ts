@@ -357,6 +357,9 @@ test('lib/deposit matches Gno v1.8.0 chain.PackageAddress and chain.DerivePkgSub
   assert.match(onMainnet, /-remote https:\/\/rpc\.gno\.land:443 -chainid gnoland-1 /)
   assert.match(cmd, /-to g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz/)
   assert.match(cmd, /-send 500000ugnot/)
+  // A plain transfer burns about 1.24M gas on mainnet: a 0.01 GNOT fee, never the 1 GNOT it once asked for.
+  assert.match(cmd, / -gas-fee 10000ugnot -gas-wanted 2000000 /)
+  assert.match(onMainnet, / -gas-fee 10000ugnot -gas-wanted 2000000 /)
   assert.throws(() =>
     gnokeyDepositSendCommand({ to: 'g1cwkaxhv7hyjs9qmlvmpulqsywqmqdlw3nr40zz', release: '6', denom: 'grc20:foo' }),
   )

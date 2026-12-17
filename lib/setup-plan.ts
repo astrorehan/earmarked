@@ -16,6 +16,8 @@ import {
   MAX_POLICIES,
   MAX_SCHEDULE_BLOCKS,
   parseGnotToUgnot,
+  AMOUNT_COMMA_MESSAGE,
+  compactAmount,
   policyInfo,
   realms,
   releasePlace,
@@ -24,6 +26,7 @@ import {
   type Program,
 } from './budget'
 import { blocksForDuration, DAY_SECONDS, FUND_PRESETS, type FundPreset } from './fund-presets'
+import { batchBudget } from './gas'
 import { isAddress, type Call } from './wallet'
 
 /** The contract version the wizard builds for. Mainnet runs the same packages, at the same paths. */
@@ -203,9 +206,15 @@ export function daysToBlocks(
   })
 }
 
+/** The comma message for a typed amount that holds a comma, otherwise the given message. */
+function amountMessage(input: string | undefined, message: string) {
+  return input?.includes(',') ? AMOUNT_COMMA_MESSAGE : message
+}
+
 /** Parses a human amount (GNOT for ugnot funds, whole integer units otherwise) to raw int64 units. */
 export function parseSetupAmount(input: string, asset: string, allowZero = false): string | null {
-  const cleaned = input.replace(/[,\s]/g, '').trim()
+  const cleaned = compactAmount(input)
+  if (cleaned === null) return null
   if (asset === 'ugnot') {
     const text = cleaned.replace(/gnot$/i, '')
     if (!text) return allowZero ? '0' : null
@@ -630,9 +639,9 @@ export function validateSetupPlan(plan: SetupPlan, release: SetupRelease): Setup
 
   const floorRaw = parseSetupAmount(plan.reserveFloor, asset, true)
   if (floorRaw === null) {
-    basicsErrors.reserveFloor = asset === 'ugnot'
+    basicsErrors.reserveFloor = amountMessage(plan.reserveFloor, asset === 'ugnot'
       ? 'Enter a reserve floor of 0 or more GNOT (up to 6 decimals).'
-      : `Enter a non-negative whole number in ${unitLabel}.`
+      : `Enter a non-negative whole number in ${unitLabel}.`)
   }
 
   const periodBlocks = daysToBlocks(plan.periodDays, release)
@@ -659,9 +668,9 @@ export function validateSetupPlan(plan: SetupPlan, release: SetupRelease): Setup
   if (rawDeposit !== '') {
     const parsedDeposit = parseSetupAmount(rawDeposit, asset, true)
     if (parsedDeposit === null) {
-      basicsErrors.initialDeposit = asset === 'ugnot'
+      basicsErrors.initialDeposit = amountMessage(rawDeposit, asset === 'ugnot'
         ? 'Enter 0 (to open later) or a GNOT deposit amount with up to 6 decimals.'
-        : `Enter 0 (to open later) or a whole number in ${unitLabel}.`
+        : `Enter 0 (to open later) or a whole number in ${unitLabel}.`)
     } else if (BigInt(parsedDeposit) > 0n && isTokenAsset(asset)) {
       basicsErrors.initialDeposit = 'GRC20 token funds must start with 0 here, then open from the fund page after token approval.'
     }
@@ -689,11 +698,11 @@ export function validateSetupPlan(plan: SetupPlan, release: SetupRelease): Setup
 
     const periodCap = parseSetupAmount(team.periodCap, asset, false)
     if (!periodCap) {
-      teamsErrors[`${prefix}.periodCap`] = `Enter a budget per period above 0 ${unitLabel}.`
+      teamsErrors[`${prefix}.periodCap`] = amountMessage(team.periodCap, `Enter a budget per period above 0 ${unitLabel}.`)
     }
     const itemCap = parseSetupAmount(team.itemCap, asset, false)
     if (!itemCap) {
-      teamsErrors[`${prefix}.itemCap`] = `Enter a limit per request above 0 ${unitLabel}.`
+      teamsErrors[`${prefix}.itemCap`] = amountMessage(team.itemCap, `Enter a limit per request above 0 ${unitLabel}.`)
     }
     if (periodCap && itemCap && BigInt(itemCap) > BigInt(periodCap)) {
       teamsErrors[`${prefix}.itemCap`] = 'Limit per request must fit within the budget per period.'
@@ -777,10 +786,10 @@ export function validateSetupPlan(plan: SetupPlan, release: SetupRelease): Setup
         const pettyLimit = parseSetupAmount(team.pettyLimit, asset, false)
         const standardLimit = parseSetupAmount(team.standardLimit, asset, false)
         if (!pettyLimit) {
-          teamsErrors[`${prefix}.pettyLimit`] = `Enter a Tier 1 limit above 0 ${unitLabel}.`
+          teamsErrors[`${prefix}.pettyLimit`] = amountMessage(team.pettyLimit, `Enter a Tier 1 limit above 0 ${unitLabel}.`)
         }
         if (!standardLimit) {
-          teamsErrors[`${prefix}.standardLimit`] = `Enter a Tier 2 limit above 0 ${unitLabel}.`
+          teamsErrors[`${prefix}.standardLimit`] = amountMessage(team.standardLimit, `Enter a Tier 2 limit above 0 ${unitLabel}.`)
         }
         if (pettyLimit && standardLimit && BigInt(pettyLimit) >= BigInt(standardLimit)) {
           teamsErrors[`${prefix}.standardLimit`] = 'Tier 2 limit must be larger than Tier 1 limit.'
@@ -881,26 +890,23 @@ function runAction(action: Action, values: Record<string, string>): Call {
 
 export type SetupBatchBudget = {
   messageCount: number
-  /** Combined gas fee across all messages in ugnot (matches lib/wallet.ts signBatch). */
+  /** Combined gas fee across all messages in ugnot, exactly as lib/wallet.ts signBatch sends it. */
   gasFeeUgnot: string
-  /** Maximum refundable storage deposit cap across all messages in ugnot (2 GNOT cap per call). */
+  /** The summed storage deposit caps of every message in ugnot (lib/gas.ts). Only what the calls use is locked. */
   maxStorageDepositUgnot: string
   /** Opening deposit attached to Open, or '0' when creating a draft. */
   openingDepositRaw: string
   openingDenom: string
 }
 
-const SETUP_CALL_GAS_FEE = 42_000n
-const SETUP_CALL_MAX_DEPOSIT = 2_000_000n
-
 /** Computes the message count, gas fee, and refundable storage deposit cap for a setup batch. */
 export function estimateSetupBatchBudget(calls: readonly Call[]): SetupBatchBudget {
-  const count = BigInt(calls.length)
   const openCall = calls.find((call) => call.method === 'Open' && call.amount !== undefined)
+  const { messageCount, gasFeeUgnot, maxStorageDepositUgnot } = batchBudget(calls.map(({ method }) => method))
   return {
-    messageCount: calls.length,
-    gasFeeUgnot: (count * SETUP_CALL_GAS_FEE).toString(),
-    maxStorageDepositUgnot: (count * SETUP_CALL_MAX_DEPOSIT).toString(),
+    messageCount,
+    gasFeeUgnot,
+    maxStorageDepositUgnot,
     openingDepositRaw: openCall?.amount ?? '0',
     openingDenom: openCall?.denom ?? 'ugnot',
   }

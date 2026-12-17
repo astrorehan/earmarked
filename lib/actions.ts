@@ -18,6 +18,7 @@ import {
   MAX_POLICIES,
   MAX_SCHEDULE_BLOCKS,
   parseGnotToUgnot,
+  compactAmount,
   policyInfo,
   programPolicies,
   realms,
@@ -174,7 +175,8 @@ export function formatPlanInput(value: string, unit: string): string {
 }
 
 export function parsePlanAmount(input: string, unit: string): string | null {
-  const trimmed = input.replace(/[,\s]/g, '')
+  const trimmed = compactAmount(input)
+  if (trimmed === null) return null
   if (unit === 'ugnot') {
     const text = trimmed.replace(/gnot$/i, '')
     if (text === '') return '0'

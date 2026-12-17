@@ -696,9 +696,9 @@ test('v5 partial approvals and escalation policy builders enforce all contract v
     realm: v5.escalation, method: 'CancelPendingLimits', args: ['5', 'grants'], release: '5', program: '5',
   })
 
-  // Light gas budget for v5 methods
-  assert.match(gnokeyCommand(prepare(redeemStake(sampleProgram, '')), donor1), /-gas-fee 28000ugnot/)
-  assert.match(gnokeyCommand(prepare(freezeLane(sampleProgram, 'grants')), sponsor), /-gas-fee 28000ugnot/)
+  // Small gas budget for v5 payouts and lane freezes
+  assert.match(gnokeyCommand(prepare(redeemStake(sampleProgram, '')), donor1), /-gas-fee 28800ugnot -gas-wanted 24000000/)
+  assert.match(gnokeyCommand(prepare(freezeLane(sampleProgram, 'grants')), sponsor), /-gas-fee 28800ugnot -gas-wanted 24000000/)
 })
 
 test('v5 evaluatePolicySpend and fundProgram block teams with a queued cap change regardless of height', () => {

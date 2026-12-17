@@ -14,6 +14,8 @@ import {
   formatGnot,
   isExitWindowOpen,
   parseGnotToUgnot,
+  AMOUNT_COMMA_MESSAGE,
+  compactAmount,
   isNonNegativeInt64,
   isOfficialFund,
   isPositiveInt64,
@@ -510,8 +512,8 @@ function SingleCallActionDialog({
   const parsedFundAmount = (() => {
     if (!fundContext || !fundAmountField || !rawFundAmount) return undefined
     if (fundContext.unit === 'ugnot') {
-      const clean = rawFundAmount.replace(/[,\s]/g, '').replace(/gnot$/i, '')
-      return parseGnotToUgnot(clean) ?? undefined
+      const clean = compactAmount(rawFundAmount)?.replace(/gnot$/i, '')
+      return clean === undefined ? undefined : parseGnotToUgnot(clean) ?? undefined
     }
     return isPositiveInt64(rawFundAmount) ? rawFundAmount : undefined
   })()
@@ -542,7 +544,8 @@ function SingleCallActionDialog({
       if (!inGnot(field, read)) continue
       const label = gnotLabel(field.label)
       const lowerLabel = label.toLowerCase().replace(/\(gnot\)/g, '(GNOT)')
-      const raw = String(form.get(field.name) ?? '').replace(/[,\s]/g, '').replace(/gnot$/i, '')
+      const raw = compactAmount(String(form.get(field.name) ?? ''))?.replace(/gnot$/i, '')
+      if (raw === undefined) throw new Error(`${label}: ${AMOUNT_COMMA_MESSAGE}`)
       if (!raw) {
         if (!field.optional) throw new Error(`Enter a valid ${lowerLabel}.`)
         continue

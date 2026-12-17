@@ -6,6 +6,7 @@ import { SetupWizard } from '../components/treasury/setup-wizard'
 import { createProgram } from '../lib/actions'
 import { MAX_INT64, realms } from '../lib/budget'
 import { blocksForDuration, DAY_SECONDS } from '../lib/fund-presets'
+import { gasForMethod, maxDepositUgnot } from '../lib/gas'
 import {
   buildSetupCalls,
   cloneTemplatePlan,
@@ -163,10 +164,16 @@ test('SETUP_TEMPLATES includes all 6 templates in wizard order and builds exact 
     assert.equal(openCall.denom, 'ugnot')
     assert.equal(openCall.amount, parseSetupAmount(plan.initialDeposit!, 'ugnot'))
 
-    // Budget calculation: 2 GNOT storage deposit cap per message
+    // Budget calculation: the same per-call budgets signBatch sends to Adena
     assert.equal(built.budget.messageCount, built.calls.length)
-    assert.equal(built.budget.maxStorageDepositUgnot, (BigInt(built.calls.length) * 2_000_000n).toString())
-    assert.equal(built.budget.gasFeeUgnot, (BigInt(built.calls.length) * 42_000n).toString())
+    assert.equal(
+      built.budget.maxStorageDepositUgnot,
+      built.calls.reduce((sum, call) => sum + maxDepositUgnot(gasForMethod(call.method)), 0n).toString(),
+    )
+    assert.equal(
+      built.budget.gasFeeUgnot,
+      built.calls.reduce((sum, call) => sum + BigInt(gasForMethod(call.method).gasFee), 0n).toString(),
+    )
     assert.equal(built.budget.openingDepositRaw, openCall.amount)
   }
 })

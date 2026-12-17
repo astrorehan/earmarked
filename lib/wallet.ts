@@ -1,6 +1,7 @@
 import { bech32 } from 'bech32'
 import { hasEarmarks, hasMultiAsset, isNonNegativeInt64, isPositiveInt64, networkOf, normalizeHash, realms, type Program, type Release } from './budget'
 import { isBankDenom } from './assets'
+import { gasForMethod, type GasBudget } from './gas'
 
 export type Call = {
   realm: string
@@ -34,23 +35,9 @@ export function tokenFundingCalls(call: Call, asset: string, state: TokenFunding
   return [{ realm: state.tokenRealm, method: state.approvalMethod, args: [state.spender, amount], release: call.release }, call]
 }
 
-const lightMethods = new Set([
-  'Vote', 'Decide', 'DecidePartial', 'Review', 'ReviewPartial', 'Approve', 'ApprovePartial', 'Reject',
-  'Veto', 'Withdraw', 'Redeem', 'Return', 'Rescue',
-  'Expire', 'Settle', 'ResolveDeadlock', 'FreezeLane', 'QueueUnfreezeLane', 'ExecuteUnfreezeLane',
-  'RetirePolicy', 'ExecuteAddPolicy', 'ExecuteLimits',
-  // stipends/v6: a quorum vote measured 11.1M gas on Onyx; PayDue (24M) keeps the default budget.
-  'ApproveSchedule', 'RejectSchedule', 'StopSchedule',
-])
-
-export function gasForCall({ method }: Pick<Call, 'method'>) {
-  if (lightMethods.has(method) || method.startsWith('Cancel')) {
-    return { gasFee: 28_000, gasWanted: 24_000_000, maxDeposit: '500000ugnot' }
-  }
-  if (method === 'PruneClosed') {
-    return { gasFee: 35_000, gasWanted: 30_000_000, maxDeposit: '500000ugnot' }
-  }
-  return { gasFee: 42_000, gasWanted: 36_000_000, maxDeposit: '2000000ugnot' }
+/** The gas, fee and storage deposit cap a call is signed with (lib/gas.ts). */
+export function gasForCall({ method }: Pick<Call, 'method'>): GasBudget {
+  return gasForMethod(method)
 }
 
 function attachedCoins(call: Call) {

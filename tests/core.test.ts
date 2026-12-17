@@ -269,7 +269,7 @@ test('v3 CreateProgram and AddPolicy encode the sponsor arguments in ABI order',
     args: ["Director's relief fund", '100000', '300', '1800', '100'],
   })
   assert.equal(gnokeyCommand(call, sponsor),
-    `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func CreateProgram -args 'Director'"'"'s relief fund' -args 100000 -args 300 -args 1800 -args 100 -gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot -broadcast=true ${sponsor}`)
+    `gnokey maketx call -remote ${RPC_URL} -chainid ${CHAIN_ID} -pkgpath ${paths.treasury} -func CreateProgram -args 'Director'"'"'s relief fund' -args 100000 -args 300 -args 1800 -args 100 -gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 2000000ugnot -broadcast=true ${sponsor}`)
   assert.deepEqual(prepare(create, { reserveFloor: '0', ...schedule }).args, ['', '0', '300', '1800', '100'])
   assert.throws(() => prepare(create, { reserveFloor: '-1', ...schedule }), /emergency reserve/i)
 
@@ -348,7 +348,8 @@ test('Adena signs an entire batch with one prompt and the sum of each call budge
       type: '/vm.m_call',
       value: { caller: sponsor, send: '', max_deposit: '2000000ugnot', pkg_path: call.realm, func: call.method, args: call.args },
     })),
-    gasFee: 126_000, gasWanted: 108_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+    // Three AddPolicy calls, 24M gas and a 28,800 ugnot fee each (lib/gas.ts).
+    gasFee: 86_400, gasWanted: 72_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
   }, { isVisibleResult: false }])
 
   const vote: Call = { realm: paths.maintenance, method: 'Vote', args: ['12', '6', proof, 'true'], release: '3', program: '12' }
@@ -366,19 +367,28 @@ test('Adena signs an entire batch with one prompt and the sum of each call budge
         value: { caller: sponsor, send: '10ugnot', max_deposit: '2000000ugnot', pkg_path: fund.realm, func: fund.method, args: fund.args },
       },
     ],
-    gasFee: 70_000, gasWanted: 60_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+    gasFee: 67_200, gasWanted: 56_000_000, commit: true, networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
   })
 })
 
-test('gnokey uses lower gas and deposits for lightweight actions and higher limits for storage', () => {
+test('gnokey signs each method with its measured gas tier and storage deposit cap', () => {
   const command = (method: string) => gnokeyCommand({ realm: paths.treasury, method, release: '3', args: [] }, sponsor)
-  for (const method of ['Vote', 'Withdraw', 'Expire', 'Settle', 'CancelMilestone', 'CancelExpense', 'CancelProposal']) {
-    assert.match(command(method), /-gas-fee 28000ugnot -gas-wanted 24000000 -max-deposit 500000ugnot/)
+  for (const method of ['Withdraw', 'Redeem', 'FreezeLane']) {
+    assert.match(command(method), /-gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 500000ugnot/)
   }
-  assert.match(command('PruneClosed'), /-gas-fee 35000ugnot -gas-wanted 30000000 -max-deposit 500000ugnot/)
-  for (const method of ['CreateProgram', 'AddPolicy', 'SubmitExpense', 'SubmitMilestone', 'Propose']) {
-    assert.match(command(method), /-gas-fee 42000ugnot -gas-wanted 36000000 -max-deposit 2000000ugnot/)
+  for (const method of ['CreateProgram', 'AddPolicy', 'Open', 'Fund']) {
+    assert.match(command(method), /-gas-fee 28800ugnot -gas-wanted 24000000 -max-deposit 2000000ugnot/)
   }
+  for (const method of ['Vote', 'Expire', 'Settle', 'Veto', 'CancelMilestone', 'CancelExpense', 'CancelProposal']) {
+    assert.match(command(method), /-gas-fee 38400ugnot -gas-wanted 32000000 -max-deposit 500000ugnot/)
+  }
+  for (const method of ['Return', 'Rescue', 'PruneClosed']) {
+    assert.match(command(method), /-gas-fee 57600ugnot -gas-wanted 48000000 -max-deposit 500000ugnot/)
+  }
+  for (const method of ['SubmitExpense', 'SubmitMilestone', 'Submit', 'Propose', 'Apply', 'PayDue', 'Sweep']) {
+    assert.match(command(method), /-gas-fee 57600ugnot -gas-wanted 48000000 -max-deposit 2000000ugnot/)
+  }
+  assert.match(command('Configure'), /-gas-fee 76800ugnot -gas-wanted 64000000 -max-deposit 2000000ugnot/)
 })
 
 test('v3 Configure and role rotation calls use lane aliases and the contract seat indices', () => {

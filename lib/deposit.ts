@@ -173,6 +173,12 @@ export function depositFundExplorerPath(programID: string, release: OpenRelease)
   return explorerPath(release, realms(release).deposit, programID)
 }
 
+/**
+ * The gas a plain bank transfer is sent with. Our three mainnet transfers to deposit addresses burned at most 1.24M
+ * gas with these settings; the fee is 0.01 GNOT, five times the chain's price, so a busier block still takes it.
+ */
+export const DEPOSIT_SEND_GAS = { gasFee: 10_000, gasWanted: 2_000_000 } as const
+
 /** Ready-to-copy `gnokey maketx send` command for funding a plain-transfer deposit address. */
 export function gnokeyDepositSendCommand({
   to,
@@ -202,8 +208,8 @@ export function gnokeyDepositSendCommand({
     `-chainid ${networkOf(release).chainId}`,
     `-to ${quote(to)}`,
     `-send ${quote(`${amount}${denom}`)}`,
-    '-gas-fee 1000000ugnot',
-    '-gas-wanted 2000000',
+    `-gas-fee ${DEPOSIT_SEND_GAS.gasFee}ugnot`,
+    `-gas-wanted ${DEPOSIT_SEND_GAS.gasWanted}`,
     '-broadcast=true',
     quote(from),
   ].join(' ')

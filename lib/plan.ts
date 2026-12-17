@@ -1,4 +1,4 @@
-import { formatGnot, isPositiveInt64, parseGnotToUgnot, type PolicyLane, type Reservation } from './budget'
+import { AMOUNT_COMMA_MESSAGE, compactAmount, formatGnot, isPositiveInt64, parseGnotToUgnot, type PolicyLane, type Reservation } from './budget'
 
 /**
  * A team's budget plan: what the treasurer expects each team to ask for, period by period. Onyx keeps the caps and
@@ -244,9 +244,11 @@ export function importPlan(
     }
     const rowNumber = index + (hasHeader ? 2 : 1)
     const team = teamOf(value('team'))
-    const rawAmount = value('amount').replace(/[,\s]/g, '')
+    const rawAmount = compactAmount(value('amount'))
     let amount: string | null
-    if (isGnot) {
+    if (rawAmount === null) {
+      amount = null
+    } else if (isGnot) {
       const parsed = parseGnotToUgnot(rawAmount.replace(/gnot$/i, ''))
       amount = parsed !== null && isPositiveInt64(parsed) ? parsed : null
     } else {
@@ -262,9 +264,11 @@ export function importPlan(
     if (!amount || amount === '0') {
       skipped++
       problems.push(
-        isGnot
-          ? `Row ${rowNumber}: the amount “${value('amount')}” is not a GNOT amount.`
-          : `Row ${rowNumber}: the amount “${value('amount')}” is not a whole number of ${unit}.`,
+        rawAmount === null
+          ? `Row ${rowNumber}: the amount “${value('amount')}” has a comma. ${AMOUNT_COMMA_MESSAGE}`
+          : isGnot
+            ? `Row ${rowNumber}: the amount “${value('amount')}” is not a GNOT amount.`
+            : `Row ${rowNumber}: the amount “${value('amount')}” is not a whole number of ${unit}.`,
       )
       return
     }
